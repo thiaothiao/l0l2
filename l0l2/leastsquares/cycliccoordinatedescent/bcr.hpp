@@ -35,6 +35,9 @@ namespace l0l2
                       iterations allowed.
                       \param innerEpsilonInput tolerance for ridge initialization.
                       \param innerMaximumNumberOfIterationsInput ridge initialization iteration limit.
+                      \throws std::invalid_argument If beta is not positive, delta is negative,
+                      parameters are nonfinite, controls are nonpositive, or strategy is invalid.
+                      \throws std::overflow_error If the derived BCR threshold overflows.
                     */
                     constexpr Param(Scalar deltaInput = static_cast<Scalar>(0),
                           Scalar betaInput = static_cast<Scalar>(1),
@@ -55,6 +58,13 @@ namespace l0l2
                               innerMaximumNumberOfIterationsInput},
                           deltaBeta{deltaInput * betaInput}
                     {
+                        detail::validateControls(tolerance, maximumNumberOfIterations,
+                            innerEpsilon, innerMaximumNumberOfIterations, strategy);
+                        if (!detail::isFinite(delta) || delta < Scalar(0) ||
+                            !detail::isFinite(beta) || beta <= Scalar(0))
+                            throw std::invalid_argument("invalid BCR parameters");
+                        if (!detail::isFinite(deltaBeta))
+                            throw std::overflow_error("nonfinite BCR threshold");
                     }
 
                     Param(const Param &) = default;
@@ -104,6 +114,10 @@ namespace l0l2
                 }
 
                 Scalar
+                /** @brief Relative Fenchel gap, including the delta=0 ridge endpoint.
+                 * @details Returns zero for a zero objective. Positive objectives retain
+                 * relative normalization for compatibility with constrained relaxation users.
+                 */
                 computeDualityGap(const Matrix<Scalar> &matData,
                                   const Vector<Scalar> &vectData,
                                   const CoordinateStates &coordinateStates,
@@ -119,173 +133,43 @@ namespace l0l2
                 const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
             {
-                using Vector = Vector<Scalar>;
-                using Utils = Utils<Scalar>;
-
-                const auto n = static_cast<Index>(matData.cols());
-
-                const auto subIndicesCase =
-                    static_cast<Index>(coordinateStates.size()) == n;
-
-                const auto &x = solution.x;
-                const auto intercept = solution.intercept;
-
-                const auto hasIntercept = param.hasIntercept;
-
-                Vector nu0 = matData * x - vectData;
-                if (hasIntercept)
+                detail::validateStates(coordinateStates, matData.cols());
+                Vector<Scalar> residual = matData * solution.x - vectData;
+                if (param.hasIntercept)
+                    residual.array() += solution.intercept;
+                Scalar primal = residual.squaredNorm(), gap = Scalar(0);
+                if (param.hasIntercept)
                 {
-                    nu0.array() += intercept;
+                    const Scalar mean = residual.mean();
+                    gap = Scalar(matData.rows()) * mean * mean;
+                    residual.array() -= mean;
                 }
-
-                const auto betaDeltaSquared =
-                    param.beta * param.delta * param.delta;
-                const auto twoDeltaBeta =
-                    static_cast<Scalar>(2) * param.deltaBeta;
-                const auto leastSquaresPartValue = nu0.squaredNorm();
-                auto primal = leastSquaresPartValue;
-                for (auto xi : x)
+                const Vector<Scalar> gradient = matData.transpose() * residual;
+                if (!gradient.allFinite())
+                    throw std::runtime_error("nonfinite BCR certificate gradient");
+                const Scalar rho = param.beta * param.delta * param.delta;
+                // Fenchel gaps avoid sorting breakpoints and division by delta.
+                // They also cover the ridge endpoint and tied coordinates.
+                for (Index j = 0; j < solution.x.size(); ++j)
                 {
-                    const auto absxi = std::abs(xi);
-                    primal +=
-                        (absxi > param.delta
-                             ? (param.beta * absxi * absxi + betaDeltaSquared)
-                             : twoDeltaBeta * absxi);
-                }
-
-                if (hasIntercept)
-                {
-                    nu0.array() -= nu0.mean();
-                }
-
-                Vector theta =
-                    (matData.transpose() * nu0).cwiseAbs() / twoDeltaBeta;
-
-                auto aCoeff =
-                    -static_cast<Scalar>(0.25) * leastSquaresPartValue;
-                if (subIndicesCase)
-                { // TODO try eigenlib select() method
-                    auto tmp = static_cast<Scalar>(0);
-                    Index numberOfNonzeroStates = 0;
-                    for (Index j = 0; j < n; ++j)
+                    const auto state = coordinateStates.size()
+                        ? coordinateStates[j] : CoordinateState::Unknown;
+                    const Scalar x = solution.x[j], magnitude = std::abs(x);
+                    if (state == CoordinateState::Zero)
                     {
-                        if (coordinateStates[j] == CoordinateState::Zero)
-                        {
-                            theta[j] = static_cast<Scalar>(0);
-                        }
-                        else if (coordinateStates[j] == CoordinateState::Nonzero)
-                        {
-                            ++numberOfNonzeroStates;
-                            tmp += theta[j] * theta[j];
-                            theta[j] = static_cast<Scalar>(0);
-                        }
+                        if (x != Scalar(0))
+                            throw std::invalid_argument("BCR solution violates a zero-coordinate constraint");
+                        continue;
                     }
-
-                    aCoeff += betaDeltaSquared * numberOfNonzeroStates -
-                              static_cast<Scalar>(0.25) * tmp *
-                                  betaDeltaSquared * betaDeltaSquared /
-                                  param.beta;
+                    const Scalar conjugateQuadratic = gradient[j] * (gradient[j] / param.beta);
+                    const Scalar penalty = state == CoordinateState::Nonzero || magnitude >= param.delta
+                        ? param.beta * x * x + rho : Scalar(2) * param.deltaBeta * magnitude;
+                    const Scalar conjugate = state == CoordinateState::Nonzero
+                        ? conjugateQuadratic - rho : std::max(Scalar(0), conjugateQuadratic - rho);
+                    primal += penalty;
+                    gap += std::max(Scalar(0), penalty + conjugate + Scalar(2) * gradient[j] * x);
                 }
-
-                std::sort(theta.begin(), theta.end(),
-                          [](Scalar u, Scalar v) { return u > v; });
-
-                const auto bTnu0 = vectData.dot(nu0);
-                const auto bCoeff = std::abs(bTnu0);
-
-                auto cCoeff = static_cast<Scalar>(0);
-
-                // solve on [s0,s1]
-                auto dual = Utils::solveMaxConcaveQP1D(
-                    aCoeff, bCoeff, cCoeff, static_cast<Scalar>(0),
-                    theta[0] == static_cast<Scalar>(0)
-                        ? std::numeric_limits<Scalar>::max()
-                        : static_cast<Scalar>(1) / theta[0]);
-
-                Scalar thetaI = theta[0];
-                if (thetaI == static_cast<Scalar>(0))
-                {
-                    return (primal - dual) / primal;
-                }
-
-                bool dualValueFound = false;
-
-                bool accumulationTreated = false;
-
-                for (Index i = 1;
-                     i < theta.size() && theta[i] != static_cast<Scalar>(0);
-                     ++i)
-                {
-                    accumulationTreated = false;
-
-                    auto thetaIPlus1 = theta[i];
-
-                    aCoeff -= betaDeltaSquared * thetaI * thetaI;
-                    cCoeff += betaDeltaSquared;
-
-                    while (thetaIPlus1 >= thetaI)
-                    {
-                        aCoeff -= betaDeltaSquared * thetaI * thetaI;
-                        cCoeff += betaDeltaSquared;
-
-                        ++i;
-
-                        if (i < theta.size() ||
-                            theta[i] != static_cast<Scalar>(0))
-                        {
-                            thetaIPlus1 = theta[i];
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
-
-                    if (thetaIPlus1 < thetaI)
-                    {
-                        accumulationTreated = true;
-
-                        // solve on [s0,s1]
-                        const auto duali = Utils::solveMaxConcaveQP1D(
-                            aCoeff, bCoeff, cCoeff,
-                            static_cast<Scalar>(1) / thetaI,
-                            static_cast<Scalar>(1) / thetaIPlus1);
-
-                        if (duali > dual)
-                        {
-                            dual = duali;
-                        }
-                        else
-                        {
-                            dualValueFound = true;
-                            break;
-                        }
-
-                        // s0 = s1;
-                        thetaI = thetaIPlus1;
-                    }
-                }
-
-                if (!dualValueFound)
-                {
-                    if (accumulationTreated)
-                    {
-                        aCoeff -= betaDeltaSquared * thetaI * thetaI;
-                        cCoeff += betaDeltaSquared;
-                    }
-
-                    // solve on [s0,s1]
-                    auto duali = Utils::solveMaxConcaveQP1D(
-                        aCoeff, bCoeff, cCoeff, static_cast<Scalar>(1) / thetaI,
-                        std::numeric_limits<Scalar>::max());
-
-                    if (duali > dual)
-                    {
-                        dual = duali;
-                    }
-                }
-
-                return (primal - dual) / primal;
+                return detail::relativeGap(primal, gap);
             }
 
             template <std::floating_point ScalarType>

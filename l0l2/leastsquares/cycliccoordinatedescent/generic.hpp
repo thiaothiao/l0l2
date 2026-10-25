@@ -44,10 +44,14 @@ namespace l0l2
                    mutate them concurrently. Concurrent fits require separate
                    solver instances. Parallel strategy runs two initializations;
                    each coordinate sweep remains sequential.
+                   \throws std::invalid_argument For empty, mismatched, or nonfinite data.
+                   \throws std::overflow_error For unrepresentable column norms.
+                   \throws std::runtime_error For nonfinite iterates or certificates.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData)
                 {
+                    detail::validateData(matData, vectData);
                     return Base::fit(matData, vectData, {});
                 }
             };

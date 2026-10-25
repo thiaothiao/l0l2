@@ -33,6 +33,12 @@ namespace l0l2
                 */
                 struct Param final
                 {
+                    /** @brief Construct validated Lasso parameters.
+                     * @details gamma must be finite and nonnegative. Both tolerances
+                     * must be finite and positive, iteration limits nonzero, and the
+                     * strategy valid. Zero gamma is accepted for least squares.
+                     * @throws std::invalid_argument On invalid parameters.
+                     */
                     constexpr Param(Scalar gammaInput = static_cast<Scalar>(0),
                           bool hasInterceptInput = false,
                           Strategy strategyInput = Strategy::SequentialFromZeroSolution,
@@ -50,6 +56,10 @@ namespace l0l2
                               innerMaximumNumberOfIterationsInput},
                           gammaOver2{gammaInput / static_cast<Scalar>(2)}
                     {
+                        detail::validateControls(tolerance, maximumNumberOfIterations,
+                            innerEpsilon, innerMaximumNumberOfIterations, strategy);
+                        if (!detail::isFinite(gamma) || gamma < Scalar(0))
+                            throw std::invalid_argument("invalid Lasso penalty");
                     }
 
                     Param(const Param &) = default;
@@ -108,13 +118,14 @@ namespace l0l2
             LASSOImplementation<ScalarType>::Scalar
             LASSOImplementation<ScalarType>::computeDualityGap(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
-                [[maybe_unused]] const CoordinateStates &coordinateStates,
+                const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
             {
                 using Vector = Vector<Scalar>;
                 using Utils = Utils<Scalar>;
 
-                const auto n = static_cast<Index>(matData.cols());
+                if (coordinateStates.size())
+                    throw std::invalid_argument("Lasso does not support coordinate constraints");
 
                 const auto &x = solution.x;
                 const auto intercept = solution.intercept;
@@ -139,15 +150,19 @@ namespace l0l2
                     leastSquaresPartValue = nu0.squaredNorm();
                 }
 
-                const auto aTnu0NormInf =
-                    (matData.transpose() * nu0).cwiseAbs().maxCoeff();
+                const Vector correlations = matData.transpose() * nu0;
+                if (!correlations.allFinite())
+                    throw std::runtime_error("nonfinite Lasso certificate gradient");
+                const auto aTnu0NormInf = correlations.cwiseAbs().maxCoeff();
 
-                const auto absSBound = param.gamma / aTnu0NormInf;
+                const auto absSBound = aTnu0NormInf > Scalar(0)
+                    ? param.gamma / aTnu0NormInf : std::numeric_limits<Scalar>::infinity();
 
                 const auto bTnu0 = vectData.dot(nu0);
 
                 auto s =
-                    -static_cast<Scalar>(2) * bTnu0 / leastSquaresPartValue;
+                    leastSquaresPartValue > Scalar(0)
+                        ? -static_cast<Scalar>(2) * bTnu0 / leastSquaresPartValue : Scalar(0);
 
                 if (std::abs(s) > absSBound)
                 {
@@ -158,7 +173,7 @@ namespace l0l2
                     -static_cast<Scalar>(0.25) * leastSquaresPartValue * s * s -
                     s * bTnu0;
 
-                return (primal - dual) / primal;
+                return detail::relativeGap(primal, primal - dual);
             }
 
             template <std::floating_point ScalarType>

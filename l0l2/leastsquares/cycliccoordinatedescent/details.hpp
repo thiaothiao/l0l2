@@ -119,6 +119,9 @@ namespace l0l2
                 const auto n = static_cast<Index>(matData.cols());
 
                 Solution solution = std::move(initialSolution);
+                if (solution.x.size() != n || !solution.x.allFinite() ||
+                    !std::isfinite(solution.intercept))
+                    throw std::invalid_argument("invalid coordinate descent initial solution");
                 auto &x = solution.x;
                 auto &intercept = solution.intercept;
                 auto &dualityGap = solution.dualityGap;
@@ -150,6 +153,8 @@ namespace l0l2
                 }
 
                 const Vector zJs = matData.colwise().squaredNorm().transpose();
+                if (!zJs.allFinite())
+                    throw std::overflow_error("nonfinite coordinate descent column norms");
 
                 Implementation implementation{m_Param};
                 implementation.prepare(matData, vectData);
@@ -170,6 +175,8 @@ namespace l0l2
 
                         intercept =
                             implementation.stepIntercept(zJ, uIntercept);
+                        if (!std::isfinite(intercept))
+                            throw std::runtime_error("nonfinite coordinate descent intercept");
 
                         const auto interceptDiff = oldIntercept - intercept;
 
@@ -213,6 +220,8 @@ namespace l0l2
                                 : implementation.stepJ(zJ, uJ, j);
 
                         x[j] = newxJ;
+                        if (!std::isfinite(newxJ))
+                            throw std::runtime_error("nonfinite coordinate descent update");
 
                         const auto xsDiff = oldxJ - newxJ;
 
@@ -260,6 +269,8 @@ namespace l0l2
 
                 dualityGap = implementation.computeDualityGap(
                     matData, vectData, coordinateStates, solution);
+                if (!x.allFinite() || !R.allFinite() || !std::isfinite(dualityGap))
+                    throw std::runtime_error("nonfinite coordinate descent solution or certificate");
 
                 return solution;
             }
@@ -281,11 +292,13 @@ namespace l0l2
 
                 const auto hasIntercept = m_Param.hasIntercept;
 
+                detail::validateStates(coordinateStates, n);
+
                 // Implementations such as LASSO have no beta parameter;
                 // a positive ridge seed is still a valid initialization.
                 const auto initializationBeta = [&] {
                     if constexpr (requires { m_Param.beta; })
-                        return m_Param.beta;
+                        return m_Param.beta > Scalar(0) ? m_Param.beta : Scalar(1);
                     else
                         return Scalar(1);
                 }();

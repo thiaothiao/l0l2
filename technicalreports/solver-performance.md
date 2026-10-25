@@ -54,3 +54,32 @@ buffers, constrained dispatch, centered ridge equivalence, and vector ownership.
 Build `solverefficiency_tests` and `weightedbcr_tests`, then run CTest. If Doxygen
 is installed when CMake configures the project, build target `l0l2_docs` to write
 HTML documentation to the build directory under `docs/html/index.html`.
+
+## Exceptions and numerical limits
+
+Coordinate descent parameters are validated on construction while preserving
+`constexpr` for valid values. Public fits reject empty, mismatched, NaN, and
+infinite data with `std::invalid_argument` before entering Eigen operations.
+Negative penalties, invalid strategies, zero iteration limits, and nonpositive
+or nonfinite tolerances are invalid. BCR and ridge require positive beta;
+Elastic Net permits beta=0, and Lasso/Elastic Net permit zero L1 penalty.
+
+`std::overflow_error` reports unrepresentable column norms, thresholds, normal
+equations, or preconditioners. `std::runtime_error` reports numerical failures,
+nonfinite iterates, or nonfinite certificates. Full-data scans occur at fit
+boundaries, not inside coordinate or CG iteration loops. Coordinate updates use
+constant-cost scalar finite checks, and direct solvers inspect factorization
+status and results. Exceptions raised by async workers propagate through the future.
+
+Iteration exhaustion itself remains nonexceptional: coordinate descent and PCG
+can return finite approximations. PCG approximations remain usable for ridge
+initialization. Callers requiring certified accuracy must inspect a supported
+certificate; ridge results do not currently include convergence metadata.
+
+BCR and positive-beta Elastic Net use Fenchel certificates to handle zero targets,
+ridge endpoints, and tied coordinates without zero denominators or breakpoint
+indexing. Lasso guards zero residuals and zero correlation bounds. These solvers
+retain their original relative-gap normalization for positive objectives and
+return zero at a zero objective; weighted BCR retains its max(1, abs(primal))
+normalization. `errorhandling_tests` exercises these cases and exception types
+in both float and double precision.

@@ -4,6 +4,7 @@
 #include <concepts>
 
 #include <l0l2/leastsquares/cycliccoordinatedescent/generic.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/utils.hpp>
 
 namespace l0l2
@@ -35,6 +36,8 @@ namespace l0l2
                       iterations allowed.
                       \param innerEpsilonInput tolerance for ridge initialization.
                       \param innerMaximumNumberOfIterationsInput ridge initialization iteration limit.
+                      \throws std::invalid_argument For negative or nonfinite penalties,
+                      nonpositive controls, or invalid strategy. Zero penalties are supported.
                     */
                     constexpr Param(Scalar gammaInput = static_cast<Scalar>(0),
                           Scalar betaInput = static_cast<Scalar>(1),
@@ -55,6 +58,11 @@ namespace l0l2
                               innerMaximumNumberOfIterationsInput},
                           gammaOver2{gammaInput / static_cast<Scalar>(2)}
                     {
+                        detail::validateControls(tolerance, maximumNumberOfIterations,
+                            innerEpsilon, innerMaximumNumberOfIterations, strategy);
+                        if (!detail::isFinite(gamma) || gamma < Scalar(0) ||
+                            !detail::isFinite(beta) || beta < Scalar(0))
+                            throw std::invalid_argument("invalid Elastic Net penalties");
                     }
 
                     Param(const Param &) = default;
@@ -117,59 +125,40 @@ namespace l0l2
                 [[maybe_unused]] const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
             {
-                using Vector = Vector<Scalar>;
-                using Utils = Utils<Scalar>;
-
-                const auto n = static_cast<Index>(matData.cols());
-
-                const auto &x = solution.x;
-                const auto intercept = solution.intercept;
-
-                const auto hasIntercept = param.hasIntercept;
-
-                Vector nu0 = matData * x - vectData;
-                if (hasIntercept)
+                if (coordinateStates.size())
+                    throw std::invalid_argument("Elastic Net does not support coordinate constraints");
+                if (param.beta == Scalar(0))
                 {
-                    nu0.array() += intercept;
+                    const typename LASSOImplementation<Scalar>::Param lassoParam(
+                        param.gamma, param.hasIntercept, param.strategy, param.tolerance,
+                        param.maximumNumberOfIterations, param.innerEpsilon,
+                        param.innerMaximumNumberOfIterations);
+                    return LASSOImplementation<Scalar>(lassoParam).computeDualityGap(
+                        matData, vectData, coordinateStates, solution);
                 }
-
-                auto leastSquaresPartValue = nu0.squaredNorm();
-
-                const auto betaXSquaredNorm = param.beta * x.squaredNorm();
-
-                const auto primal = leastSquaresPartValue + betaXSquaredNorm +
-                                    param.gamma * x.cwiseAbs().sum();
-
-                if (hasIntercept)
+                Vector<Scalar> residual = matData * solution.x - vectData;
+                if (param.hasIntercept)
+                    residual.array() += solution.intercept;
+                Scalar primal = residual.squaredNorm(), gap = Scalar(0);
+                if (param.hasIntercept)
                 {
-                    nu0.array() -= nu0.mean();
-
-                    leastSquaresPartValue = nu0.squaredNorm();
+                    const Scalar mean = residual.mean();
+                    gap = Scalar(matData.rows()) * mean * mean;
+                    residual.array() -= mean;
                 }
-
-                const auto aTnu0NormInf =
-                    (matData.transpose() * nu0 + param.beta * x)
-                        .cwiseAbs()
-                        .maxCoeff();
-
-                const auto absSBound = param.gamma / aTnu0NormInf;
-
-                const auto bTnu0 = vectData.dot(nu0);
-
-                auto s = -static_cast<Scalar>(2) * bTnu0 /
-                         (leastSquaresPartValue + betaXSquaredNorm);
-
-                if (std::abs(s) > absSBound)
+                const Vector<Scalar> gradient = matData.transpose() * residual;
+                if (!gradient.allFinite())
+                    throw std::runtime_error("nonfinite Elastic Net certificate gradient");
+                for (Index j = 0; j < solution.x.size(); ++j)
                 {
-                    s = Utils::sign(s) * absSBound;
+                    const Scalar x = solution.x[j];
+                    const Scalar penalty = param.beta * x * x + param.gamma * std::abs(x);
+                    const Scalar excess = std::max(Scalar(0), std::abs(gradient[j]) - param.gammaOver2);
+                    const Scalar conjugate = excess * (excess / param.beta);
+                    primal += penalty;
+                    gap += std::max(Scalar(0), penalty + conjugate + Scalar(2) * gradient[j] * x);
                 }
-
-                const auto dual =
-                    -static_cast<Scalar>(0.25) *
-                        (leastSquaresPartValue + betaXSquaredNorm) * s * s -
-                    s * bTnu0;
-
-                return (primal - dual) / primal;
+                return detail::relativeGap(primal, gap);
             }
 
             template <std::floating_point ScalarType>

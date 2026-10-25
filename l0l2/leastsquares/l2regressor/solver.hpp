@@ -44,6 +44,11 @@ namespace l0l2
             /** @brief Ridge regression using a direct matrix factorization.
              * @details fit is const and owns its workspace. An unpenalized
              * intercept is recovered from cached feature and target means.
+             * beta must be finite and positive. Public fit validates nonempty,
+             * finite, dimensionally consistent data before constructing Eigen expressions.
+             * @throws std::invalid_argument For invalid beta, data, or state dimensions.
+             * @throws std::overflow_error For nonfinite normal equations.
+             * @throws std::runtime_error For failed factorizations or nonfinite solutions.
              */
             template <NoInterceptDirectL2RegressorLike ImplementationType>
             class L2RegressorDirect final
@@ -55,6 +60,7 @@ namespace l0l2
                 L2RegressorDirect(Scalar beta, bool hasIntercept)
                     : m_Beta{beta}, m_HasIntercept{hasIntercept}
                 {
+                    detail::validateRidgeBeta(beta);
                 }
 
                 Solution<Scalar>
@@ -73,6 +79,8 @@ namespace l0l2
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
                 const CoordinateStates &coordinateStates) const
             {
+                detail::validateData(matData, vectData);
+                detail::validateStates(coordinateStates, matData.cols());
                 const Implementation implementation{m_Beta};
 
                 if (m_HasIntercept)
@@ -85,6 +93,8 @@ namespace l0l2
 
                     solution.intercept =
                         targetMean - featureMeans.dot(solution.x);
+                    if (!std::isfinite(solution.intercept))
+                        throw std::runtime_error("nonfinite ridge intercept");
 
                     return solution;
                 }
@@ -96,6 +106,12 @@ namespace l0l2
             /** @brief Ridge regression using an iterative matrix-free solve.
              * @details Inputs are borrowed for the duration of fit. Centered
              * data and solver workspaces are local to each call.
+             * beta and epsilon must be finite and positive; the iteration limit
+             * must be nonzero. Exhausting that limit returns a finite approximation,
+             * useful as a coordinate descent seed, without a convergence guarantee.
+             * @throws std::invalid_argument For invalid parameters, data, states, or guesses.
+             * @throws std::overflow_error For unrepresentable preconditioners or right-hand sides.
+             * @throws std::runtime_error For numerical breakdown or nonfinite results.
              */
             template <NoInterceptIterativeL2RegressorLike ImplementationType>
             class L2RegressorIterative final
@@ -107,6 +123,7 @@ namespace l0l2
                 L2RegressorIterative(Scalar beta, bool hasIntercept)
                     : m_Beta{beta}, m_HasIntercept{hasIntercept}
                 {
+                    detail::validateRidgeBeta(beta);
                 }
 
                 Solution<Scalar>
@@ -129,6 +146,13 @@ namespace l0l2
                 const Solution<Scalar> &guess,
                 const CoordinateStates &coordinateStates) const
             {
+                detail::validateData(matData, vectData);
+                detail::validateStates(coordinateStates, matData.cols());
+                if (!std::isfinite(epsilon) || epsilon <= Scalar(0) || !maxNumberOfIterations)
+                    throw std::invalid_argument("invalid iterative ridge controls");
+                if ((guess.x.size() && guess.x.size() != matData.cols()) ||
+                    !guess.x.allFinite() || !std::isfinite(guess.intercept))
+                    throw std::invalid_argument("invalid ridge initial guess");
                 const Implementation implementation{m_Beta};
 
                 if (m_HasIntercept)
@@ -142,6 +166,8 @@ namespace l0l2
 
                     solution.intercept =
                         targetMean - featureMeans.dot(solution.x);
+                    if (!std::isfinite(solution.intercept))
+                        throw std::runtime_error("nonfinite ridge intercept");
 
                     return solution;
                 }
@@ -157,7 +183,10 @@ namespace l0l2
               public:
                 using Scalar = ScalarType;
 
-                LDLTImplementation(Scalar beta) : m_Beta{beta} {}
+                LDLTImplementation(Scalar beta) : m_Beta{beta}
+                {
+                    detail::validateRidgeBeta(beta);
+                }
 
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -182,7 +211,16 @@ namespace l0l2
 
                 const Vector ATb = matData.transpose() * vectData;
 
-                return Solution<Scalar>(ATA.ldlt().solve(ATb));
+                if (!ATA.allFinite() || !ATb.allFinite())
+                    throw std::overflow_error("nonfinite ridge normal equations");
+                Eigen::LDLT<Matrix> factor(ATA);
+                if (factor.info() != Eigen::Success || !factor.isPositive() ||
+                    (factor.vectorD().array() <= Scalar(0)).any())
+                    throw std::runtime_error("ridge LDLT factorization failed");
+                Vector x = factor.solve(ATb);
+                if (factor.info() != Eigen::Success || !x.allFinite())
+                    throw std::runtime_error("ridge LDLT solve failed");
+                return Solution<Scalar>(std::move(x));
             }
 
             template <std::floating_point ScalarType>
@@ -191,7 +229,10 @@ namespace l0l2
               public:
                 using Scalar = ScalarType;
 
-                QRImplementation(Scalar beta) : m_Beta{beta} {}
+                QRImplementation(Scalar beta) : m_Beta{beta}
+                {
+                    detail::validateRidgeBeta(beta);
+                }
 
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -216,7 +257,16 @@ namespace l0l2
 
                 const Vector ATb = matData.transpose() * vectData;
 
-                return Solution<Scalar>(ATA.householderQr().solve(ATb));
+                if (!ATA.allFinite() || !ATb.allFinite())
+                    throw std::overflow_error("nonfinite ridge normal equations");
+                Eigen::HouseholderQR<Matrix> factor(ATA);
+                if (!factor.matrixQR().allFinite() ||
+                    (factor.matrixQR().diagonal().array() == Scalar(0)).any())
+                    throw std::runtime_error("ridge QR factorization failed");
+                Vector x = factor.solve(ATb);
+                if (!x.allFinite())
+                    throw std::runtime_error("ridge QR solve failed");
+                return Solution<Scalar>(std::move(x));
             }
 
             template <std::floating_point ScalarType>
@@ -384,6 +434,8 @@ namespace l0l2
                                  mat.m_beta)
                                     .matrix()
                                     .cwiseInverse();
+                    if (!m_invdiag.allFinite() || (m_invdiag.array() <= Scalar(0)).any())
+                        throw std::overflow_error("invalid ridge diagonal preconditioner");
 
                     m_isInitialized = true;
 
@@ -401,7 +453,10 @@ namespace l0l2
               public:
                 using Scalar = ScalarType;
 
-                PCGImplementation(Scalar beta) : m_Beta{beta} {}
+                PCGImplementation(Scalar beta) : m_Beta{beta}
+                {
+                    detail::validateRidgeBeta(beta);
+                }
 
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -439,8 +494,18 @@ namespace l0l2
 
                 solver.compute(aTAPlusBetaI);
 
-                return Solution<Scalar>(
-                    solver.solve((matData.transpose() * vectData).eval()));
+                if (solver.info() != Eigen::Success)
+                    throw std::runtime_error("ridge PCG initialization failed");
+                const Vector rhs = matData.transpose() * vectData;
+                if (!rhs.allFinite())
+                    throw std::overflow_error("nonfinite ridge right-hand side");
+                Vector x = solver.solve(rhs);
+                // A finite approximation is a valid coordinate descent seed.
+                // Match coordinate descent's iteration-limit policy.
+                if (solver.info() == Eigen::NumericalIssue || solver.info() == Eigen::InvalidInput ||
+                    !x.allFinite() || !std::isfinite(solver.error()))
+                    throw std::runtime_error("ridge PCG numerical failure");
+                return Solution<Scalar>(std::move(x));
             }
 
             template <std::floating_point ScalarType>

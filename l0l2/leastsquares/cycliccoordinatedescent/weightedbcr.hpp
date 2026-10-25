@@ -48,6 +48,8 @@ namespace l0l2::linearmodel::leastsquares
                   innerMaximumNumberOfIterations{
                       innerMaximumNumberOfIterationsInput}
             {
+                detail::validateControls(tolerance, maximumNumberOfIterations,
+                    innerEpsilon, innerMaximumNumberOfIterations, strategy);
                 if (!weights.size() || !weights.allFinite() ||
                     (weights.array() < Scalar(0)).any() ||
                     std::abs(weights.sum() - Scalar(1)) >

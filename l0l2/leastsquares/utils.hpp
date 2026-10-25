@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <ios>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -118,6 +120,69 @@ namespace l0l2
                 SequentialFromL2Solution,
                 Parallel
             };
+
+            namespace detail
+            {
+                template <std::floating_point Scalar>
+                constexpr bool isFinite(Scalar value) noexcept
+                {
+                    return value >= std::numeric_limits<Scalar>::lowest() &&
+                           value <= std::numeric_limits<Scalar>::max();
+                }
+
+                template <std::floating_point Scalar>
+                constexpr void validateRidgeBeta(Scalar beta)
+                {
+                    if (!isFinite(beta) || beta <= Scalar(0))
+                        throw std::invalid_argument("ridge beta must be finite and positive");
+                }
+
+                /** @brief Validate scalar controls without sacrificing constexpr parameters. */
+                template <std::floating_point Scalar>
+                constexpr void validateControls(Scalar tolerance, unsigned int iterations,
+                                                Scalar innerTolerance, unsigned int innerIterations,
+                                                Strategy strategy)
+                {
+                    if (!isFinite(tolerance) || tolerance <= Scalar(0) || !iterations ||
+                        !isFinite(innerTolerance) || innerTolerance <= Scalar(0) || !innerIterations ||
+                        (strategy != Strategy::SequentialFromZeroSolution &&
+                         strategy != Strategy::SequentialFromL2Solution && strategy != Strategy::Parallel))
+                        throw std::invalid_argument("invalid coordinate descent controls");
+                }
+
+                /** @brief Check dimensions before Eigen expressions and scan data once per public fit. */
+                template <std::floating_point Scalar>
+                void validateData(const Matrix<Scalar> &a, const Vector<Scalar> &b)
+                {
+                    if (!a.rows() || !a.cols() || a.rows() != b.size() ||
+                        !a.allFinite() || !b.allFinite())
+                        throw std::invalid_argument("invalid regression data: dimensions or nonfinite entries");
+                }
+
+                /** @brief Reject invalid coordinate-state arrays before indexing them. */
+                inline void validateStates(const CoordinateStates &states, Index columns)
+                {
+                    if (states.size() && states.size() != columns)
+                        throw std::invalid_argument("invalid coordinate-state dimensions");
+                    for (const auto state : states)
+                        if (state != CoordinateState::Unknown && state != CoordinateState::Zero &&
+                            state != CoordinateState::Nonzero)
+                            throw std::invalid_argument("invalid coordinate state");
+                }
+
+                /** @brief Reject nonfinite certificates; retain relative-gap normalization for existing solvers. */
+                template <std::floating_point Scalar>
+                Scalar relativeGap(Scalar primal, Scalar gap)
+                {
+                    if (!std::isfinite(primal) || !std::isfinite(gap))
+                        throw std::runtime_error("nonfinite regression objective or certificate");
+                    const Scalar result = std::max(Scalar(0), gap) /
+                                          (primal > Scalar(0) ? primal : Scalar(1));
+                    if (!std::isfinite(result))
+                        throw std::runtime_error("nonfinite relative regression certificate");
+                    return result;
+                }
+            } // namespace detail
 
             /** @brief Owned regression result, including optional diagnostics.
              * @details Vector inputs are copied from lvalues and moved from
