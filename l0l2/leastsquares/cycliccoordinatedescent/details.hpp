@@ -21,10 +21,10 @@ namespace l0l2
              * concrete implementation in the generic solver.
              * @details This concept ensures the type supports
              * @param Scalar an inner type used as scalar type.
+             * @param prepare a member function to precompute per-coordinate
+             * quantities once per worker.
              * @param stepJ a const member function that produces a scalar as a
-             * new value for coordinate j, optionally accepting its index.
-             * Implementations may also provide prepare(matrix) to precompute
-             * per-coordinate quantities once per worker.
+             * new value for coordinate j.
              * @param stepIntercept a const member function that produces a
              * scalar as a new value for the intercept.
              * @param otherJ a const member function that produces a scalar as a
@@ -37,17 +37,15 @@ namespace l0l2
             template <class ImplementationType>
             concept CyclicCoordinateDescentImplementationLike = requires(
                 ImplementationType impl) {
-                requires (requires {
-                    { std::as_const(impl).stepJ(
-                        typename ImplementationType::Scalar{},
-                        typename ImplementationType::Scalar{})
-                    } -> std::convertible_to<typename ImplementationType::Scalar>;
-                } || requires {
-                    { std::as_const(impl).stepJ(
+
+                { impl.prepare(Matrix<typename ImplementationType::Scalar>{},
+                                Vector<typename ImplementationType::Scalar>{})
+                };
+
+                { std::as_const(impl).stepJ(
                         typename ImplementationType::Scalar{},
                         typename ImplementationType::Scalar{}, Index{})
-                    } -> std::convertible_to<typename ImplementationType::Scalar>;
-                });
+                } -> std::convertible_to<typename ImplementationType::Scalar>;
 
                 {
                     std::as_const(impl).stepIntercept(
@@ -58,7 +56,7 @@ namespace l0l2
                 {
                     std::as_const(impl).otherJ(
                         typename ImplementationType::Scalar{},
-                        typename ImplementationType::Scalar{})
+                        typename ImplementationType::Scalar{}, Index{})
                 } -> std::convertible_to<typename ImplementationType::Scalar>;
 
                 {
@@ -146,10 +144,7 @@ namespace l0l2
                 const Vector zJs = matData.colwise().squaredNorm().transpose();
 
                 Implementation implementation{m_Param};
-                if constexpr (requires { implementation.prepare(matData); })
-                {
-                    implementation.prepare(matData);
-                }
+                implementation.prepare(matData, vectData);
 
                 unsigned int numberOfIterations = 0U;
                 while (true)
@@ -203,19 +198,13 @@ namespace l0l2
 
                         const auto uJ = matData.col(j).dot(R) + zJ * oldxJ;
 
-                        const auto step = [&] {
-                            if constexpr (requires {
-                                implementation.stepJ(zJ, uJ, j);
-                            })
-                                return implementation.stepJ(zJ, uJ, j);
-                            else
-                                return implementation.stepJ(zJ, uJ);
-                        };
+                        const auto step =implementation.stepJ(zJ, uJ, j);
+
                         const auto newxJ =
                             (subIndicesCase &&
                              coordinateStates[j] == CoordinateState::Nonzero)
-                                ? implementation.otherJ(zJ, uJ)
-                                : step();
+                                ? implementation.otherJ(zJ, uJ, j)
+                                : step;
 
                         x[j] = newxJ;
 

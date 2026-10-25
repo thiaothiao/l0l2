@@ -79,7 +79,12 @@ namespace l0l2
 
                 using Base::stepIntercept;
 
-                Scalar stepJ(Scalar zJ, Scalar uJ) const
+                void prepare([[maybe_unused]] const Matrix<Scalar> &matData,
+                             [[maybe_unused]] const Vector<Scalar> &vectData)
+                {
+                }
+
+                Scalar stepJ(Scalar zJ, Scalar uJ, [[maybe_unused]] Index j) const
                 {
                     return (std::abs(uJ) >= param.deltaBeta + zJ * param.delta)
                                ? (uJ / (param.beta + zJ))
@@ -90,7 +95,7 @@ namespace l0l2
                                       : static_cast<Scalar>(0));
                 }
 
-                Scalar otherJ(Scalar zJ, Scalar uJ) const
+                Scalar otherJ(Scalar zJ, Scalar uJ, [[maybe_unused]] Index j) const
                 {
                     return uJ / (zJ + param.beta);
                 }

@@ -43,7 +43,7 @@ void check(const Matrix<double> &a, const Vector<double> &b,
         Regressor solver(param);
         const auto solution = solver.fit(a, b);
         Implementation impl(param);
-        impl.prepare(a);
+        impl.prepare(a, b);
         Vector<double> residual = a * solution.x - b;
         if (intercept)
             residual.array() += solution.intercept;
@@ -95,7 +95,7 @@ int main()
         check(a, b, w, 0.7, 0);  // Ridge endpoint.
         check(a, b, w, 0.7, 20); // Zero plateau.
         Implementation impl(Param(w, 0.6, 0.7));
-        impl.prepare(a);
+        impl.prepare(a, b);
         require((impl.q - w).norm() < 1e-12, "orthogonal projected curvature");
         const auto result =
             Regressor(Param(w, 0.6, 0.7, false,
@@ -142,7 +142,7 @@ int main()
         Vector<double> pairWeights(2);
         pairWeights << 0.4, 0.6;
         Implementation projected{Param(pairWeights)};
-        projected.prepare(correlated);
+        projected.prepare(correlated,{});
         Vector<double> expectedQ(2);
         expectedQ << 0.2, 0.6;
         require((projected.q - expectedQ).norm() < 1e-12,
@@ -151,7 +151,7 @@ int main()
         a = Matrix<double>::Ones(1, 1);
         w = Vector<double>::Ones(1);
         Implementation flat(Param(w, 1, 1));
-        flat.prepare(a);
+        flat.prepare(a,{});
         const double threshold = flat.threshold[0];
         require(flat.stepJ(1, threshold, 0) == 0,
                 "flat threshold selects zero");
@@ -169,7 +169,7 @@ int main()
         // Implementation parameters are immutable: inspect a new prepared
         // object.
         Implementation dependent(Param(w, 0.4, 1));
-        dependent.prepare(a);
+        dependent.prepare(a, b);
         require(dependent.q.norm() < 1e-20, "dependent curvature");
         check(Matrix<double>::Zero(4, 3), Vector<double>::Zero(4), w, 1, 1);
         check(Matrix<double>::Ones(4, 3), Vector<double>::Constant(4, 3), w, 1,

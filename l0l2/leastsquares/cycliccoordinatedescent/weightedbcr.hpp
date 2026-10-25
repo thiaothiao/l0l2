@@ -75,7 +75,7 @@ namespace l0l2::linearmodel::leastsquares
         // With an unpenalized intercept the constant column must also be
         // projected out; centering before projecting the other features does
         // so.
-        void prepare(const Matrix<Scalar> &matData)
+        void prepare(const Matrix<Scalar> &matData, [[maybe_unused]] const Vector<Scalar> &vectData)
         {
             if (matData.cols() != param.weights.size() || !matData.rows() ||
                 !matData.allFinite())
@@ -141,7 +141,7 @@ namespace l0l2::linearmodel::leastsquares
             return (uJ - std::copysign(threshold[j], uJ)) / curvature;
         }
 
-        Scalar otherJ(Scalar zJ, Scalar uJ) const
+        Scalar otherJ(Scalar zJ, Scalar uJ, [[maybe_unused]] Index j) const
         {
             return uJ / (zJ + param.beta);
         }
