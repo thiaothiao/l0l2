@@ -1,5 +1,7 @@
 # setup.py
 import os
+import sys
+from pathlib import Path
 import pybind11
 from pybind11.setup_helpers import Pybind11Extension, build_ext
 from setuptools import setup
@@ -9,13 +11,26 @@ class BuildExt(build_ext):
         ct = self.compiler.compiler_type
         compileOptions = []
         linkOptions = []
-        
+        # std::async needs no OpenMP. Default to the portable serial pragma
+        # fallback; explicit opt-in requires the platform's OpenMP runtime.
+        openmp = os.environ.get('L0L2_USE_OPENMP', 'OFF').upper() in {'ON', '1', 'TRUE'}
         if ct == 'msvc':
-            compileOptions.append('/fopenmp')
-            linkOptions.append('/fopenmp')
+            if openmp:
+                compileOptions.append('/openmp')
+        elif sys.platform == 'darwin':
+            if openmp:
+                prefix = os.environ.get('OPENMP_PREFIX')
+                if not prefix:
+                    raise RuntimeError('Set OPENMP_PREFIX to your libomp installation, or disable L0L2_USE_OPENMP')
+                compileOptions.extend(['-Xpreprocessor', '-fopenmp', '-I' + str(Path(prefix) / 'include')])
+                linkOptions.extend(['-L' + str(Path(prefix) / 'lib'),
+                                    '-Wl,-rpath,' + str(Path(prefix) / 'lib'), '-lomp'])
         else:
-            compileOptions.append('-fopenmp')
-            linkOptions.append('-fopenmp')
+            compileOptions.append('-pthread')
+            linkOptions.append('-pthread')
+            if openmp:
+                compileOptions.append('-fopenmp')
+                linkOptions.append('-fopenmp')
             
         for ext in self.extensions:
             if not ext.extra_compile_args:
@@ -30,7 +45,12 @@ class BuildExt(build_ext):
 
 CURRENT_DIR = os.path.abspath(os.path.dirname(__file__))
 EIGEN3_INCLUDE_DIR = os.environ.get('EIGEN3_INCLUDE_DIR')
-THREAD_POOL_INCLUDE_DIR = os.environ.get('THREAD_POOL_INCLUDE_DIR')
+if not EIGEN3_INCLUDE_DIR:
+    EIGEN3_INCLUDE_DIR = next((str(path) for path in (
+        Path('/usr/include/eigen3'), Path('/usr/local/include/eigen3'),
+        Path('/opt/homebrew/include/eigen3')) if (path / 'Eigen' / 'Core').is_file()), None)
+if not EIGEN3_INCLUDE_DIR or not (Path(EIGEN3_INCLUDE_DIR) / 'Eigen' / 'Core').is_file():
+    raise RuntimeError('Install Eigen >= 3.4 and set EIGEN3_INCLUDE_DIR to the directory containing Eigen/Core')
   
 __version__ = "0.1.0"
 
@@ -38,10 +58,11 @@ ext_modules = [
     Pybind11Extension(
         "l0l2", 
         sources=["python/pybindwrapper.cpp"],
-        include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR, THREAD_POOL_INCLUDE_DIR],
+        include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR],
         language='c++',
-        cxx_std='latest',# Use C++23 or later
-        define_macros = [('_CRT_SECURE_NO_WARNINGS', None), ('_SILENCE_ALL_CXX23_DEPRECATION_WARNINGS', None)],
+        cxx_std='latest' if os.name == 'nt' else 23,
+        define_macros = ([('_CRT_SECURE_NO_WARNINGS', None), ('_SILENCE_ALL_CXX23_DEPRECATION_WARNINGS', None)]
+                         if os.name == 'nt' else []),
     ),
 ]
 
@@ -57,5 +78,5 @@ setup(
     ext_modules=ext_modules,
     cmdclass={"build_ext": BuildExt},
     python_requires=">=3.13",
-    extras_require={"linearalgebra": "eigen3", "threadpool": "threadpool", "parallel": "openmp"},
+    install_requires=['numpy>=1.26'],
 )

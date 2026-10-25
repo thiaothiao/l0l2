@@ -1,17 +1,24 @@
-find_package(Python3 COMPONENTS Interpreter Development REQUIRED) # the Development component is required, else we get an error: https://github.com/pybind/pybind11/issues/3996
+find_package(Python3 COMPONENTS Interpreter Development.Module REQUIRED)
+set(Python3_EXECUTABLE "${Python3_EXECUTABLE}" PARENT_SCOPE)
+set(PYBIND11_FINDPYTHON ON)
 
 execute_process(
     COMMAND ${Python3_EXECUTABLE} -m pybind11 --cmakedir
     OUTPUT_VARIABLE PYBIND11_CMAKE_DIR
     OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE PYBIND11_CMAKE_RESULT
+    ERROR_QUIET
 )
-set(pybind11_DIR ${PYBIND11_CMAKE_DIR})
+if(PYBIND11_CMAKE_RESULT EQUAL 0)
+    list(PREPEND CMAKE_PREFIX_PATH "${PYBIND11_CMAKE_DIR}")
+endif()
 
+find_package(pybind11 CONFIG REQUIRED)
 message(STATUS "Using pybind11 found at: ${pybind11_DIR}")
-find_package(pybind11 REQUIRED)
 
 # Create Python module
-pybind11_add_module(l0l2 SHARED pybindwrapper.cpp)
+pybind11_add_module(l0l2 MODULE pybindwrapper.cpp)
+target_link_libraries(l0l2 PRIVATE l0l2::headers)
 
 # Needed for importing the "l0l2" module from the build directory
 set(INIT_PY "${CMAKE_CURRENT_BINARY_DIR}/__init__.py")
@@ -20,7 +27,7 @@ if(NOT EXISTS ${INIT_PY})
 endif()
 
 add_custom_command(TARGET l0l2 POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE_DIR:l0l2>/$<TARGET_FILE_NAME:l0l2>
             ${CMAKE_CURRENT_BINARY_DIR}/$<TARGET_FILE_NAME:l0l2>
 )

@@ -12,16 +12,18 @@ int main()
 {
     using Scalar = double;
 
-    using L0L2Regressor =
-        l0l2::linearmodel::leastsquares::L0L2Regressor<Scalar>;
-    using L0L2RegressorParam = L0L2Regressor::Param;
+    using BCRRegressor =
+        l0l2::linearmodel::leastsquares::BCRRegressor<Scalar>;
+    using BCRRegressorParam = BCRRegressor::Param;
+    using Regressor = l0l2::linearmodel::leastsquares::WeightedBCRRegressor<double>;
+    using Param = Regressor::Param;
 
     using Strategy = l0l2::linearmodel::leastsquares::Strategy;
 
     std::cout << "l0l2 library version " << l0l2::metadata::libVersion << "\n";
 
     const Scalar beta = static_cast<Scalar>(0.1);
-    const auto delta = static_cast<Scalar>(10000.0);
+    const auto delta = static_cast<Scalar>(1000.0);
 
     std::cout << "\nbeta: " << beta;
     std::cout << "\ndelta: " << delta;
@@ -36,6 +38,10 @@ int main()
     const Scalar innerEpsilon = static_cast<Scalar>(1e-6);
     const unsigned int innerMaximumNumberOfIterations = 100000U;
 
+    const auto obj = [&] (const l0l2::Vector<double>& x){
+        return (mat*x-vect).squaredNorm() + beta*x.squaredNorm() + beta*delta*delta* (x.cwiseAbs().array() > 0.000001).count();
+    };
+
     {
         const auto start = std::chrono::high_resolution_clock::now();
 
@@ -43,12 +49,12 @@ int main()
 
         const auto withIntercept = false;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 
@@ -58,6 +64,24 @@ int main()
                   << " microseconds!\n\n";
         std::cout << "\nsolution\n"
                   << l0l2::linearmodel::toString(solution, streamSize) << "\n";
+
+        std::cout << "obj: "<< obj(solution.x) << "\n";
+    }
+
+    {
+        const Strategy strategy = Strategy::SequentialFromZeroSolution;
+
+        const auto withIntercept = false;
+        const auto n = mat.cols();
+        const double ratio = 1.0 / n;
+        const l0l2::Vector<double> weights = l0l2::Vector<double>::Constant(n, ratio);
+        Param param(weights, delta, beta, withIntercept, strategy, 1e-11, 100000,
+                    1e-12);
+        const auto solution = Regressor(param).fit(mat, vect);
+        std::cout << "\nsolution WEIGHTED\n"
+                  << l0l2::linearmodel::toString(solution, streamSize) << "\n";
+
+        std::cout << "obj: "<< obj(solution.x) << "\n";
     }
 
     {
@@ -67,12 +91,12 @@ int main()
 
         const auto withIntercept = false;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 
@@ -91,12 +115,12 @@ int main()
 
         const auto withIntercept = false;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 
@@ -115,12 +139,12 @@ int main()
 
         const auto withIntercept = true;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 
@@ -139,12 +163,12 @@ int main()
 
         const auto withIntercept = true;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 
@@ -163,12 +187,12 @@ int main()
 
         const auto withIntercept = true;
 
-        L0L2RegressorParam param{delta,         beta,
+        BCRRegressorParam param{delta,         beta,
                                  withIntercept, strategy,
                                  tolerance,     maximumNumberOfIterations,
                                  innerEpsilon,  innerMaximumNumberOfIterations};
 
-        const auto solution = L0L2Regressor{param}.fit(mat, vect);
+        const auto solution = BCRRegressor{param}.fit(mat, vect);
 
         const auto stop = std::chrono::high_resolution_clock::now();
 

@@ -31,14 +31,44 @@ The BCR solver is available from
 Python exposes `BCRRegressorf`, `BCRRegressord`, `BCRRegressorParamf`, and
 `BCRRegressorParamd` under `l0l2.linearmodel`.
 
-Dependencies:
-- Eigen c++ library, https://libeigen.gitlab.io/
-- thread-pool c++ libary, https://github.com/ptsouchlos/thread-pool
-- pybind11 used for python interfaces, https://github.com/pybind/pybind11
-- openMP
+Build requirements:
+- A C++23 compiler: recent MSVC on Windows, GCC/Clang on Linux, or Apple Clang on macOS.
+- CMake 3.20 or newer and Eigen 3.4 or newer.
+- Python and pybind11 for the optional Python extension. NumPy is required to call its fitting methods.
+- OpenMP is optional. `std::async` coordinate descent works without it; no external thread-pool library is required.
 
-Builds: WIP
-- windows with visual studio
-- ubuntu
+For C++ only, on Windows, Linux, or macOS:
+```sh
+cmake -S . -B build -DL0L2_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel 2
+ctest --test-dir build -C Release --output-on-failure
+```
+CMake finds an installed Eigen package. For a downloaded copy, pass
+`-DEIGEN3_INCLUDE_DIR=/path/to/eigen` (the directory containing `Eigen/Core`),
+or set the `EIGEN3_INCLUDE_DIR` environment variable. Both Unix and Windows
+paths are supported. CMake consumers can link the `l0l2::headers` interface target
+to inherit the include paths, C++ standard, and thread libraries.
+
+Use `-DL0L2_USE_OPENMP=OFF` for a build without OpenMP. When enabled, CMake
+uses it if available and otherwise falls back to serial path loops. Apple Clang
+does not normally bundle an OpenMP runtime; the fallback requires no extra setup.
+Disable example executables with `-DL0L2_BUILD_EXAMPLES=OFF` if needed.
+
+For the CMake Python build, install `pybind11` and `numpy` into the chosen Python
+environment, then configure with `-DL0L2_BUILD_PYTHON=ON`. Use
+`-DPython3_EXECUTABLE=/path/to/python` to select that environment. CTest locates
+the extension automatically for both single-configuration and Visual Studio builds.
+
+Python packages can also be built with `python -m build`, after installing Eigen
+and the Python `build` package. Source distributions include the C++ headers.
+Setuptools builds default to no OpenMP for portability. To enable it, set
+`L0L2_USE_OPENMP=ON`. On macOS this also requires `OPENMP_PREFIX` pointing to a
+libomp installation; on Linux install the compiler's OpenMP runtime. Python
+packages require Python 3.13 or newer.
+
+The CI workflow builds examples, the Python extension, C++ tests, and Python
+source/wheel distributions on Windows, Linux (GCC and Clang), and macOS. It
+covers builds with and without OpenMP. Native results are available after the
+workflow runs; a local Windows build alone does not validate the other systems.
 
 Benchmarks details: WIP

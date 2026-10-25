@@ -4,7 +4,6 @@
 #include <cmath>
 #include <concepts>
 #include <cstdint>
-#include <execution>
 #include <iostream>
 #include <limits>
 #include <unordered_map>
@@ -72,7 +71,9 @@ namespace l0l2
 
                 Vector xSigns(n);
 
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                 for (Index i = 0; i < n; ++i)
                 {
                     if (std::abs(solutionYaayx[i]) <= Utils::epsilon)
@@ -94,7 +95,9 @@ namespace l0l2
                 }
 
                 const auto deltaYaayBeta = solutionYaaydelta * beta;
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                 for (Index i = 0; i < n; ++i)
                 {
                     const auto absXMaami = std::abs(solutionMaamx[i]);
@@ -158,7 +161,7 @@ namespace l0l2
                     std::move(indices), std::move(xSigns)};
             }
 
-            auto computeNbWs(const std::vector<ConstraintsType> &indices)
+            inline auto computeNbWs(const std::vector<ConstraintsType> &indices)
             {
                 auto nbWs = static_cast<Index>(0);
                 for (auto idx : indices)
@@ -230,7 +233,7 @@ namespace l0l2
 
                     indicesMap.clear();
 
-                    std::fill(std::execution::par, pivots.begin(), pivots.end(),
+                    std::fill(pivots.begin(), pivots.end(),
                               static_cast<Index>(-1));
 
                     {
@@ -411,7 +414,9 @@ namespace l0l2
                         }
                     }
 
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                     for (Index i = 0; i < n; ++i)
                     {
                         const auto idxType = indicesPtr[i];
@@ -508,7 +513,9 @@ namespace l0l2
 
                         b[pivotRowIndex] /= pivotCoeff;
 
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                         for (Index rowIndex = 0; rowIndex < n; ++rowIndex)
                         {
                             if (pivotRowIndex != rowIndex)
@@ -529,7 +536,9 @@ namespace l0l2
                         }
                     }
 
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                     for (Index i = 0; i < n; ++i)
                     {
                         const auto idxType = indicesPtr[i];
@@ -739,7 +748,9 @@ namespace l0l2
 
                     auto &solutionNewx = solutionNew.x;
                     auto &solutionNewgrad = solutionNew.grad;
+#ifdef _OPENMP
 #pragma omp parallel for
+#endif
                     for (Index i = 0; i < n; ++i)
                     {
                         const auto idxType = indicesPtr[i];
