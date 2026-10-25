@@ -8,6 +8,111 @@
 #include <l0l2/core.hpp>
 #include <l0l2/version.hpp>
 
+namespace
+{
+    namespace py = pybind11;
+    namespace ls = l0l2::linearmodel::leastsquares;
+
+    template <class Param> void bindCCDControls(py::class_<Param> &binding)
+    {
+        binding.def_readonly("hasIntercept", &Param::hasIntercept)
+            .def_readonly("strategy", &Param::strategy)
+            .def_readonly("tolerance", &Param::tolerance)
+            .def_readonly("maximumNumberOfIterations", &Param::maximumNumberOfIterations)
+            .def_readonly("innerEpsilon", &Param::innerEpsilon)
+            .def_readonly("innerMaximumNumberOfIterations", &Param::innerMaximumNumberOfIterations);
+    }
+
+    template <class Regressor>
+    void bindCCDRegressor(py::module_ &module, const std::string &name)
+    {
+        using Param = typename Regressor::Param;
+        py::class_<Regressor>(module, name.c_str())
+            .def(py::init<const Param &>(), py::arg("param"))
+            .def("fit", &Regressor::fit, py::arg("matData"), py::arg("vectData"),
+                 "Fit coefficients and return a Solution with intercept, delta, loss gradient, and duality gap.");
+    }
+
+    template <std::floating_point Scalar>
+    void bindAdditionalSolvers(py::module_ &module, const std::string &suffix)
+    {
+        using Strategy = ls::Strategy;
+        using Vector = l0l2::Vector<Scalar>;
+        using Matrix = l0l2::Matrix<Scalar>;
+        using Weighted = ls::WeightedBCRRegressor<Scalar>;
+        using WeightedParam = typename Weighted::Param;
+        auto weighted = py::class_<WeightedParam>(module, ("WeightedBCRRegressorParam" + suffix).c_str());
+        weighted.def(py::init<Vector, Scalar, Scalar, bool, Strategy, Scalar,
+                             unsigned int, Scalar, unsigned int>(),
+                     py::arg("weights"), py::arg("delta") = Scalar(0), py::arg("beta") = Scalar(1),
+                     py::arg("hasIntercept") = false,
+                     py::arg("strategy") = Strategy::SequentialFromZeroSolution,
+                     py::arg("tolerance") = Scalar(1e-4),
+                     py::arg("maximumNumberOfIterations") = 10000U,
+                     py::arg("innerEpsilon") = Scalar(1e-6),
+                     py::arg("innerMaximumNumberOfIterations") = 100000U)
+            .def_property_readonly("weights", [](const WeightedParam &param) {
+                return Vector(param.weights);
+            }, "Copy of the validated simplex weights; changing it does not change the parameters.")
+            .def_readonly("delta", &WeightedParam::delta)
+            .def_readonly("beta", &WeightedParam::beta);
+        bindCCDControls(weighted);
+        bindCCDRegressor<Weighted>(module, "WeightedBCRRegressor" + suffix);
+
+        using Lasso = ls::LASSORegressor<Scalar>;
+        using LassoParam = typename Lasso::Param;
+        auto lasso = py::class_<LassoParam>(module, ("LASSORegressorParam" + suffix).c_str());
+        lasso.def(py::init<Scalar, bool, Strategy, Scalar, unsigned int, Scalar, unsigned int>(),
+                  py::arg("gamma") = Scalar(0), py::arg("hasIntercept") = false,
+                  py::arg("strategy") = Strategy::SequentialFromZeroSolution,
+                  py::arg("tolerance") = Scalar(1e-4),
+                  py::arg("maximumNumberOfIterations") = 10000U,
+                  py::arg("innerEpsilon") = Scalar(1e-6),
+                  py::arg("innerMaximumNumberOfIterations") = 100000U)
+            .def_readonly("gamma", &LassoParam::gamma);
+        bindCCDControls(lasso);
+        bindCCDRegressor<Lasso>(module, "LASSORegressor" + suffix);
+
+        using Elastic = ls::ELASTICNETRegressor<Scalar>;
+        using ElasticParam = typename Elastic::Param;
+        auto elastic = py::class_<ElasticParam>(module, ("ELASTICNETRegressorParam" + suffix).c_str());
+        elastic.def(py::init<Scalar, Scalar, bool, Strategy, Scalar, unsigned int, Scalar, unsigned int>(),
+                    py::arg("gamma") = Scalar(0), py::arg("beta") = Scalar(1),
+                    py::arg("hasIntercept") = false,
+                    py::arg("strategy") = Strategy::SequentialFromZeroSolution,
+                    py::arg("tolerance") = Scalar(1e-4),
+                    py::arg("maximumNumberOfIterations") = 10000U,
+                    py::arg("innerEpsilon") = Scalar(1e-6),
+                    py::arg("innerMaximumNumberOfIterations") = 100000U)
+            .def_readonly("gamma", &ElasticParam::gamma)
+            .def_readonly("beta", &ElasticParam::beta);
+        bindCCDControls(elastic);
+        bindCCDRegressor<Elastic>(module, "ELASTICNETRegressor" + suffix);
+
+        using LDLT = ls::LDLTL2Regressor<Scalar>;
+        using QR = ls::QRL2Regressor<Scalar>;
+        using PCG = ls::PCGL2Regressor<Scalar>;
+        py::class_<LDLT>(module, ("LDLTL2Regressor" + suffix).c_str())
+            .def(py::init<Scalar, bool>(), py::arg("beta") = Scalar(1), py::arg("hasIntercept") = false)
+            .def("fit", [](const LDLT &solver, const Matrix &a, const Vector &b) {
+                return solver.fit(a, b);
+            }, py::arg("matData"), py::arg("vectData"), "Fit ridge regression using LDLT.");
+        py::class_<QR>(module, ("QRL2Regressor" + suffix).c_str())
+            .def(py::init<Scalar, bool>(), py::arg("beta") = Scalar(1), py::arg("hasIntercept") = false)
+            .def("fit", [](const QR &solver, const Matrix &a, const Vector &b) {
+                return solver.fit(a, b);
+            }, py::arg("matData"), py::arg("vectData"), "Fit ridge regression using QR.");
+        py::class_<PCG>(module, ("PCGL2Regressor" + suffix).c_str())
+            .def(py::init<Scalar, bool>(), py::arg("beta") = Scalar(1), py::arg("hasIntercept") = false)
+            .def("fit", [](const PCG &solver, const Matrix &a, const Vector &b,
+                           Scalar epsilon, unsigned int iterations) {
+                return solver.fit(a, b, epsilon, iterations);
+            }, py::arg("matData"), py::arg("vectData"), py::arg("epsilon") = Scalar(1e-6),
+               py::arg("maxNumberOfIterations") = 100000U,
+               "Fit ridge regression using PCG; an iteration limit may return a finite approximation.");
+    }
+} // namespace
+
 PYBIND11_MODULE(l0l2, mainmodule)
 {
     mainmodule.doc() = "l0l2 sparse modeling module.";
@@ -186,5 +291,7 @@ PYBIND11_MODULE(l0l2, mainmodule)
              pybind11::arg("matData"), pybind11::arg("vectData"),
              pybind11::arg("solution"));
 
+    bindAdditionalSolvers<float>(m, "f");
+    bindAdditionalSolvers<double>(m, "d");
     mainmodule.attr("__version__") = l0l2::metadata::libVersion;
 }

@@ -31,6 +31,39 @@ The BCR solver is available from
 Python exposes `BCRRegressorf`, `BCRRegressord`, `BCRRegressorParamf`, and
 `BCRRegressorParamd` under `l0l2.linearmodel`.
 
+Additional Python solvers use the same `f` (float) and `d` (double) suffixes:
+
+| Solver | Double-precision class | Parameters |
+| --- | --- | --- |
+| Weighted BCR | `WeightedBCRRegressord` | `WeightedBCRRegressorParamd(weights, delta=0, beta=1, ...)` |
+| Lasso | `LASSORegressord` | `LASSORegressorParamd(gamma=0, ...)` |
+| Elastic Net | `ELASTICNETRegressord` | `ELASTICNETRegressorParamd(gamma=0, beta=1, ...)` |
+| Ridge, LDLT | `LDLTL2Regressord` | Constructor accepts `beta=1, hasIntercept=False` |
+| Ridge, QR | `QRL2Regressord` | Constructor accepts `beta=1, hasIntercept=False` |
+| Ridge, PCG | `PCGL2Regressord` | Constructor accepts `beta=1, hasIntercept=False` |
+
+All expose `fit(matData, vectData)` and return `Solutionf` or `Solutiond`.
+PCG additionally accepts `epsilon=1e-6` and `maxNumberOfIterations=100000` in
+`fit`; reaching the iteration limit can return a finite approximation. Ridge
+results supply coefficients and intercept; the CCD-specific gradient and gap
+diagnostics are not populated by ridge solvers.
+
+```python
+import numpy as np
+from l0l2 import linearmodel as lm
+
+weights = np.full(A.shape[1], 1.0 / A.shape[1])
+params = lm.WeightedBCRRegressorParamd(weights, delta=0.6, beta=0.7)
+result = lm.WeightedBCRRegressord(params).fit(A, b)
+ridge = lm.PCGL2Regressord(beta=0.7, hasIntercept=True).fit(A, b)
+```
+
+CCD parameters expose `hasIntercept`, `strategy`, `tolerance`,
+`maximumNumberOfIterations`, `innerEpsilon`, and `innerMaximumNumberOfIterations`.
+Parameter fields are read-only. Weighted BCR owns its validated simplex weights;
+reading `params.weights` returns a copy. Solver exceptions translate to Python
+`ValueError`, `OverflowError`, or `RuntimeError` as appropriate.
+
 Build requirements:
 - A C++23 compiler: recent MSVC on Windows, GCC/Clang on Linux, or Apple Clang on macOS.
 - CMake 3.20 or newer and Eigen 3.4 or newer.
