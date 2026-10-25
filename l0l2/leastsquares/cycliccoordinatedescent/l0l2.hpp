@@ -12,7 +12,7 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            // L0L2 coordinate descent stepJ implementation
+            /** @brief Coordinate updates for the convex L0/L2 biconjugate relaxation. */
             template <std::floating_point ScalarType>
             class L0L2Implementation final
                 : public ImplementationBase<ScalarType>
@@ -33,8 +33,10 @@ namespace l0l2
                       coordinates changes.
                       \param maximumNumberOfIterationsInput maximum number of
                       iterations allowed.
+                      \param innerEpsilonInput tolerance for ridge initialization.
+                      \param innerMaximumNumberOfIterationsInput ridge initialization iteration limit.
                     */
-                    Param(Scalar deltaInput = static_cast<Scalar>(0),
+                    constexpr Param(Scalar deltaInput = static_cast<Scalar>(0),
                           Scalar betaInput = static_cast<Scalar>(1),
                           bool hasInterceptInput = false,
                           Strategy strategyInput = Strategy::SequentialFromZeroSolution,
@@ -86,9 +88,10 @@ namespace l0l2
 
                 Scalar stepJ(Scalar zJ, Scalar uJ, [[maybe_unused]] Index j) const
                 {
-                    return (std::abs(uJ) >= param.deltaBeta + zJ * param.delta)
+                    const Scalar magnitude = std::abs(uJ);
+                    return (magnitude >= param.deltaBeta + zJ * param.delta)
                                ? (uJ / (param.beta + zJ))
-                               : ((std::abs(uJ) > param.deltaBeta)
+                               : ((magnitude > param.deltaBeta)
                                       ? ((uJ - param.deltaBeta *
                                                    Utils<Scalar>::sign(uJ)) /
                                          zJ)
@@ -106,7 +109,7 @@ namespace l0l2
                                   const CoordinateStates &coordinateStates,
                                   const Solution<Scalar> &solution) const;
 
-                Param param;
+                const Param param;
             };
 
             template <std::floating_point ScalarType>
@@ -163,6 +166,7 @@ namespace l0l2
                 if (subIndicesCase)
                 { // TODO try eigenlib select() method
                     auto tmp = static_cast<Scalar>(0);
+                    Index numberOfNonzeroStates = 0;
                     for (Index j = 0; j < n; ++j)
                     {
                         if (coordinateStates[j] == CoordinateState::Zero)
@@ -171,14 +175,13 @@ namespace l0l2
                         }
                         else if (coordinateStates[j] == CoordinateState::Nonzero)
                         {
+                            ++numberOfNonzeroStates;
                             tmp += theta[j] * theta[j];
                             theta[j] = static_cast<Scalar>(0);
                         }
                     }
 
-                    aCoeff += betaDeltaSquared *
-                                  (coordinateStates == CoordinateState::Nonzero)
-                                      .count() -
+                    aCoeff += betaDeltaSquared * numberOfNonzeroStates -
                               static_cast<Scalar>(0.25) * tmp *
                                   betaDeltaSquared * betaDeltaSquared /
                                   param.beta;

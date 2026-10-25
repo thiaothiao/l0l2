@@ -1,0 +1,56 @@
+# Solver performance and ownership
+
+This review covers coordinate descent, ridge initialization, shared result and
+parameter utilities, and their call boundaries. Branch-and-bound and the linear
+path solver are excluded.
+
+## Changes
+
+- Async coordinate descent borrows immutable inputs with `std::cref`; its future
+  finishes before the enclosing call returns, including during exception unwinding.
+- Constrained coordinates evaluate only the selected update. The BCR certificate
+  counts forced-nonzero coordinates during the existing constraint scan.
+- Weighted BCR borrows uncentered designs, reuses projection and QR workspaces,
+  skips zero-weight projections, and reuses norms and common square roots.
+  Rank-revealing QR is retained for wide and rank-deficient matrices.
+- Ridge fits cache feature/target means and recover the intercept using a dot
+  product instead of another multiplication by the complete design matrix.
+- Result constructors move owned temporary vectors and copy lvalue vectors.
+  Scalar parameter constructors and conversions support compile-time evaluation.
+
+## Parallel execution
+
+`Strategy::Parallel` runs two initializations with independent residuals and
+prepared workspaces. A coordinate sweep is sequential: every coordinate updates
+the residual used by the next coordinate. Parallelizing that loop would change
+the algorithm and introduce races. The atomic early-exit flag carries no solver
+data, so relaxed ordering is appropriate.
+
+Inputs must remain unchanged until `fit` returns. Use separate solver instances
+for concurrent fits. Eigen/OpenMP may also use threads; choose thread counts at
+the application level to avoid oversubscription. Library code does not alter
+global threading settings.
+
+## Remaining opportunities
+
+- Parallel workers still compute column norms and weighted projection geometry
+  independently. A shared immutable preparation object could remove that work,
+  but needs a separate interface and numerical-equivalence review.
+- Weighted BCR still computes one rank-revealing QR per positive weight; for
+  repeated fits, a reusable design-geometry cache is the largest likely gain.
+- Python bindings accept owning Eigen matrices, so NumPy conversion may copy.
+  Zero-copy arguments require Eigen Ref support through the solver call chain.
+  GIL release needs a policy for concurrent input mutation and solver reuse.
+- Keep scalar range-loop variables by value. Floating-point values and enums
+  do not benefit from reference iteration. Keep Eigen evaluations needed for
+  alias safety and solver-expression lifetimes.
+
+No runtime speedup is claimed without representative benchmarks. Regression
+tests check analytic solutions across strategies, repeated use, borrowed async
+buffers, constrained dispatch, centered ridge equivalence, and vector ownership.
+
+## Build and documentation
+
+Build `solverefficiency_tests` and `weightedbcr_tests`, then run CTest. If Doxygen
+is installed when CMake configures the project, build target `l0l2_docs` to write
+HTML documentation to the build directory under `docs/html/index.html`.

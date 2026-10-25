@@ -12,7 +12,7 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            // ELASTICNET coordinate descent stepJ implementation
+            /** @brief Elastic Net coordinate updates with L1 and squared L2 penalties. */
             template <std::floating_point ScalarType>
             class ELASTICNETImplementation final
                 : public ImplementationBase<ScalarType>
@@ -33,8 +33,10 @@ namespace l0l2
                       coordinates changes.
                       \param maximumNumberOfIterationsInput maximum number of
                       iterations allowed.
+                      \param innerEpsilonInput tolerance for ridge initialization.
+                      \param innerMaximumNumberOfIterationsInput ridge initialization iteration limit.
                     */
-                    Param(Scalar gammaInput = static_cast<Scalar>(0),
+                    constexpr Param(Scalar gammaInput = static_cast<Scalar>(0),
                           Scalar betaInput = static_cast<Scalar>(1),
                           bool hasInterceptInput = false,
                           Strategy strategyInput = Strategy::SequentialFromZeroSolution,
@@ -105,7 +107,7 @@ namespace l0l2
                                   const CoordinateStates &coordinateStates,
                                   const Solution<Scalar> &solution) const;
 
-                Param param;
+                const Param param;
             };
 
             template <std::floating_point ScalarType>

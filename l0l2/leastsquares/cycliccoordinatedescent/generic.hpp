@@ -36,10 +36,14 @@ namespace l0l2
                 GenericCyclicCoordinateDescent(const Param &param) : Base{param} {}
 
                 /*! \brief Fit model.
-                   \param matData matrix containing the features data, #columns
-                   = #features, #rows = #samples.
+                   \param matData feature matrix with one column per feature
+                   and one row per sample.
                    \param vectData vector containing the targets.
                    \return a result containing computed solution informations.
+                   \note Inputs are borrowed until this call returns. Do not
+                   mutate them concurrently. Concurrent fits require separate
+                   solver instances. Parallel strategy runs two initializations;
+                   each coordinate sweep remains sequential.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData)

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <concepts>
 #include <future>
+#include <functional>
 #include <utility>
 
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
@@ -19,18 +20,17 @@ namespace l0l2
             /**
              * @brief Concept for a type that can be used as coordinate descent
              * concrete implementation in the generic solver.
-             * @details This concept ensures the type supports
-             * @param Scalar an inner type used as scalar type.
-             * @param prepare a member function to precompute per-coordinate
+             * @details The implementation exposes a Scalar type and supports
+             * prepare, a member function to precompute per-coordinate
              * quantities once per worker.
-             * @param stepJ a const member function that produces a scalar as a
+             * stepJ, a const member function that produces a scalar as a
              * new value for coordinate j.
-             * @param stepIntercept a const member function that produces a
+             * stepIntercept, a const member function that produces a
              * scalar as a new value for the intercept.
-             * @param otherJ a const member function that produces a scalar as a
+             * otherJ, a const member function that produces a scalar as a
              * new value for coordinate j if not concerned by the coordinate
              * descent scheme.
-             * @param computeDualityGap a const member function that produces a
+             * computeDualityGap, a const member function that produces a
              * scalar representing a duality gap.
              * @tparam ImplementationType The type to check.
              */
@@ -68,6 +68,14 @@ namespace l0l2
                 } -> std::convertible_to<typename ImplementationType::Scalar>;
             };
 
+            /** @brief Shared residual-based cyclic coordinate descent engine.
+             * @details Parallel strategy runs two independent initializations;
+             * coordinate updates within each worker are sequential because they
+             * share a residual. Inputs are borrowed until fit returns and must
+             * not be modified concurrently. Use a separate solver instance for
+             * each concurrent fit. The atomic flag only coordinates early exit;
+             * relaxed ordering is sufficient because it publishes no data.
+             */
             template <
                 CyclicCoordinateDescentImplementationLike ImplementationType>
             class CyclicCoordinateDescentDetails
@@ -198,13 +206,11 @@ namespace l0l2
 
                         const auto uJ = matData.col(j).dot(R) + zJ * oldxJ;
 
-                        const auto step =implementation.stepJ(zJ, uJ, j);
-
                         const auto newxJ =
                             (subIndicesCase &&
                              coordinateStates[j] == CoordinateState::Nonzero)
                                 ? implementation.otherJ(zJ, uJ, j)
-                                : step;
+                                : implementation.stepJ(zJ, uJ, j);
 
                         x[j] = newxJ;
 
@@ -306,8 +312,9 @@ namespace l0l2
                                        const Matrix &, const Vector &, Solution,
                                        const CoordinateStates &)>(
                                        &CyclicCoordinateDescentDetails::fit),
-                                   this, matData, vectData,
-                                   Solution(Vector::Zero(n)), coordinateStates);
+                                   this, std::cref(matData), std::cref(vectData),
+                                   Solution(Vector::Zero(n)),
+                                   std::cref(coordinateStates));
 
                     auto fromL2Solution =
                         fit(matData, vectData,

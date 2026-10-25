@@ -12,7 +12,7 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            // LASSO coordinate descent stepJ implementation
+            /** @brief Soft-threshold coordinate updates for Lasso regression. */
             template <std::floating_point ScalarType>
             class LASSOImplementation final
                 : public ImplementationBase<ScalarType>
@@ -33,7 +33,7 @@ namespace l0l2
                 */
                 struct Param final
                 {
-                    Param(Scalar gammaInput = static_cast<Scalar>(0),
+                    constexpr Param(Scalar gammaInput = static_cast<Scalar>(0),
                           bool hasInterceptInput = false,
                           Strategy strategyInput = Strategy::SequentialFromZeroSolution,
                           Scalar toleranceInput = static_cast<Scalar>(1e-4),
@@ -101,7 +101,7 @@ namespace l0l2
                                   const CoordinateStates &coordinateStates,
                                   const Solution<Scalar> &solution) const;
 
-                Param param;
+                const Param param;
             };
 
             template <std::floating_point ScalarType>

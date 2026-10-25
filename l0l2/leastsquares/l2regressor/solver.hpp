@@ -1,6 +1,8 @@
 #pragma once
 
 #include <concepts>
+#include <functional>
+#include <utility>
 
 #include <Eigen/Dense>
 #include <Eigen/IterativeLinearSolvers>
@@ -39,6 +41,10 @@ namespace l0l2
                         Solution<typename ImplementationType::Scalar>>;
                 };
 
+            /** @brief Ridge regression using a direct matrix factorization.
+             * @details fit is const and owns its workspace. An unpenalized
+             * intercept is recovered from cached feature and target means.
+             */
             template <NoInterceptDirectL2RegressorLike ImplementationType>
             class L2RegressorDirect final
             {
@@ -71,12 +77,14 @@ namespace l0l2
 
                 if (m_HasIntercept)
                 {
+                    const Vector<Scalar> featureMeans = matData.colwise().mean().transpose();
+                    const Scalar targetMean = vectData.mean();
                     auto solution = implementation.fitNoIntercept(
-                        matData.rowwise() - matData.colwise().mean(),
-                        vectData.array() - vectData.mean(), coordinateStates);
+                        matData.rowwise() - featureMeans.transpose(),
+                        vectData.array() - targetMean, coordinateStates);
 
                     solution.intercept =
-                        (vectData - matData * solution.x).mean();
+                        targetMean - featureMeans.dot(solution.x);
 
                     return solution;
                 }
@@ -85,6 +93,10 @@ namespace l0l2
                                                           coordinateStates);
             }
 
+            /** @brief Ridge regression using an iterative matrix-free solve.
+             * @details Inputs are borrowed for the duration of fit. Centered
+             * data and solver workspaces are local to each call.
+             */
             template <NoInterceptIterativeL2RegressorLike ImplementationType>
             class L2RegressorIterative final
             {
@@ -121,13 +133,15 @@ namespace l0l2
 
                 if (m_HasIntercept)
                 {
+                    const Vector<Scalar> featureMeans = matData.colwise().mean().transpose();
+                    const Scalar targetMean = vectData.mean();
                     auto solution = implementation.fitNoIntercept(
-                        matData.rowwise() - matData.colwise().mean(),
-                        vectData.array() - vectData.mean(), epsilon,
+                        matData.rowwise() - featureMeans.transpose(),
+                        vectData.array() - targetMean, epsilon,
                         maxNumberOfIterations, guess, coordinateStates);
 
                     solution.intercept =
-                        (vectData - matData * solution.x).mean();
+                        targetMean - featureMeans.dot(solution.x);
 
                     return solution;
                 }
@@ -378,7 +392,7 @@ namespace l0l2
 
                 auto &compute(const MatType &mat) { return factorize(mat); }
 
-                Eigen::ComputationInfo info() { return Eigen::Success; }
+                Eigen::ComputationInfo info() const noexcept { return Eigen::Success; }
             };
 
             template <std::floating_point ScalarType>

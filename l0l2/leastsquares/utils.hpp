@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include <Eigen/Dense>
 
@@ -89,7 +90,7 @@ namespace l0l2
             out << other[i] << "\t";
         }
 
-        if (n - 1 > 0)
+        if (n > 0)
         {
             out << other[n - 1];
         }
@@ -118,23 +119,28 @@ namespace l0l2
                 Parallel
             };
 
+            /** @brief Owned regression result, including optional diagnostics.
+             * @details Vector inputs are copied from lvalues and moved from
+             * rvalues. delta, grad, and dualityGap are populated according to
+             * the selected solver; not all solvers provide every diagnostic.
+             */
             template <std::floating_point ScalarType> struct Solution
             {
                 using Scalar = ScalarType;
 
                 Solution(Scalar deltaInput = std::numeric_limits<Scalar>::max(),
-                         const Vector<Scalar> &xInput = {},
-                         const Vector<Scalar> &gradInput = {})
-                    : delta{deltaInput}, x{xInput},
+                         Vector<Scalar> xInput = {},
+                         Vector<Scalar> gradInput = {})
+                    : delta{deltaInput}, x{std::move(xInput)},
                       intercept{static_cast<Scalar>(0)},
-                      dualityGap{static_cast<Scalar>(0)}, grad{gradInput}
+                      dualityGap{static_cast<Scalar>(0)}, grad{std::move(gradInput)}
                 {
                 }
 
                 Solution(Vector<Scalar> &&xInput,
                          Scalar interceptInput = static_cast<Scalar>(0))
                     : delta{static_cast<Scalar>(0)},
-                      x{std::move(xInput)}, // TODO check move
+                      x{std::move(xInput)},
                       intercept{interceptInput},
                       dualityGap{static_cast<Scalar>(0)}
                 {

@@ -11,11 +11,13 @@
 
 namespace l0l2::linearmodel::leastsquares
 {
-    // Section 3 of
-    // technicalreports/weighted_biconjugate_relaxation_results.pdf. B_w =
-    // ||Ax-b||^2 + sum p_j(x_j), with q_j=w_j*d_j, kappa_j=beta+q_j,
-    // p_j(t)=2*delta*sqrt(beta*kappa_j)*|t|-q_j*t^2 inside
-    // tau_j=delta*sqrt(beta/kappa_j), and beta*(t^2+delta^2) outside.
+    /** @brief Fixed-weight biconjugate relaxation coordinate updates.
+     * @details Uses q_j=w_j*d_j and kappa_j=beta+q_j, with d_j computed
+     * by rank-revealing projection onto the other feature columns. The penalty
+     * is 2*delta*sqrt(beta*kappa_j)*abs(t)-q_j*t*t inside
+     * tau_j=delta*sqrt(beta/kappa_j), and beta*(t*t+delta*delta) outside.
+     * @see technicalreports/weighted_biconjugate_relaxation_results.pdf
+     */
     template <std::floating_point ScalarType>
     class WeightedBCRImplementation final
         : public ImplementationBase<ScalarType>
@@ -24,6 +26,11 @@ namespace l0l2::linearmodel::leastsquares
         using Base = ImplementationBase<ScalarType>;
         using typename Base::Scalar;
 
+        /** @brief Owned, immutable parameters; weights lie on the simplex.
+         * @details Construction copies lvalue weights and moves rvalue weights.
+         * beta must be positive; delta must be nonnegative.
+         * @throws std::invalid_argument On invalid weights or scalar parameters.
+         */
         struct Param final
         {
             Param(Vector<Scalar> weightsInput, Scalar deltaInput = Scalar(0),
@@ -71,18 +78,22 @@ namespace l0l2::linearmodel::leastsquares
         }
         using Base::stepIntercept;
 
-        // Rank-revealing projection, including rank-deficient and wide designs.
-        // With an unpenalized intercept the constant column must also be
-        // projected out; centering before projecting the other features does
-        // so.
+        /** @brief Prepare per-coordinate curvature and threshold buffers.
+         * @details Borrows the design unless intercept centering is needed.
+         * Projection workspaces are reused across columns; zero-weight columns
+         * need no projection. Rank-deficient and wide designs are supported.
+         * @param matData Design matrix, samples by features.
+         * @param vectData Target vector, unused by this preparation.
+         */
         void prepare(const Matrix<Scalar> &matData, [[maybe_unused]] const Vector<Scalar> &vectData)
         {
             if (matData.cols() != param.weights.size() || !matData.rows() ||
                 !matData.allFinite())
                 throw std::invalid_argument("invalid weighted BCR design");
-            Matrix<Scalar> a = matData;
+            Matrix<Scalar> centered;
             if (param.hasIntercept)
-                a.rowwise() -= a.colwise().mean().eval();
+                centered = matData.rowwise() - matData.colwise().mean();
+            const Matrix<Scalar> &a = param.hasIntercept ? centered : matData;
             const Index n = a.cols();
             q.resize(n);
             kappa.resize(n);
@@ -91,30 +102,32 @@ namespace l0l2::linearmodel::leastsquares
             const Scalar rankTolerance =
                 Scalar(10) * std::numeric_limits<Scalar>::epsilon() *
                 Scalar(std::max(a.rows(), a.cols()));
+            const Scalar rootBeta = std::sqrt(param.beta);
+            Matrix<Scalar> others(a.rows(), n - 1);
+            Vector<Scalar> residual(a.rows()), coefficients(n - 1);
+            Eigen::ColPivHouseholderQR<Matrix<Scalar>> qr;
             for (Index j = 0; j < n; ++j)
             {
-                Vector<Scalar> residual = a.col(j);
-                if (n > 1)
+                residual = a.col(j);
+                if (n > 1 && param.weights[j] > Scalar(0))
                 {
-                    Matrix<Scalar> others(a.rows(), n - 1);
                     if (j)
                         others.leftCols(j) = a.leftCols(j);
                     if (j + 1 < n)
                         others.rightCols(n - j - 1) = a.rightCols(n - j - 1);
-                    Eigen::ColPivHouseholderQR<Matrix<Scalar>> qr(others);
+                    qr.compute(others);
                     qr.setThreshold(rankTolerance);
-                    const Vector<Scalar> coefficients = qr.solve(a.col(j));
-                    residual -= others * coefficients;
+                    coefficients = qr.solve(a.col(j));
+                    residual.noalias() -= others * coefficients;
                 }
                 const Scalar z = a.col(j).squaredNorm();
                 Scalar d = residual.squaredNorm();
-                if (residual.norm() <= rankTolerance * a.col(j).norm())
+                if (std::sqrt(d) <= rankTolerance * std::sqrt(z))
                     d = Scalar(0);
                 d = std::clamp(d, Scalar(0), z);
                 q[j] = param.weights[j] * d;
                 kappa[j] = param.beta + q[j];
-                const Scalar rootBeta = std::sqrt(param.beta),
-                             rootKappa = std::sqrt(kappa[j]);
+                const Scalar rootKappa = std::sqrt(kappa[j]);
                 threshold[j] = param.delta * rootBeta * rootKappa;
                 tau[j] = param.delta * (rootBeta / rootKappa);
             }
@@ -194,8 +207,12 @@ namespace l0l2::linearmodel::leastsquares
         Vector<Scalar> q, kappa, threshold, tau;
     };
 
-    // Same Param/fit/Solution pattern as L0L2Regressor. The wrapper validates
-    // inputs before initialization and fills delta and the loss gradient.
+    /** @brief Cyclic coordinate descent for the fixed-weight BCR problem.
+     * @details Uses the Param/fit/Solution interface of the other regressors.
+     * Inputs are borrowed during fit and must not be modified concurrently.
+     * Parallel strategy compares two initializations, with independent workspaces.
+     * Concurrent fits require separate regressor instances.
+     */
     template <std::floating_point ScalarType>
     class WeightedBCRRegressor final
         : public CyclicCoordinateDescentDetails<
@@ -208,6 +225,13 @@ namespace l0l2::linearmodel::leastsquares
         using Param = typename Implementation::Param;
         explicit WeightedBCRRegressor(const Param &param) : Base{param} {}
 
+        /** @brief Fit coefficients and an optional unpenalized intercept.
+         * @param a Finite, nonempty design matrix with one column per weight.
+         * @param b Finite target vector with one entry per row of a.
+         * @return Coefficients, intercept, delta, loss gradient, and normalized
+         * Fenchel gap. The gap is divided by max(1, abs(primal objective)).
+         * @throws std::invalid_argument On invalid dimensions or nonfinite data.
+         */
         Solution<Scalar> fit(const Matrix<Scalar> &a, const Vector<Scalar> &b)
         {
             if (!a.rows() || a.rows() != b.size() ||
