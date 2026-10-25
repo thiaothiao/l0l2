@@ -14,7 +14,7 @@ namespace l0l2
         {
             /** @brief Coordinate updates for the convex L0/L2 biconjugate relaxation. */
             template <std::floating_point ScalarType>
-            class L0L2Implementation final
+            class BCRImplementation final
                 : public ImplementationBase<ScalarType>
             {
               public:
@@ -23,7 +23,7 @@ namespace l0l2
 
                 struct Param final
                 {
-                    /*! \brief l0l2 method parameter object constructor.
+                    /*! \brief BCR method parameter object constructor.
                       \param deltaInput sparsity regularization parameter.
                       \param betaInput l2 regularization parameter.
                       \param hasInterceptInput consider intercept or not.
@@ -74,7 +74,7 @@ namespace l0l2
                     const Scalar deltaBeta;
                 };
 
-                L0L2Implementation(const Param &paramInput = {})
+                BCRImplementation(const Param &paramInput = {})
                     : param{paramInput}
                 {
                 }
@@ -113,8 +113,8 @@ namespace l0l2
             };
 
             template <std::floating_point ScalarType>
-            L0L2Implementation<ScalarType>::Scalar
-            L0L2Implementation<ScalarType>::computeDualityGap(
+            BCRImplementation<ScalarType>::Scalar
+            BCRImplementation<ScalarType>::computeDualityGap(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
                 const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
@@ -289,8 +289,8 @@ namespace l0l2
             }
 
             template <std::floating_point ScalarType>
-            using L0L2Regressor =
-                GenericCyclicCoordinateDescent<L0L2Implementation<ScalarType>>;
+            using BCRRegressor =
+                GenericCyclicCoordinateDescent<BCRImplementation<ScalarType>>;
         } // namespace leastsquares
     } // namespace linearmodel
 } // namespace l0l2

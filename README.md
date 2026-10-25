@@ -14,7 +14,7 @@ The considered Biconjugate Convex Relaxation is given by
 ```
 Implemented solutions:
 - Linear solver and full regularization path solver via Gauss-Jordan eliminations and the piecewise linearity of the solutions with respect to $\delta$.
-- Cyclic Coordinate Descent solver.
+- BCR Cyclic Coordinate Descent solver (`BCRRegressor<Scalar>`).
 - Interior Point Method solver. WIP
 - Branch and Bound solver. WIP
 
@@ -23,6 +23,13 @@ Implemented solutions:
 Technical details are exposed in the report and references therein.
 
 We use c++ 23 and later.
+
+The BCR solver is available from
+`<l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>` as
+`l0l2::linearmodel::leastsquares::BCRRegressor<Scalar>`, with parameters in
+`BCRRegressor<Scalar>::Param` and coordinate updates in `BCRImplementation<Scalar>`.
+Python exposes `BCRRegressorf`, `BCRRegressord`, `BCRRegressorParamf`, and
+`BCRRegressorParamd` under `l0l2.linearmodel`.
 
 Dependencies:
 - Eigen c++ library, https://libeigen.gitlab.io/

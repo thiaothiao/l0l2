@@ -1,5 +1,5 @@
 #include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
-#include <l0l2/leastsquares/cycliccoordinatedescent/l0l2.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/paramconverter.hpp>
 #include <iostream>
@@ -15,7 +15,7 @@ void require(bool ok, const char *message)
 static_assert(param::getGamma(2.0, 3.0) == 12.0);
 static_assert(param::getDelta(2.0, 12.0) == 3.0);
 static_assert(param::getBeta(3.0, 12.0) == 2.0);
-constexpr L0L2Implementation<double>::Param bcrParam(0.5, 2);
+constexpr BCRImplementation<double>::Param bcrParam(0.5, 2);
 constexpr LASSOImplementation<double>::Param lassoParam(2);
 constexpr ELASTICNETImplementation<double>::Param elasticParam(2, 0.5);
 static_assert(bcrParam.deltaBeta == 1 && lassoParam.gammaOver2 == 1 &&
@@ -76,7 +76,7 @@ void coordinateStrategies()
     for (const auto strategy : {Strategy::SequentialFromZeroSolution,
                                Strategy::SequentialFromL2Solution, Strategy::Parallel})
     {
-        L0L2Regressor<double> bcr({0.6, 0.7, false, strategy, 1e-12});
+        BCRRegressor<double> bcr({0.6, 0.7, false, strategy, 1e-12});
         LASSORegressor<double> lasso({0.5, false, strategy, 1e-12});
         ELASTICNETRegressor<double> elastic({0.5, 0.7, false, strategy, 1e-12});
         for (int repeat = 0; repeat < 3; ++repeat)

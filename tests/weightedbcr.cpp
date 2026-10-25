@@ -1,6 +1,6 @@
 #include <iostream>
 #include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
-#include <l0l2/leastsquares/cycliccoordinatedescent/l0l2.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <random>
@@ -213,7 +213,7 @@ int main()
         const auto delta = 1.8;
         const auto beta = 1.0;
         auto baseline =
-            L0L2Regressor<double>(L0L2Implementation<double>::Param(delta, beta))
+            BCRRegressor<double>(BCRImplementation<double>::Param(delta, beta))
                 .fit(a, b);
         //require((baseline.x - b / 2).norm() < 1e-10, "baseline BCR regression");
         const Vector<double> wf = Vector<double>::Constant(2, 0.5);

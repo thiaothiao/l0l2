@@ -17,7 +17,7 @@ auto solution = solver.fit(A, b);
 
 Weights are fixed, finite, nonnegative, sum to one to floating-point
 tolerance, and have one entry per feature. Require `beta > 0`, `delta >= 0`,
-and nonempty finite data. Remaining constructor arguments follow `l0l2.hpp`:
+and nonempty finite data. Remaining constructor arguments follow `bcr.hpp`:
 `hasIntercept`, `strategy`, `tolerance`, `maximumNumberOfIterations`,
 `innerEpsilon`, `innerMaximumNumberOfIterations`. Zero, ridge and parallel
 initialization strategies are supported. Weights are not optimized.

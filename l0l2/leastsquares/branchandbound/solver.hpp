@@ -7,7 +7,7 @@
 #include <utility>
 
 #include <l0l2/leastsquares/cycliccoordinatedescent/details.hpp>
-#include <l0l2/leastsquares/cycliccoordinatedescent/l0l2.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/utils.hpp>
 
 namespace l0l2
@@ -16,16 +16,16 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            // L0L2 convex biconjugate relaxation based branch and bound
+            // BCR convex biconjugate relaxation based branch and bound
             // implementation
             template <std::floating_point ScalarType>
             class SimpleBranchAndBound final
                 : public CyclicCoordinateDescentDetails<
-                      L0L2Implementation<ScalarType>>
+                      BCRImplementation<ScalarType>>
             {
               public:
                 using Base = CyclicCoordinateDescentDetails<
-                    L0L2Implementation<ScalarType>>;
+                    BCRImplementation<ScalarType>>;
                 using Scalar = Base::Scalar;
                 using Regressor = Base;
                 using RegressorParam = Regressor::Param;

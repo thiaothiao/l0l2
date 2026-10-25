@@ -52,9 +52,9 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutionf::intercept)
         .def_readwrite("dualityGap", &Solutionf::dualityGap);
 
-    using L0L2Regressorf = l0l2::linearmodel::leastsquares::L0L2Regressor<float>;
-    using L0L2RegressorParamf = L0L2Regressorf::Param;
-    pybind11::class_<L0L2RegressorParamf>(m, "L0L2RegressorParamf")
+    using BCRRegressorf = l0l2::linearmodel::leastsquares::BCRRegressor<float>;
+    using BCRRegressorParamf = BCRRegressorf::Param;
+    pybind11::class_<BCRRegressorParamf>(m, "BCRRegressorParamf")
         .def(pybind11::init<float, float, bool, Strategy, float, unsigned int, float, unsigned int>(),
             pybind11::arg("delta") = 0.f,
             pybind11::arg("beta") = 1.f,
@@ -64,27 +64,27 @@ PYBIND11_MODULE(l0l2, mainmodule)
             pybind11::arg("maximumNumberOfIterations") = 10000U, 
             pybind11::arg("innerEpsilon") = 1e-6f,
             pybind11::arg("innerMaximumNumberOfIterations") = 100000U)
-        .def_readonly("delta", &L0L2RegressorParamf::delta)
-        .def_readonly("beta", &L0L2RegressorParamf::beta)
-        .def_readonly("hasIntercept", &L0L2RegressorParamf::hasIntercept)
-        .def_readonly("strategy", &L0L2RegressorParamf::strategy)
-        .def_readonly("tolerance", &L0L2RegressorParamf::tolerance)
-        .def_readonly("maximumNumberOfIterations", &L0L2RegressorParamf::maximumNumberOfIterations)
-        .def_readonly("innerEpsilon", &L0L2RegressorParamf::innerEpsilon)
-        .def_readonly("innerMaximumNumberOfIterations", &L0L2RegressorParamf::innerMaximumNumberOfIterations);
+        .def_readonly("delta", &BCRRegressorParamf::delta)
+        .def_readonly("beta", &BCRRegressorParamf::beta)
+        .def_readonly("hasIntercept", &BCRRegressorParamf::hasIntercept)
+        .def_readonly("strategy", &BCRRegressorParamf::strategy)
+        .def_readonly("tolerance", &BCRRegressorParamf::tolerance)
+        .def_readonly("maximumNumberOfIterations", &BCRRegressorParamf::maximumNumberOfIterations)
+        .def_readonly("innerEpsilon", &BCRRegressorParamf::innerEpsilon)
+        .def_readonly("innerMaximumNumberOfIterations", &BCRRegressorParamf::innerMaximumNumberOfIterations);
 
-    pybind11::class_<L0L2Regressorf>(m, "L0L2Regressorf")
-        .def(pybind11::init<L0L2RegressorParamf>(), pybind11::arg("param"))
+    pybind11::class_<BCRRegressorf>(m, "BCRRegressorf")
+        .def(pybind11::init<BCRRegressorParamf>(), pybind11::arg("param"))
         .def("fit",
              pybind11::overload_cast<const Matrixf &, const Vectorf &>(
-                 &L0L2Regressorf::fit),
+                 &BCRRegressorf::fit),
              pybind11::arg("matData"), pybind11::arg("vectData"));
 
     using SimpleBranchAndBoundf = l0l2::linearmodel::leastsquares::SimpleBranchAndBound<float>;
     using SimpleBranchAndBoundParamf = SimpleBranchAndBoundf::BBParam;
     pybind11::class_<SimpleBranchAndBoundParamf>(m,
                                                  "SimpleBranchAndBoundParamf")
-        .def(pybind11::init<L0L2RegressorParamf, float, float, unsigned int>(),
+        .def(pybind11::init<BCRRegressorParamf, float, float, unsigned int>(),
              pybind11::arg("regressorParam"),
              pybind11::arg("globalEpsilon") = 1e-8f,
              pybind11::arg("localEpsilon") = 1e-8f,
@@ -136,9 +136,9 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutiond::intercept)
         .def_readwrite("dualityGap", &Solutiond::dualityGap);
 
-    using L0L2Regressord = l0l2::linearmodel::leastsquares::L0L2Regressor<double>;
-    using L0L2RegressorParamd = L0L2Regressord::Param;
-    pybind11::class_<L0L2RegressorParamd>(m, "L0L2RegressorParamd")
+    using BCRRegressord = l0l2::linearmodel::leastsquares::BCRRegressor<double>;
+    using BCRRegressorParamd = BCRRegressord::Param;
+    pybind11::class_<BCRRegressorParamd>(m, "BCRRegressorParamd")
         .def(pybind11::init<double, double, bool, Strategy, double, unsigned int, double, unsigned int>(),
             pybind11::arg("delta") = 0.0,
             pybind11::arg("beta") = 1.0,
@@ -148,26 +148,26 @@ PYBIND11_MODULE(l0l2, mainmodule)
             pybind11::arg("maximumNumberOfIterations") = 10000U,
             pybind11::arg("innerEpsilon") = 1e-6,
             pybind11::arg("innerMaximumNumberOfIterations") = 100000U)
-        .def_readonly("delta", &L0L2RegressorParamd::delta)
-        .def_readonly("beta", &L0L2RegressorParamd::beta)
-        .def_readonly("hasIntercept", &L0L2RegressorParamd::hasIntercept)
-        .def_readonly("strategy", &L0L2RegressorParamd::strategy)
-        .def_readonly("tolerance", &L0L2RegressorParamd::tolerance)
-        .def_readonly("maximumNumberOfIterations", &L0L2RegressorParamd::maximumNumberOfIterations)
-        .def_readonly("innerEpsilon", &L0L2RegressorParamd::innerEpsilon)
-        .def_readonly("innerMaximumNumberOfIterations", &L0L2RegressorParamd::innerMaximumNumberOfIterations);
+        .def_readonly("delta", &BCRRegressorParamd::delta)
+        .def_readonly("beta", &BCRRegressorParamd::beta)
+        .def_readonly("hasIntercept", &BCRRegressorParamd::hasIntercept)
+        .def_readonly("strategy", &BCRRegressorParamd::strategy)
+        .def_readonly("tolerance", &BCRRegressorParamd::tolerance)
+        .def_readonly("maximumNumberOfIterations", &BCRRegressorParamd::maximumNumberOfIterations)
+        .def_readonly("innerEpsilon", &BCRRegressorParamd::innerEpsilon)
+        .def_readonly("innerMaximumNumberOfIterations", &BCRRegressorParamd::innerMaximumNumberOfIterations);
 
-    pybind11::class_<L0L2Regressord>(m, "L0L2Regressord")
-        .def(pybind11::init<L0L2RegressorParamd>(), pybind11::arg("param"))
+    pybind11::class_<BCRRegressord>(m, "BCRRegressord")
+        .def(pybind11::init<BCRRegressorParamd>(), pybind11::arg("param"))
         .def("fit",
              pybind11::overload_cast<const Matrixd &, const Vectord &>(
-                 &L0L2Regressord::fit),
+                 &BCRRegressord::fit),
              pybind11::arg("matData"), pybind11::arg("vectData"));
 
     using SimpleBranchAndBoundd = l0l2::linearmodel::leastsquares::SimpleBranchAndBound<double>;
     using SimpleBranchAndBoundParamd = SimpleBranchAndBoundd::BBParam;
     pybind11::class_<SimpleBranchAndBoundParamd>(m, "SimpleBranchAndBoundParamd")
-        .def(pybind11::init<L0L2RegressorParamd, double, double, unsigned int>(),
+        .def(pybind11::init<BCRRegressorParamd, double, double, unsigned int>(),
             pybind11::arg("regressorParam"),
             pybind11::arg("globalEpsilon") = 1e-8,
             pybind11::arg("localEpsilon") = 1e-8,
