@@ -83,3 +83,17 @@ retain their original relative-gap normalization for positive objectives and
 return zero at a zero objective; weighted BCR retains its max(1, abs(primal))
 normalization. `errorhandling_tests` exercises these cases and exception types
 in both float and double precision.
+
+## Common coordinate descent results
+
+The shared CCD entry point validates data and completes result metadata once,
+after choosing an initialization. Every CCD regressor returns
+`grad = A.transpose() * (A*x + intercept - b)`, the gradient of half the squared
+loss, without the regularization terms. The residual is recomputed from the
+returned coefficients to avoid incremental-residual drift in the reported gradient.
+`delta` holds the configured BCR/weighted BCR threshold; it is zero for Lasso and
+Elastic Net, whose parameters have no delta field. Weighted BCR's public wrapper
+only adds the check that the weight count matches the number of features.
+
+Metadata tests cover all four CCD regressors, all three strategies, intercepts
+on and off, repeated fits with changed targets, and float/double precision.

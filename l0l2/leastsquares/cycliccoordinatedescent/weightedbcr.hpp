@@ -236,18 +236,10 @@ namespace l0l2::linearmodel::leastsquares
          */
         Solution<Scalar> fit(const Matrix<Scalar> &a, const Vector<Scalar> &b)
         {
-            if (!a.rows() || a.rows() != b.size() ||
-                a.cols() != this->m_Param.weights.size() || !a.allFinite() ||
-                !b.allFinite())
+            if (a.cols() != this->m_Param.weights.size())
                 throw std::invalid_argument(
-                    "invalid weighted BCR data or weight dimensions");
-            auto solution = Base::fit(a, b, CoordinateStates{});
-            solution.delta = this->m_Param.delta;
-            Vector<Scalar> residual = a * solution.x - b;
-            if (this->m_Param.hasIntercept)
-                residual.array() += solution.intercept;
-            solution.grad = a.transpose() * residual;
-            return solution;
+                    "invalid weighted BCR weight dimensions");
+            return Base::fit(a, b, CoordinateStates{});
         }
     };
 } // namespace l0l2::linearmodel::leastsquares

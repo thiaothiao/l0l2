@@ -2,6 +2,7 @@
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/paramconverter.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <iostream>
 
 using namespace l0l2;
@@ -129,12 +130,54 @@ void ridgeAndOwnership()
     require(Utils<double>::print(3, Vector<double>{}).empty(), "empty formatting");
 }
 
+template <std::floating_point T> void coordinateMetadata()
+{
+    Matrix<T> a(4, 2);
+    a << 2, 1, 0, 1, 1, 2, 1, 0;
+    Vector<T> b(4);
+    b << 4, -1, 3, 0;
+    const T tolerance = std::is_same_v<T, float> ? T(1e-5) : T(1e-11);
+    for (const auto strategy : {Strategy::SequentialFromZeroSolution,
+                               Strategy::SequentialFromL2Solution, Strategy::Parallel})
+        for (const bool intercept : {false, true})
+        {
+            const auto check = [&](auto &solver, T delta) {
+                for (int repeat = 0; repeat < 2; ++repeat)
+                {
+                    // Different targets ensure repeated fits refresh metadata.
+                    const Vector<T> target = b.array() + T(repeat) * T(0.3);
+                    const auto result = solver.fit(a, target);
+                    Vector<T> residual = a * result.x - target;
+                    if (intercept)
+                        residual.array() += result.intercept;
+                    const Vector<T> expected = a.transpose() * residual;
+                    require(result.grad.size() == a.cols() && result.grad.allFinite(),
+                            "CCD gradient shape and finiteness");
+                    require((result.grad - expected).norm() <= tolerance * (T(1) + expected.norm()),
+                            "CCD loss gradient convention and intercept");
+                    require(result.delta == delta, "CCD delta metadata");
+                }
+            };
+            BCRRegressor<T> bcr({T(0.6), T(0.7), intercept, strategy, tolerance});
+            LASSORegressor<T> lasso({T(0.5), intercept, strategy, tolerance});
+            ELASTICNETRegressor<T> elastic({T(0.5), T(0.7), intercept, strategy, tolerance});
+            WeightedBCRRegressor<T> weighted({Vector<T>::Constant(2, T(0.5)),
+                T(0.6), T(0.7), intercept, strategy, tolerance});
+            check(bcr, T(0.6));
+            check(lasso, T(0));
+            check(elastic, T(0));
+            check(weighted, T(0.6));
+        }
+}
+
 int main()
 {
     try
     {
         coordinateStrategies();
         ridgeAndOwnership();
+        coordinateMetadata<float>();
+        coordinateMetadata<double>();
         std::cout << "solver efficiency regression tests passed\n";
     }
     catch (const std::exception &error)

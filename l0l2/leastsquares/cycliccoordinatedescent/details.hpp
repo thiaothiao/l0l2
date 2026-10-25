@@ -99,6 +99,28 @@ namespace l0l2
                                      Solution<Scalar> initialSolution,
                                      const CoordinateStates &coordinateStates);
 
+                /** @brief Complete metadata once, after selecting the winning initialization.
+                 * @details grad is A.transpose()*(A*x + intercept - b), i.e. the
+                 * gradient of half the squared loss, without regularization.
+                 * delta is the configured threshold when present, otherwise zero.
+                 */
+                Solution<Scalar> finalizeSolution(const Matrix<Scalar> &a,
+                                                 const Vector<Scalar> &b,
+                                                 Solution<Scalar> solution) const
+                {
+                    if constexpr (requires { m_Param.delta; })
+                        solution.delta = m_Param.delta;
+                    else
+                        solution.delta = Scalar(0);
+                    Vector<Scalar> residual = a * solution.x - b;
+                    if (m_Param.hasIntercept)
+                        residual.array() += solution.intercept;
+                    solution.grad = a.transpose() * residual;
+                    if (!residual.allFinite() || !solution.grad.allFinite())
+                        throw std::runtime_error("nonfinite coordinate descent loss gradient");
+                    return solution;
+                }
+
                 const Param m_Param;
 
                 std::atomic_flag m_ParallelConverged;
@@ -292,6 +314,7 @@ namespace l0l2
 
                 const auto hasIntercept = m_Param.hasIntercept;
 
+                detail::validateData(matData, vectData);
                 detail::validateStates(coordinateStates, n);
 
                 // Implementations such as LASSO have no beta parameter;
@@ -304,7 +327,7 @@ namespace l0l2
                 }();
                 if (m_Param.strategy != Strategy::Parallel)
                 {
-                    return fit(
+                    return finalizeSolution(matData, vectData, fit(
                         matData, vectData,
                         m_Param.strategy == Strategy::SequentialFromZeroSolution
                             ? Solution(Vector::Zero(n))
@@ -312,7 +335,7 @@ namespace l0l2
                                   .fit(matData, vectData, m_Param.innerEpsilon,
                                        m_Param.innerMaximumNumberOfIterations,
                                        {}, coordinateStates),
-                        coordinateStates);
+                        coordinateStates));
                 }
                 else
                 {
@@ -342,11 +365,11 @@ namespace l0l2
                     if (fromZeroSolution.dualityGap <=
                         fromL2Solution.dualityGap)
                     {
-                        return fromZeroSolution;
+                        return finalizeSolution(matData, vectData, std::move(fromZeroSolution));
                     }
                     else
                     {
-                        return fromL2Solution;
+                        return finalizeSolution(matData, vectData, std::move(fromL2Solution));
                     }
                 }
             }

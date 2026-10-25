@@ -39,7 +39,9 @@ namespace l0l2
                    \param matData feature matrix with one column per feature
                    and one row per sample.
                    \param vectData vector containing the targets.
-                   \return a result containing computed solution informations.
+                   \return Coefficients, intercept, duality gap, and the loss gradient
+                   A.transpose()*(A*x + intercept - b), without regularization.
+                   delta is the configured threshold when available, otherwise zero.
                    \note Inputs are borrowed until this call returns. Do not
                    mutate them concurrently. Concurrent fits require separate
                    solver instances. Parallel strategy runs two initializations;
@@ -51,7 +53,6 @@ namespace l0l2
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData)
                 {
-                    detail::validateData(matData, vectData);
                     return Base::fit(matData, vectData, {});
                 }
             };
