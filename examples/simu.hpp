@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Embedded example dataset and solution-formatting helpers.
+ */
 #pragma once
 
 #include <algorithm>
@@ -14,6 +18,10 @@ namespace l0l2
 {
     namespace linearmodel
     {
+        /** @brief Construct the fixed diabetes example data embedded in this header.
+         * @return Pair containing a 442-by-10 design and 442 targets.
+         * @tparam ScalarType Floating-point coefficient and data type.
+         */
         template <std::floating_point ScalarType> static auto diabetes()
         { // TODO add diabetes references
             using Matrix = l0l2::Matrix<ScalarType>;
@@ -986,6 +994,12 @@ namespace l0l2
                                              std::move(bData));
         }
 
+        /** @brief Format a path point with its threshold and loss gradient.
+         * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
+         * @param streamSize Number of digits after the decimal point.
+         * @return Formatted threshold, coefficients, gradient, and intercept.
+         * @tparam ScalarType Floating-point coefficient and data type.
+         */
         template <std::floating_point ScalarType>
         std::string
         toStringAll(const l0l2::linearmodel::leastsquares::Solution<ScalarType>
@@ -1014,6 +1028,12 @@ namespace l0l2
             return out.str();
         }
 
+        /** @brief Format coefficients, intercept, and gap for example output.
+         * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
+         * @param streamSize Number of digits after the decimal point.
+         * @return Tab-separated solution summary.
+         * @tparam ScalarType Floating-point coefficient and data type.
+         */
         template <std::floating_point ScalarType>
         std::string
         toString(const l0l2::linearmodel::leastsquares::Solution<ScalarType>

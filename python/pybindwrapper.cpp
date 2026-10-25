@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Float and double Python registrations for solvers, parameters, and results.
+ */
 #include <pybind11/pybind11.h>
 #include <pybind11/cast.h>
 #include <pybind11/attr.h>
@@ -13,6 +17,9 @@ namespace
     namespace py = pybind11;
     namespace ls = l0l2::linearmodel::leastsquares;
 
+    /** @brief Expose common immutable CCD controls on a Python parameter class.
+     * @param binding Python parameter-class registration to extend in place.
+     */
     template <class Param> void bindCCDControls(py::class_<Param> &binding)
     {
         binding.def_readonly("hasIntercept", &Param::hasIntercept)
@@ -23,6 +30,10 @@ namespace
             .def_readonly("innerMaximumNumberOfIterations", &Param::innerMaximumNumberOfIterations);
     }
 
+    /** @brief Register a CCD regressor constructor and fit method.
+     * @param module Python submodule receiving the registrations.
+     * @param name Python class name, including its precision suffix.
+     */
     template <class Regressor>
     void bindCCDRegressor(py::module_ &module, const std::string &name)
     {
@@ -33,6 +44,11 @@ namespace
                  "Fit coefficients and return a Solution with intercept, delta, loss gradient, and duality gap.");
     }
 
+    /** @brief Register weighted BCR, Lasso, Elastic Net, and ridge for one precision.
+     * @param module Python submodule receiving the registrations.
+     * @param suffix Precision suffix: f for float or d for double.
+     * @tparam Scalar Floating-point coefficient and data type.
+     */
     template <std::floating_point Scalar>
     void bindAdditionalSolvers(py::module_ &module, const std::string &suffix)
     {
@@ -113,6 +129,7 @@ namespace
     }
 } // namespace
 
+/** @brief Initialize the l0l2 Python extension and linearmodel submodule. */
 PYBIND11_MODULE(l0l2, mainmodule)
 {
     mainmodule.doc() = "l0l2 sparse modeling module.";

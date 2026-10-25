@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Experimental piecewise-linear BCR path traversal and interpolation.
+ */
 #pragma once
 
 #include <algorithm>
@@ -22,20 +26,20 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            /* \brief Linear solver class.
-             *
-             * It produces solutions from partial path or full path
-             * computations.
+            /** @brief Piecewise-linear BCR regularization-path solver.
+             * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType> class LinearSolver final
             {
               public:
+                /** @brief Floating-point scalar type. */
                 using Scalar = ScalarType;
 
+                /** @brief Immutable solver parameters; see the constructor for supported ranges. */
                 struct Param final
                 {
                     /*! \brief l0l2 model parameter object constructor.
-                      \param deltaInput sparsity regularization parameter.
+                      \param deltaInput Target threshold when nonnegative; a negative value requests the full path.
                       \param betaInput l2 regularization parameter.
                       \param withInterceptInput consider intercept or not.
                       \param strategyInput enum indicating a strategy: from
@@ -52,9 +56,13 @@ namespace l0l2
                     {
                     }
 
+                    /** @brief Configured BCR threshold, or solver-specific path threshold. */
                     const Scalar delta;
+                    /** @brief Squared L2 regularization coefficient. */
                     const Scalar beta;
+                    /** @brief Whether the path model includes an intercept. */
                     const bool withIntercept;
+                    /** @brief Selected initialization or path traversal strategy. */
                     const Strategy strategy;
                 };
 
@@ -70,11 +78,11 @@ namespace l0l2
                 }
 
                 /*! \brief Fit model.
-                   \param matData matrix containing the features data, #columns
-                   = #features, #rows = #samples.
+                   \param matData finite design matrix with one row per sample
+                   and one column per feature.
                    \param vectData vector containing the targets.
                    \return a list containing one solution corresponding to the
-                   regularization parameters if delta > 0 and a list of
+                   regularization parameters if delta >= 0 and a list of
                    solutions generating entire piecewise linear path solutions
                    otherwise.
                  */
@@ -82,22 +90,46 @@ namespace l0l2
                                                 const Vector<Scalar> &vectData);
 
               private:
+                /** @brief Fit the model without an intercept.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @return A list containing the interpolated target solution or full uncentered path.
+                 */
                 std::list<Solution<Scalar>>
                 fitNoIntercept(const Matrix<Scalar> &matData,
                                const Vector<Scalar> &vectData);
 
+                /** @brief Assemble a full uncentered regularization path.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @return Path breakpoint solutions in the solver traversal order.
+                 */
                 std::list<Solution<Scalar>>
                 fitAllNoIntercept(const Matrix<Scalar> &matData,
                                   const Vector<Scalar> &vectData);
 
+                /** @brief Traverse path breakpoints from the zero-coefficient solution.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @return Computed path segment, possibly empty when the other worker reaches the target.
+                 */
                 std::list<Solution<Scalar>>
                 solveFromZero(const Matrix<Scalar> &matData,
                               const Vector<Scalar> &vectData);
 
+                /** @brief Traverse path breakpoints from the ridge solution.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @return Computed path segment, possibly empty when the other worker reaches the target.
+                 */
                 std::list<Solution<Scalar>>
                 solveFromL2(const Matrix<Scalar> &matData,
                             const Vector<Scalar> &vectData);
 
+                /** @brief Publish the decreasing-delta breakpoint and test the target.
+                 * @param newDelta New path breakpoint to publish and compare with the target.
+                 * @return True when the decreasing traversal reaches the configured target.
+                 */
                 bool isDeltaTargetReachedFromZero(Scalar newDelta)
                 {
                     m_DeltaFromZeroSolution = newDelta;
@@ -110,6 +142,10 @@ namespace l0l2
                     return false;
                 }
 
+                /** @brief Publish the increasing-delta breakpoint and test the target.
+                 * @param newDelta New path breakpoint to publish and compare with the target.
+                 * @return True when the increasing traversal reaches the configured target.
+                 */
                 bool isDeltaTargetReachedFromL2(Scalar newDelta)
                 {
                     m_DeltaFromL2Solution = newDelta;
@@ -124,11 +160,15 @@ namespace l0l2
                     return false;
                 }
 
+                /** @brief Owned solver configuration. */
                 const Param m_Param;
 
+                /** @brief Latest breakpoint of the traversal starting at zero coefficients. */
                 volatile Scalar m_DeltaFromZeroSolution;
+                /** @brief Latest breakpoint of the traversal starting at ridge. */
                 volatile Scalar m_DeltaFromL2Solution;
 
+                /** @brief Protects shared path progress during parallel traversal. */
                 std::mutex m_DeltasMutex;
             };
 

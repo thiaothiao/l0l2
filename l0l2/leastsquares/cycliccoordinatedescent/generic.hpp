@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Public generic coordinate descent regressor wrapper.
+ */
 #pragma once
 
 #include <l0l2/leastsquares/cycliccoordinatedescent/details.hpp>
@@ -20,7 +24,9 @@ namespace l0l2
                 : public CyclicCoordinateDescentDetails<ImplementationType>
             {
               public:
+                /** @brief Underlying base implementation type. */
                 using Base = CyclicCoordinateDescentDetails<ImplementationType>;
+                /** @brief Concrete numerical implementation type. */
                 using Implementation =
                     typename Base::Implementation;    /*!< Alias for the
                                                          implementation type*/

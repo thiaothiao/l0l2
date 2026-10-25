@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Shared residual-based coordinate descent engine and implementation concept.
+ */
 #pragma once
 
 #include <algorithm>
@@ -81,19 +85,38 @@ namespace l0l2
             class CyclicCoordinateDescentDetails
             {
               protected:
+                /** @brief Concrete numerical implementation type. */
                 using Implementation = ImplementationType;
+                /** @brief Configuration type accepted by this solver. */
                 using Param = typename Implementation::Param;
+                /** @brief Floating-point scalar type. */
                 using Scalar = typename Implementation::Scalar;
 
+                /** @brief Own solver parameters and initialize the parallel early-exit flag.
+                 * @param param Solver parameters copied into the constructed object.
+                 */
                 CyclicCoordinateDescentDetails(const Param &param)
                     : m_Param{param}, m_ParallelConverged{}
                 {
                 }
 
+                /** @brief Fit the configured regression model.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature.
+                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                 */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
                                      const CoordinateStates &coordinateStates);
 
+                /** @brief Run one CCD worker from an owned warm start; outer fit completes result metadata.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Finite target vector with one entry per sample.
+                 * @param initialSolution Owned warm start with one finite coefficient per feature.
+                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature.
+                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                 */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
                                      Solution<Scalar> initialSolution,
@@ -103,6 +126,11 @@ namespace l0l2
                  * @details grad is A.transpose()*(A*x + intercept - b), i.e. the
                  * gradient of half the squared loss, without regularization.
                  * delta is the configured threshold when present, otherwise zero.
+                 * @param a Finite sample-by-feature design matrix.
+                 * @param b Finite target vector with one entry per sample.
+                 * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
+                 * @return The owned result with delta and a freshly computed unregularized loss gradient.
+                 * @throws std::runtime_error If an objective, result, or certificate is nonfinite.
                  */
                 Solution<Scalar> finalizeSolution(const Matrix<Scalar> &a,
                                                  const Vector<Scalar> &b,
@@ -121,8 +149,10 @@ namespace l0l2
                     return solution;
                 }
 
+                /** @brief Owned solver configuration. */
                 const Param m_Param;
 
+                /** @brief Relaxed atomic early-exit flag; it publishes no result data. */
                 std::atomic_flag m_ParallelConverged;
             };
 
@@ -374,11 +404,20 @@ namespace l0l2
                 }
             }
 
+            /** @brief Shared unpenalized intercept update for coordinate descent implementations.
+             * @tparam ScalarType Floating-point coefficient and data type.
+             */
             template <std::floating_point ScalarType> class ImplementationBase
             {
               public:
+                /** @brief Floating-point scalar type. */
                 using Scalar = ScalarType;
 
+                /** @brief Minimize the unpenalized intercept subproblem.
+                 * @param zJ Positive number of samples, the squared norm of the constant column.
+                 * @param uIntercept Residual sum plus the sample count times the old intercept.
+                 * @return Updated intercept uIntercept/zJ.
+                 */
                 Scalar stepIntercept(Scalar zJ, Scalar uIntercept) const
                 {
                     return uIntercept / zJ;

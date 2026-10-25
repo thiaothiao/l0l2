@@ -71,12 +71,33 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/docs")
     set(DOXYGEN_GENERATE_LATEX NO)
     set(DOXYGEN_HAVE_DOT NO)
-    set(DOXYGEN_EXTRACT_ALL YES)
+    set(DOXYGEN_EXTRACT_ALL NO)
+    set(DOXYGEN_EXTRACT_PRIVATE YES)
+    set(DOXYGEN_EXTRACT_STATIC YES)
+    set(DOXYGEN_EXTRACT_ANON_NSPACES YES)
+    set(DOXYGEN_WARN_IF_UNDOCUMENTED YES)
+    # Doxygen 1.10 can emit false parameter/return warnings even when those
+    # contracts are present in XML. Validate the rendered contracts below.
+    set(DOXYGEN_WARN_NO_PARAMDOC NO)
+    set(DOXYGEN_WARN_AS_ERROR YES)
+    set(DOXYGEN_WARN_LOGFILE "${CMAKE_CURRENT_BINARY_DIR}/doxygen-warnings.log")
+    set(DOXYGEN_GENERATE_XML YES)
+    if(NOT Python3_Interpreter_FOUND)
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+    endif()
     doxygen_add_docs(l0l2_docs
-        l0l2/leastsquares/cycliccoordinatedescent
-        l0l2/leastsquares/l2regressor
-        l0l2/leastsquares/utils.hpp
-        l0l2/version.hpp
+        l0l2
+        python/pybindwrapper.cpp
+        examples/simu.hpp
         technicalreports/solver-performance.md
-        COMMENT "Generate coordinate descent, ridge, and utility API documentation")
+        COMMENT "Generate library and binding API documentation with strict coverage checks")
+    if(Python3_Interpreter_FOUND)
+        add_custom_command(TARGET l0l2_docs POST_BUILD
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_doxygen_coverage.py"
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/check_doxygen.py"
+                "${CMAKE_CURRENT_BINARY_DIR}/docs/xml"
+            COMMENT "Check emitted method, parameter, and return documentation")
+    else()
+        message(STATUS "Python interpreter unavailable; Doxygen XML coverage check is disabled")
+    endif()
 endif()

@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Convenience header for the complete l0l2 solver API.
+ */
 #pragma once
 
 #include <l0l2/leastsquares/branchandbound/solver.hpp>

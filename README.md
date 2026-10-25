@@ -104,4 +104,16 @@ source/wheel distributions on Windows, Linux (GCC and Clang), and macOS. It
 covers builds with and without OpenMP. Native results are available after the
 workflow runs; a local Windows build alone does not validate the other systems.
 
+API documentation can be generated with Doxygen installed:
+```sh
+cmake -S . -B build
+cmake --build build --target l0l2_docs
+```
+Open `build/docs/html/index.html` for library, private-helper, Python-registration,
+and example-helper documentation. Doxygen warnings fail this target. When a
+Python interpreter is available, a second check validates the emitted XML for
+method briefs, named parameters, and return descriptions, including negative
+tests that ensure omissions are detected. This avoids false parameter warnings
+observed with Doxygen 1.10 while still enforcing the rendered contracts.
+
 Benchmarks details: WIP

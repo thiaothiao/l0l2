@@ -1,3 +1,7 @@
+/**
+ * @file
+ * @brief Active-set classification and Gauss-Jordan regularization-path steps.
+ */
 #pragma once
 
 #include <algorithm>
@@ -18,13 +22,28 @@ namespace l0l2
     {
         namespace leastsquares
         {
+            /** @brief One Gauss-Jordan step between adjacent BCR path breakpoints.
+             * @tparam ScalarType Floating-point coefficient and data type.
+             */
             template <std::floating_point ScalarType> class PathStep final
             {
               public:
+                /** @brief Floating-point scalar type. */
                 using Scalar = ScalarType;
 
+                /** @brief Store the ridge coefficient used by one path step.
+                 * @param beta Positive squared L2 regularization coefficient.
+                 */
                 PathStep(Scalar beta) : m_Beta{beta} {}
 
+                /** @brief Advance to the next piecewise-linear path breakpoint.
+                 * @param matData Finite design matrix with one row per sample and one column per feature.
+                 * @param vectData Precomputed A.transpose()*b, with one entry per feature.
+                 * @param solutionYaay Current solution at the active path breakpoint.
+                 * @param solutionMaam Adjacent preceding path solution used to classify boundary coordinates.
+                 * @param tau Traversal direction: +1 decreases delta from zero coefficients; -1 increases it from ridge.
+                 * @return Coefficients, loss gradient, and threshold at the new breakpoint.
+                 */
                 Solution<Scalar> run(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
                                      const Solution<Scalar> &solutionYaay,
@@ -32,21 +51,39 @@ namespace l0l2
                                      Scalar tau) const;
 
               private:
+                /** @brief Squared L2 regularization coefficient. */
                 const Scalar m_Beta;
             };
 
+            /** @brief Internal path-coordinate active-set classification. */
             enum class ConstraintsType : std::uint8_t
             {
+                /** @brief Magnitude strictly above the current BCR threshold. */
                 K0 = 0U,
+                /** @brief Threshold-boundary coordinate on the first transition branch. */
                 K1,
+                /** @brief Threshold-boundary coordinate on the alternate transition branch. */
                 K2,
+                /** @brief Nonzero magnitude strictly below the threshold. */
                 K3,
+                /** @brief Zero coefficient at a gradient boundary with zero predecessor. */
                 K4,
+                /** @brief Zero coefficient at a gradient boundary with nonzero predecessor. */
                 K5,
+                /** @brief Zero coefficient with an intermediate nonzero gradient. */
                 K6,
+                /** @brief Zero coefficient and numerically zero gradient. */
                 K7
             };
 
+            /** @brief Classify path coordinates and determine their signs.
+             * @param beta Positive squared L2 regularization coefficient.
+             * @param solutionYaay Current solution at the active path breakpoint.
+             * @param solutionMaam Adjacent preceding path solution used to classify boundary coordinates.
+             * @param numberOfColumns Number of features in the two path solutions.
+             * @return Pair containing constraint classifications and a sign vector.
+             * @tparam ScalarType Floating-point coefficient and data type.
+             */
             template <std::floating_point ScalarType>
             auto updateSizesAndSigns(ScalarType beta,
                                      const Solution<ScalarType> &solutionYaay,
@@ -161,6 +198,10 @@ namespace l0l2
                     std::move(indices), std::move(xSigns)};
             }
 
+            /** @brief Count coordinates using W-type path slack variables.
+             * @param indices Per-feature constraint classifications for the current path step.
+             * @return Number of K5, K6, and K7 classifications.
+             */
             inline auto computeNbWs(const std::vector<ConstraintsType> &indices)
             {
                 auto nbWs = static_cast<Index>(0);
