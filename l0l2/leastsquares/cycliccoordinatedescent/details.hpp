@@ -22,7 +22,9 @@ namespace l0l2
              * @details This concept ensures the type supports
              * @param Scalar an inner type used as scalar type.
              * @param stepJ a const member function that produces a scalar as a
-             * new value for coordinate j.
+             * new value for coordinate j, optionally accepting its index.
+             * Implementations may also provide prepare(matrix) to precompute
+             * per-coordinate quantities once per worker.
              * @param stepIntercept a const member function that produces a
              * scalar as a new value for the intercept.
              * @param otherJ a const member function that produces a scalar as a
@@ -35,11 +37,17 @@ namespace l0l2
             template <class ImplementationType>
             concept CyclicCoordinateDescentImplementationLike = requires(
                 ImplementationType impl) {
-                {
-                    std::as_const(impl).stepJ(
+                requires (requires {
+                    { std::as_const(impl).stepJ(
                         typename ImplementationType::Scalar{},
                         typename ImplementationType::Scalar{})
-                } -> std::convertible_to<typename ImplementationType::Scalar>;
+                    } -> std::convertible_to<typename ImplementationType::Scalar>;
+                } || requires {
+                    { std::as_const(impl).stepJ(
+                        typename ImplementationType::Scalar{},
+                        typename ImplementationType::Scalar{}, Index{})
+                    } -> std::convertible_to<typename ImplementationType::Scalar>;
+                });
 
                 {
                     std::as_const(impl).stepIntercept(
@@ -137,7 +145,11 @@ namespace l0l2
 
                 const Vector zJs = matData.colwise().squaredNorm().transpose();
 
-                const Implementation Implementation{m_Param};
+                Implementation implementation{m_Param};
+                if constexpr (requires { implementation.prepare(matData); })
+                {
+                    implementation.prepare(matData);
+                }
 
                 unsigned int numberOfIterations = 0U;
                 while (true)
@@ -154,7 +166,7 @@ namespace l0l2
                         const auto uIntercept = R.sum() + zJ * oldIntercept;
 
                         intercept =
-                            Implementation.stepIntercept(zJ, uIntercept);
+                            implementation.stepIntercept(zJ, uIntercept);
 
                         const auto interceptDiff = oldIntercept - intercept;
 
@@ -191,11 +203,19 @@ namespace l0l2
 
                         const auto uJ = matData.col(j).dot(R) + zJ * oldxJ;
 
+                        const auto step = [&] {
+                            if constexpr (requires {
+                                implementation.stepJ(zJ, uJ, j);
+                            })
+                                return implementation.stepJ(zJ, uJ, j);
+                            else
+                                return implementation.stepJ(zJ, uJ);
+                        };
                         const auto newxJ =
                             (subIndicesCase &&
                              coordinateStates[j] == CoordinateState::Nonzero)
-                                ? Implementation.otherJ(zJ, uJ)
-                                : Implementation.stepJ(zJ, uJ);
+                                ? implementation.otherJ(zJ, uJ)
+                                : step();
 
                         x[j] = newxJ;
 
@@ -243,7 +263,7 @@ namespace l0l2
                     ++numberOfIterations;
                 }
 
-                dualityGap = Implementation.computeDualityGap(
+                dualityGap = implementation.computeDualityGap(
                     matData, vectData, coordinateStates, solution);
 
                 return solution;
@@ -266,13 +286,21 @@ namespace l0l2
 
                 const auto hasIntercept = m_Param.hasIntercept;
 
+                // Implementations such as LASSO have no beta parameter;
+                // a positive ridge seed is still a valid initialization.
+                const auto initializationBeta = [&] {
+                    if constexpr (requires { m_Param.beta; })
+                        return m_Param.beta;
+                    else
+                        return Scalar(1);
+                }();
                 if (m_Param.strategy != Strategy::Parallel)
                 {
                     return fit(
                         matData, vectData,
                         m_Param.strategy == Strategy::SequentialFromZeroSolution
                             ? Solution(Vector::Zero(n))
-                            : L2Regressor(m_Param.beta, hasIntercept)
+                            : L2Regressor(initializationBeta, hasIntercept)
                                   .fit(matData, vectData, m_Param.innerEpsilon,
                                        m_Param.innerMaximumNumberOfIterations,
                                        {}, coordinateStates),
@@ -294,7 +322,7 @@ namespace l0l2
 
                     auto fromL2Solution =
                         fit(matData, vectData,
-                            L2Regressor(m_Param.beta, hasIntercept)
+                            L2Regressor(initializationBeta, hasIntercept)
                                 .fit(matData, vectData, m_Param.innerEpsilon,
                                      m_Param.innerMaximumNumberOfIterations, {},
                                      coordinateStates),

@@ -17,3 +17,10 @@ include_directories(${PROJECT_SOURCE_DIR} "$ENV{EIGEN3_INCLUDE_DIR}" "$ENV{THREA
 # Add the subdirectories
 add_subdirectory(examples)
 add_subdirectory(python)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(weightedbcr_tests tests/weightedbcr.cpp)
+    target_compile_features(weightedbcr_tests PRIVATE cxx_std_23)
+    add_test(NAME weightedbcr COMMAND weightedbcr_tests)
+endif()
