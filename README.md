@@ -35,6 +35,10 @@ The C++ `BCRNEW<Scalar>` solver adds fixed-anchor piecewise-affine continuation
 from zero or ridge, rank-aware singular regime solves, and optional parallel
 exhaustive boundary search. See [BCRNEW usage and status semantics](l0l2/leastsquares/linear/bcrnew.md).
 
+[`BCRKSI<Scalar>` and `WBCRKSI<Scalar>`](l0l2/leastsquares/linear/ksi.md)
+share that engine, adding fixed-weight coefficients, optional extra ridge,
+explicit relocation, canonical xi queries and static solver backend policies.
+
 Additional Python solvers use the same `f` (float) and `d` (double) suffixes:
 
 | Solver | Double-precision class | Parameters |

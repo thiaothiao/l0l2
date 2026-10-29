@@ -11,4 +11,5 @@
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <l0l2/leastsquares/linear/solver.hpp>
 #include <l0l2/leastsquares/linear/bcrnew.hpp>
+#include <l0l2/leastsquares/linear/ksi.hpp>
 #include <l0l2/leastsquares/utils.hpp>
