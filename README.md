@@ -31,6 +31,10 @@ The BCR solver is available from
 Python exposes `BCRRegressorf`, `BCRRegressord`, `BCRRegressorParamf`, and
 `BCRRegressorParamd` under `l0l2.linearmodel`.
 
+The C++ `BCRNEW<Scalar>` solver adds fixed-anchor piecewise-affine continuation
+from zero or ridge, rank-aware singular regime solves, and optional parallel
+exhaustive boundary search. See [BCRNEW usage and status semantics](l0l2/leastsquares/linear/bcrnew.md).
+
 Additional Python solvers use the same `f` (float) and `d` (double) suffixes:
 
 | Solver | Double-precision class | Parameters |

@@ -1,0 +1,76 @@
+# BCRNEW continuation
+
+`#include <l0l2/leastsquares/linear/bcrnew.hpp>` (also included by `core.hpp`).
+
+```cpp
+using namespace l0l2::linearmodel::leastsquares;
+BCRNEW<double>::Param param;
+param.beta = 1.0;
+param.delta = -1; // full finite path; nonnegative values request a target
+param.strategy = Strategy::SequentialFromZeroSolution;
+param.stopping = BCRNEW<double>::StoppingMode::RegimeOptimal;
+param.workers = 4; // default 1: serial exhaustive search
+param.selection = BCRNEW<double>::Selection::Deterministic;
+auto result = BCRNEW<double>(param).fit(A, b);
+```
+
+The objective is `||Ax-b||² + sum r_delta(x_i)`, where the inner penalty
+is `2 beta delta |x_i|` and the outer penalty is
+`beta x_i² + beta delta²`. `delta` is the coefficient threshold, not
+an L0 penalty weight. The alternative strategy is
+`SequentialFromL2Solution`. `Strategy::Parallel` is rejected: parallelism
+here applies to boundary assignments, configured with `workers`.
+
+`Result::segments` contains owned affine endpoints in traversal order.
+Interpolate both coefficients and intercepts linearly. Full paths cover
+`[0, ||Aᵀb||∞/beta]`, including the ridge plateau. Above that interval the
+solution is zero (the centered intercept is the target mean). When `Aᵀb=0`,
+an empty segment list represents the constant zero path. For target fits,
+`Result::solution` is the requested solution on success, including targets
+on either endpoint plateau. Input validation throws; continuation failures
+return the last accepted solution and an explicit status.
+
+The anchor and signs remain fixed throughout each regime search. In the
+nonsingular case the LP is an exact dictionary ratio test; blockers are
+recorded by coordinate/basic-variable identity before the pivot. Their
+assignments switch simultaneously. Every new batch is rank checked; no
+claim of batch nonsingularity or guaranteed escape is made. Revisits,
+singularity, absent blockers, or disabled acceleration trigger exhaustive
+enumeration of all unvisited boundary assignments.
+
+Rank preprocessing uses Eigen full-pivot LU. A consistent prescribed
+system is parameterized relative to the original anchor using a particular
+direction and a kernel basis. Nonnegativity becomes a slack-basis LP with
+split free variables and Bland pivot rules. Every returned segment starts
+at the original anchor, even if the endpoint LP has multiple solutions.
+`FirstPositive` stops this LP at its first positive feasible objective;
+`RegimeOptimal` optimizes it to completion. In a nonsingular assignment the
+single ratio-test pivot satisfies both stopping policies.
+
+Nonsingular dictionaries reuse an inverse through guarded column updates,
+with residual checks and refactorization after at most 32 assignment
+evaluations. The zero endpoint uses local diagonal solves; full-support
+ridge initialization reuses its LDLT factorization for the signed dictionary.
+Matrices are compared when signs, representations, or anchors
+change, so stale signed dictionaries are never reused unchanged. Exhaustive
+workers own separate caches, and share only read-only problem/anchor data.
+At most `workers` assignments are in flight. Deterministic selection uses
+enumeration order; fast selection uses the first positive completed result
+in the current batch. All workers are joined before accepting a segment.
+
+Accepted segments are checked against normalized BCR stationarity residuals
+at their start, midpoint, and end. The regime equations and inequalities
+describe the entire affine segment; these checks also detect numerical
+drift. `optimalityResidual` reports the maximum of these checks. This is a
+stationarity residual, not a Fenchel duality gap; the inherited
+`Solution::dualityGap` field is not computed by this solver.
+
+`ExhaustedSearch` means all assignments were tested without a positive
+step under the configured numerical rank and feasibility tolerances.
+It does not assert that every BCR anchor admits positive escape, or certify
+exact-arithmetic impossibility. Detected simplex cycling/nonfinite
+arithmetic or failed segment validation returns `NumericalFailure`.
+`SegmentLimit` is separate from exhaustion. Exhaustive search is exponential
+in boundary size. Dense Gram storage, LU preprocessing, and the singular
+tableau target small to medium dense problems; no scalability guarantee is
+claimed for large degenerate boundaries.
