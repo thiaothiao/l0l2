@@ -12,6 +12,9 @@ param.stopping = BCRNEW<double>::StoppingMode::RegimeOptimal;
 param.workers = 4; // default 1: serial exhaustive search
 param.selection = BCRNEW<double>::Selection::Deterministic;
 auto result = BCRNEW<double>(param).fit(A, b);
+if (auto solution = result.solutionAt(0.5)) {
+    // solution->x, solution->intercept, solution->grad
+}
 ```
 
 The objective is `||Ax-b||² + sum r_delta(x_i)`, where the inner penalty
@@ -29,6 +32,21 @@ an empty segment list represents the constant zero path. For target fits,
 `Result::solution` is the requested solution on success, including targets
 on either endpoint plateau. Input validation throws; continuation failures
 return the last accepted solution and an explicit status.
+
+`result.solutionAt(delta)` returns `std::optional<Solution<Scalar>>` by value.
+It returns exact stored endpoints or interpolates coefficients, intercept,
+and loss gradient inside a stored segment, in either traversal direction.
+For all nonnegative thresholds, it also returns the cached ridge solution
+when `delta <= ridgePlateau->delta` and the cached zero solution when
+`delta >= zeroPlateau->delta`. Coefficients, intercept and gradient remain
+constant on each plateau; returned threshold metadata matches the request.
+Both endpoint solutions are cached during fitting, including target-only and
+partial paths; zero-start fits therefore also perform one ridge factorization.
+Lookup performs no new solve and does not compute a duality gap.
+An unfinished interior interval returns `std::nullopt`.
+A result containing just one solution can also answer its exact threshold.
+Negative or nonfinite thresholds throw `std::invalid_argument`. An empty,
+default-constructed result returns `std::nullopt` for valid thresholds.
 
 The anchor and signs remain fixed throughout each regime search. In the
 nonsingular case the LP is an exact dictionary ratio test; blockers are

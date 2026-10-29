@@ -5,6 +5,7 @@
 #include <atomic>
 #include <future>
 #include <l0l2/leastsquares/utils.hpp>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -97,6 +98,65 @@ namespace l0l2::linearmodel::leastsquares
             std::size_t assignments = 0;
             /** @brief Number of rank-deficient prescribed systems evaluated. */
             std::size_t singularAssignments = 0;
+            /** @brief Cached ridge endpoint; delta is its upper plateau
+             * threshold. */
+            std::optional<Solution<Scalar>> ridgePlateau;
+            /** @brief Cached zero endpoint; delta is its lower plateau
+             * threshold. */
+            std::optional<Solution<Scalar>> zeroPlateau;
+
+            /** @brief Look up an owned solution on the stored affine path.
+             * @param delta Nonnegative, finite threshold to evaluate.
+             * @return Exact stored endpoint or interpolated coefficients,
+             * intercept and gradient, including the cached ridge and zero
+             * plateaus; nullopt for an uncomputed interior interval.
+             * No additional solve is performed.
+             * @throws std::invalid_argument If delta is negative or nonfinite.
+             */
+            std::optional<Solution<Scalar>> solutionAt(Scalar delta) const
+            {
+                if (!std::isfinite(delta) || delta < Scalar(0))
+                    throw std::invalid_argument(
+                        "invalid BCRNEW lookup threshold");
+                if (solution.x.size() && delta == solution.delta)
+                    return solution;
+                if (ridgePlateau && delta <= ridgePlateau->delta)
+                {
+                    auto value = *ridgePlateau;
+                    value.delta = delta;
+                    return value;
+                }
+                if (zeroPlateau && delta >= zeroPlateau->delta)
+                {
+                    auto value = *zeroPlateau;
+                    value.delta = delta;
+                    return value;
+                }
+                for (const auto &segment : segments)
+                {
+                    if (delta == segment.begin.delta)
+                        return segment.begin;
+                    if (delta == segment.end.delta)
+                        return segment.end;
+                    const Scalar first = segment.begin.delta;
+                    const Scalar last = segment.end.delta;
+                    if (delta <= std::min(first, last) ||
+                        delta >= std::max(first, last))
+                        continue;
+                    const Scalar t = (delta - first) / (last - first);
+                    Solution<Scalar> value(
+                        delta,
+                        Vector<Scalar>((Scalar(1) - t) * segment.begin.x +
+                                       t * segment.end.x),
+                        Vector<Scalar>((Scalar(1) - t) * segment.begin.grad +
+                                       t * segment.end.grad));
+                    value.intercept =
+                        (Scalar(1) - t) * segment.begin.intercept +
+                        t * segment.end.intercept;
+                    return value;
+                }
+                return std::nullopt;
+            }
         };
 
         /** @brief Store validated continuation parameters.
@@ -154,8 +214,11 @@ namespace l0l2::linearmodel::leastsquares
             Result result;
             State state;
             Vector<Scalar> x = Vector<Scalar>::Zero(n);
+            Vector<Scalar> ridgeX = x;
             Scalar delta = zeroDelta;
-            if (tau == -1)
+            Scalar ridgeDelta = zeroDelta;
+            // Cache both endpoint plateaus even for target or partial paths.
+            if (zeroDelta > 0)
             {
                 Matrix<Scalar> ridge = Q;
                 ridge.diagonal().array() += m_Param.beta;
@@ -165,17 +228,17 @@ namespace l0l2::linearmodel::leastsquares
                     result.status = Status::NumericalFailure;
                     return result;
                 }
-                x = factor.solve(c);
-                if (!x.allFinite())
+                ridgeX = factor.solve(c);
+                if (!ridgeX.allFinite())
                 {
                     result.status = Status::NumericalFailure;
                     return result;
                 }
                 // A full-support ridge lift uses the same signed factorization.
                 // Proper subsets are rebuilt, never extracted from an inverse.
-                if ((x.array() != Scalar(0)).all())
+                if (tau == -1 && (ridgeX.array() != Scalar(0)).all())
                 {
-                    const Vector<Scalar> signs = x.unaryExpr(
+                    const Vector<Scalar> signs = ridgeX.unaryExpr(
                         [](Scalar v) { return Utils<Scalar>::sign(v); });
                     state.S = signs.asDiagonal() * ridge * signs.asDiagonal();
                     Matrix<Scalar> ridgeInverse =
@@ -183,10 +246,14 @@ namespace l0l2::linearmodel::leastsquares
                     state.inverse =
                         signs.asDiagonal() * ridgeInverse * signs.asDiagonal();
                 }
-                delta = zeroDelta;
                 for (Index i = 0; i < n; ++i)
-                    if (x[i] != 0)
-                        delta = std::min(delta, std::abs(x[i]));
+                    if (ridgeX[i] != 0)
+                        ridgeDelta = std::min(ridgeDelta, std::abs(ridgeX[i]));
+            }
+            if (tau == -1)
+            {
+                x = ridgeX;
+                delta = ridgeDelta;
             }
             auto solution = [&](const Vector<Scalar> &v, Scalar d) {
                 Solution<Scalar> s(d, v, Vector<Scalar>(Q * v - c));
@@ -195,11 +262,15 @@ namespace l0l2::linearmodel::leastsquares
                 return s;
             };
             result.solution = solution(x, delta);
-            if (optimality(Q, c, x, delta) > m_Param.tolerance * Scalar(100))
+            if (optimality(Q, c, x, delta) > m_Param.tolerance * Scalar(100) ||
+                optimality(Q, c, ridgeX, Scalar(0)) >
+                    m_Param.tolerance * Scalar(100))
             {
                 result.status = Status::NumericalFailure;
                 return result;
             }
+            result.ridgePlateau = solution(ridgeX, ridgeDelta);
+            result.zeroPlateau = solution(Vector<Scalar>::Zero(n), zeroDelta);
             if (zeroDelta == 0 || tau * (delta - target) <= 0)
             {
                 result.solution = solution(x, target);

@@ -142,19 +142,70 @@ void comparePaths(const Matrix<double> &a, const Vector<double> &b,
                                                t * segment.end.x));
                             s.intercept = (1 - t) * segment.begin.intercept +
                                           t * segment.end.intercept;
+                            const auto lookup = path.solutionAt(s.delta);
+                            require(lookup.has_value(),
+                                    "path lookup missing covered threshold");
+                            require(lookup->delta == s.delta &&
+                                        (lookup->x - s.x).norm() <
+                                            1e-12 * (1 + s.x.norm()),
+                                    "path lookup interpolation");
+                            require(std::abs(lookup->intercept - s.intercept) <
+                                        1e-12 * (1 + std::abs(s.intercept)),
+                                    "path lookup intercept");
+                            const Vector<double> expectedGradient =
+                                a.transpose() *
+                                (a * lookup->x +
+                                 Vector<double>::Constant(b.size(),
+                                                          lookup->intercept) -
+                                 b);
+                            require((lookup->grad - expectedGradient).norm() <
+                                        1e-10 * (1 + expectedGradient.norm()),
+                                    "path lookup gradient");
+                            compareSolution(a, b, *lookup, beta, intercept,
+                                            unique);
                             compareSolution(a, b, s, beta, intercept, unique);
                         }
-                    // Target fits also cover both plateaus, including an empty
-                    // zero path.
                     for (double delta :
-                         {0.0, 0.37 * delta0, delta0, 1.5 * delta0})
+                         {0.0, 0.5 * path.ridgePlateau->delta,
+                          path.ridgePlateau->delta, delta0, 2 * delta0 + 1})
                     {
+                        const auto plateau = path.solutionAt(delta);
+                        require(plateau && plateau->delta == delta,
+                                "endpoint plateau threshold metadata");
+                        compareSolution(a, b, *plateau, beta, intercept,
+                                        unique);
+                    }
+                    // Query thresholds independently of segment locations, then
+                    // compare lookup with fresh target fits and all three CCD
+                    // initialization strategies, including both plateaus.
+                    for (double fraction :
+                         {0.0, 0.13, 0.37, 0.61, 0.89, 1.0, 1.5})
+                    {
+                        const double delta = fraction * delta0;
+                        const auto lookup = path.solutionAt(delta);
+                        require(lookup && lookup->delta == delta,
+                                "threshold-grid lookup missing or wrong delta");
+                        compareSolution(a, b, *lookup, beta, intercept, unique);
                         p.delta = delta;
                         const auto target = Solver(p).fit(a, b);
                         require(target.status == Solver::Status::Complete,
                                 "CCD comparison target incomplete");
                         compareSolution(a, b, target.solution, beta, intercept,
                                         unique);
+                        const auto [lookupObjective, lookupGap] =
+                            objectiveAndGap(a, b, *lookup, beta, intercept);
+                        const auto [targetObjective, targetGap] =
+                            objectiveAndGap(a, b, target.solution, beta,
+                                            intercept);
+                        require(std::abs(lookupObjective - targetObjective) <
+                                    1e-8 * (1 + std::abs(targetObjective)),
+                                "lookup/fresh-target objective mismatch");
+                        require(lookupGap < 1e-8 && targetGap < 1e-8,
+                                "lookup/fresh-target gap mismatch");
+                        if (unique)
+                            require((lookup->x - target.solution.x).norm() <
+                                        1e-7 * (1 + target.solution.x.norm()),
+                                    "lookup/fresh-target coefficient mismatch");
                     }
                 }
 }
@@ -243,6 +294,29 @@ int main()
         b << 2, -0.7, 0.1;
         check(a, b);
         comparePaths(a, b, 0.4);
+        const auto lookupPath = Solver().fit(a, b);
+        const auto upper = lookupPath.solutionAt(3.0);
+        require(upper && upper->delta == 3 && upper->x.isZero(),
+                "zero plateau lookup");
+        require(!Solver::Result{}.solutionAt(0.0), "empty path lookup");
+        const auto exact = lookupPath.solutionAt(lookupPath.solution.delta);
+        require(exact && (exact->x - lookupPath.solution.x).norm() == 0,
+                "exact endpoint lookup");
+        for (double invalidDelta :
+             {-1.0, std::numeric_limits<double>::infinity(),
+              std::numeric_limits<double>::quiet_NaN()})
+        {
+            bool threw = false;
+            try
+            {
+                lookupPath.solutionAt(invalidDelta);
+            }
+            catch (const std::invalid_argument &)
+            {
+                threw = true;
+            }
+            require(threw, "lookup threshold validation");
+        }
         a.resize(2, 4);
         a << 1, 1, 0, 0, 0, 0, 1, 0;
         b.resize(2);
@@ -293,6 +367,28 @@ int main()
                              Vector<double>::Ones(3))
                         .status == Solver::Status::SegmentLimit,
                 "segment limit status");
+        const auto partial = Solver(limited).fit(a, b);
+        require(partial.status == Solver::Status::SegmentLimit,
+                "partial lookup fixture");
+        require(partial.solutionAt(partial.solution.delta).has_value(),
+                "partial path endpoint lookup");
+        require(partial.solutionAt(0).has_value(),
+                "partial path ridge plateau");
+        const double missing =
+            (partial.ridgePlateau->delta + partial.solution.delta) / 2;
+        require(missing > partial.ridgePlateau->delta &&
+                    !partial.solutionAt(missing),
+                "partial path interior extrapolation");
+        Solver::Param plateau;
+        plateau.delta = 3;
+        const auto pointOnly = Solver(plateau).fit(
+            Matrix<double>::Identity(3, 3), Vector<double>::Ones(3));
+        require(pointOnly.segments.empty() &&
+                    pointOnly.solutionAt(3).has_value(),
+                "single solution lookup");
+        require(pointOnly.solutionAt(0).has_value() &&
+                    pointOnly.solutionAt(20)->x.isZero(),
+                "target-only endpoint plateaus");
         bool invalid = false;
         try
         {
