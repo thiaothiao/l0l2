@@ -14,4 +14,5 @@
 #include <l0l2/leastsquares/linear/ksi.hpp>
 #include <l0l2/leastsquares/curvaturebounds.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
+#include <l0l2/leastsquares/otrsaddle.hpp>
 #include <l0l2/leastsquares/utils.hpp>

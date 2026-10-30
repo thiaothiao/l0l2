@@ -397,7 +397,7 @@ void legacyAndCache()
     require(!CCD(p).solve(other, b, &changed).warmStartAccepted,
             "changed data reused stale state");
     p.q = legacy.q;
-    p.delta = 0;
+    p.delta = .1;
     p.maximumSweeps = 1;
     p.absoluteTolerance = 1e-16;
     p.relativeTolerance = 1e-16;

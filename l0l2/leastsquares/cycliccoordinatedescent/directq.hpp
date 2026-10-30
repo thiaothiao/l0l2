@@ -110,6 +110,7 @@ namespace l0l2::linearmodel::leastsquares
         Scalar a = 1;           ///< Linear coefficient.
         Scalar h = 1;           ///< Threshold scale.
         Scalar delta = 0;       ///< Requested threshold.
+        Scalar kappa=std::numeric_limits<Scalar>::quiet_NaN(); ///< Explicit canonical curvature; NaN retains the legacy beta+q adapter.
     };
     /** @brief Scalar update and numerical diagnostics.
      * @tparam Scalar Floating-point data type.
@@ -140,15 +141,21 @@ namespace l0l2::linearmodel::leastsquares
         CurvatureScalarUpdate<Scalar>
         solve(const CurvatureCoordinate<Scalar> &in, const Tie &tie) const
         {
-            const Scalar D = in.diagonal + in.extraRidge - in.q,
-                         K = in.diagonal + in.beta + in.extraRidge;
-            const Scalar T = in.h * in.delta, lambda = in.a * in.delta,
+            const Scalar k=std::isnan(in.kappa)?in.beta+in.q:in.kappa;
+            const Scalar K = in.diagonal + in.beta + in.extraRidge;
+            CurvatureScalarUpdate<Scalar> out;
+            if(k<0 || !std::isfinite(k) || !std::isfinite(K) || K<=0)
+            {out.valid=false;return out;}
+            if(k==0 || in.delta==0) {out.value=in.correlation/K;out.valid=std::isfinite(out.value);return out;}
+            const Scalar D = in.diagonal+in.extraRidge+(in.beta-k);
+            const Scalar rootRho=std::sqrt(in.beta)*in.delta,rootK=std::sqrt(k);
+            const bool unboundedThreshold=rootRho>std::numeric_limits<Scalar>::max()*rootK;
+            const Scalar T = unboundedThreshold?Scalar(0):rootRho/rootK, lambda = rootRho*rootK,
                          r = std::abs(in.correlation),
                          sign = Utils<Scalar>::sign(in.correlation);
             const Scalar tol = Scalar(64) *
                                std::numeric_limits<Scalar>::epsilon() *
-                               (in.diagonal + in.extraRidge + in.q);
-            CurvatureScalarUpdate<Scalar> out;
+                               (in.diagonal + in.extraRidge + std::abs(in.q));
             if (!std::isfinite(D) || !std::isfinite(K) || !std::isfinite(r) ||
                 !std::isfinite(T) || !std::isfinite(lambda) ||
                 !std::isfinite(in.current) || K <= 0 || D < -tol || T < 0)
@@ -156,7 +163,7 @@ namespace l0l2::linearmodel::leastsquares
                 out.valid = false;
                 return out;
             }
-            if (T == 0)
+            if (T == 0 && !unboundedThreshold)
             {
                 out.value = in.correlation / K;
                 return out;
@@ -168,14 +175,14 @@ namespace l0l2::linearmodel::leastsquares
             }
             if (r <= lambda)
                 out.value = 0;
-            else if (D > 0 && r < K * T)
+            else if (D > 0 && (unboundedThreshold || r < K * T))
                 out.value = sign * (r - lambda) / D;
             else
                 out.value = in.correlation / K;
             auto objective = [&](Scalar value) {
                 const long double x = value, u = std::abs(x),
                                   z = in.correlation;
-                if (u <= static_cast<long double>(T))
+                if (unboundedThreshold || u <= static_cast<long double>(T))
                     return static_cast<long double>(D) * x * x - 2 * z * x +
                            2 * static_cast<long double>(lambda) * u;
                 return static_cast<long double>(K) * x * x - 2 * z * x +
@@ -183,7 +190,7 @@ namespace l0l2::linearmodel::leastsquares
             };
             auto difference = [&](Scalar value, Scalar baseline) {
                 const long double v = value, b = baseline;
-                const bool innerV = std::abs(v) <= T, innerB = std::abs(b) <= T;
+                const bool innerV = unboundedThreshold || std::abs(v) <= T, innerB = unboundedThreshold || std::abs(b) <= T;
                 const bool sameSign = (v >= 0 && b >= 0) || (v <= 0 && b <= 0);
                 if (innerV == innerB && sameSign)
                 {
@@ -212,17 +219,16 @@ namespace l0l2::linearmodel::leastsquares
                     }
                 };
                 consider(0);
-                consider(T);
-                consider(-T);
+                if(!unboundedThreshold) {consider(T);consider(-T);}
                 const Scalar large = in.correlation / K;
-                if (std::abs(large) >= T)
+                if (!unboundedThreshold && std::abs(large) >= T)
                     consider(large);
                 if (D > 0 && r >= lambda)
                 {
                     const Scalar small =
                         sign *
                         Scalar((static_cast<long double>(r) - lambda) / D);
-                    if (std::abs(small) <= T)
+                    if (unboundedThreshold || std::abs(small) <= T)
                         consider(small);
                 }
             }
@@ -406,6 +412,8 @@ namespace l0l2::linearmodel::leastsquares
                 100000; ///< Work limit, independent of convergence.
             bool recordHistory = false; ///< Retain initial and post-sweep
                                         ///< objective values for diagnostics.
+            Vector<Scalar> kappa; ///< Canonical OTR input; when nonempty q must be empty.
+            bool allowChangedModelWarmStart=false; ///< Reuse only a previous primal vector, after discarding/refreshed numerical state.
         };
         /** @brief Detailed solve state; primal values are not lower bounds. */
         struct Result
@@ -478,16 +486,18 @@ namespace l0l2::linearmodel::leastsquares
                 A.rowwise() -= data.colwise().mean();
                 b.array() -= targets.mean();
             }
-            const auto coefficients = makeCurvatureCoefficients(
+            if(m_Param.kappa.size() && m_Param.q.size()) throw std::invalid_argument("choose canonical kappa or direct q, not both");
+            const auto coefficients = m_Param.kappa.size()?makeKappaCoefficients(A,b,m_Param.kappa,m_Param.beta):makeCurvatureCoefficients(
                 A, b, m_Param.q, m_Param.beta, m_Validator);
             const auto version = curvatureIdentity(coefficients.modelVersion,
                                                    m_Param.extraRidge);
+            const bool forceRidge=m_Param.delta==0 || coefficients.kappa.isZero(Scalar(0));
             auto run = [&](bool ridge) {
                 Result result;
                 result.coefficients = coefficients;
                 result.modelVersion = version;
                 Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
-                if (warm && warm->modelVersion == version &&
+                if (warm && !forceRidge && (warm->modelVersion == version || m_Param.allowChangedModelWarmStart) &&
                     warm->coefficients.dataIdentity ==
                         coefficients.dataIdentity &&
                     warm->solution.x.size() == A.cols() &&
@@ -496,7 +506,7 @@ namespace l0l2::linearmodel::leastsquares
                     x = warm->solution.x;
                     result.warmStartAccepted = true;
                 }
-                else if (ridge)
+                else if (ridge || forceRidge)
                 {
                     Matrix<Scalar> Q = A.transpose() * A;
                     Q.diagonal().array() += m_Param.beta + m_Param.extraRidge;
@@ -552,7 +562,7 @@ namespace l0l2::linearmodel::leastsquares
                     Scalar change = 0;
                     for (Index i = 0; i < A.cols(); ++i)
                     {
-                        const CurvatureCoordinate<Scalar> in{
+                    const CurvatureCoordinate<Scalar> in{
                             cache.diagonal[i],
                             cache.partial(A, i, x[i]),
                             x[i],
@@ -561,7 +571,7 @@ namespace l0l2::linearmodel::leastsquares
                             coefficients.q[i],
                             coefficients.a[i],
                             coefficients.h[i],
-                            m_Param.delta};
+                            m_Param.delta,coefficients.kappa[i]};
                         const auto scalar = m_Solver.solve(in, m_Tie);
                         if (!scalar.valid)
                         {
@@ -600,6 +610,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 return result;
             };
+            if(forceRidge) return run(true);
             if (m_Param.strategy != Strategy::Parallel)
                 return run(m_Param.strategy ==
                            Strategy::SequentialFromL2Solution);

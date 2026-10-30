@@ -33,4 +33,10 @@ namespace l0l2::linearmodel::leastsquares
               class Validator = DenseCurvatureValidator<Scalar>>
     using WBCRKSIQ =
         BCRNEW<Scalar, WBCRKSIQModel<Scalar, Validator>, Strategies>;
+    /** @brief Positive-kappa OTR continuation using the same path engine.
+     * @tparam Scalar Floating-point data type.
+     * @tparam Strategies Static path backend composition.
+     */
+    template<std::floating_point Scalar,class Strategies=PathStrategies<Scalar>>
+    using OTRKSI=BCRNEW<Scalar,OTRKappaModel<Scalar>,Strategies>;
 } // namespace l0l2::linearmodel::leastsquares

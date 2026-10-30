@@ -129,4 +129,8 @@ method briefs, named parameters, and return descriptions, including negative
 tests that ensure omissions are detected. This avoids false parameter warnings
 observed with Doxygen 1.10 while still enforcing the rendered contracts.
 
+OTR curvature optimization is available through `OTROptimizer`, with CCD and
+continuation inner adapters. See [the OTR guide](l0l2/leastsquares/otr.md) for
+bound scopes, contraction controls and current boundary capabilities.
+
 Benchmarks details: WIP
