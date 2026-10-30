@@ -171,7 +171,8 @@ namespace l0l2::linearmodel::leastsquares
                 const Matrix<Scalar> solved=workspace.factor.solve(B.transpose());
                 Matrix<Scalar> G=B.transpose()*B;G.diagonal().array()+=problem.beta;
                 const Scalar error=(G*solved-B.transpose()).stableNorm();
-                if(!solved.allFinite() || error>Scalar(1e-8)*(1+B.stableNorm()+G.stableNorm()*solved.stableNorm())) throw std::runtime_error("BB inaccurate selected solve");
+                const Scalar solveTolerance=std::max(Scalar(1e-8),Scalar(64)*std::numeric_limits<Scalar>::epsilon()*Scalar(std::max(Index(1),f)));
+                if(!solved.allFinite() || error>solveTolerance*(1+B.stableNorm()+G.stableNorm()*solved.stableNorm())) throw std::runtime_error("BB inaccurate selected solve");
                 R.noalias()-=B*solved;
             }
             R=(R*Scalar(.5)+R.transpose()*Scalar(.5)).eval();

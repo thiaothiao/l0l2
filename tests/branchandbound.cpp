@@ -236,4 +236,20 @@ void comparisons()
     require(candidates[1][0]==0 && p.objective(tiny)>p.objective(candidates[1]),"threshold candidate was not actually zeroed");
     std::cout<<"BB/support enumeration comparisons: "<<comparisons<<"; reduction partitions: 3888\n";
 }
-int main(){try{certificates();reductions();bookkeeping();comparisons();std::cout<<"Branch-and-bound tests passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+void floatSelectedReduction()
+{
+    const Matrix<float> A=Matrix<float>::Identity(3,3);Vector<float> b(3);b<<2,-.7f,.1f;
+    BBProblem<float> problem(A,b,.7f,.6f);BBDenseReducer<float> reducer;BBDenseReducer<float>::Workspace workspace;
+    for(unsigned mask=0;mask<8;++mask)
+    {
+        BBNode<float> node{CoordinateStates::Constant(3,CoordinateState::Unknown),mask,0,0};
+        for(Index j=0;j<3;++j) if(mask&(1U<<j)) node.states[j]=CoordinateState::Nonzero;
+        const auto reduced=reducer.reduce(problem,node,workspace);
+        require(std::isfinite(reduced.constant),"precision-aware selected reduction failed");
+    }
+    BBOptions<float> options;options.beta=.7f;options.delta=.6f;options.innerTolerance=3e-5f;
+    options.absoluteTolerance=options.relativeTolerance=5e-4f;
+    const auto result=BranchAndBound<float>{}.solve(A,b,options);
+    require(result.failures==0 && result.status!=BBSearchStatus::BoundFailure,"float selected-system backward check used double precision tolerance");
+}
+int main(){try{certificates();reductions();bookkeeping();comparisons();floatSelectedReduction();std::cout<<"Branch-and-bound tests passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

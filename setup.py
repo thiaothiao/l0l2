@@ -15,6 +15,7 @@ class BuildExt(build_ext):
         # fallback; explicit opt-in requires the platform's OpenMP runtime.
         openmp = os.environ.get('L0L2_USE_OPENMP', 'OFF').upper() in {'ON', '1', 'TRUE'}
         if ct == 'msvc':
+            compileOptions.append('/bigobj')
             if openmp:
                 compileOptions.append('/openmp')
         elif sys.platform == 'darwin':
@@ -57,7 +58,11 @@ __version__ = "0.1.0"
 ext_modules = [
     Pybind11Extension(
         "l0l2", 
-        sources=["python/pybindwrapper.cpp"],
+        sources=["python/pybindwrapper.cpp", "python/spca_common.cpp",
+                 "python/spca_float.cpp", "python/spca_double.cpp", "python/solver_enums.cpp"]
+                + [f"python/solver_{group}_{precision}.cpp"
+                   for group in ("diagnostics", "point", "path", "otr", "bb")
+                   for precision in ("float", "double")],
         include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR],
         language='c++',
         cxx_std='latest' if os.name == 'nt' else 23,

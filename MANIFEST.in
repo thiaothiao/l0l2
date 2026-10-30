@@ -1,2 +1,3 @@
 include LICENSE README.md
-recursive-include l0l2 *.hpp
+recursive-include l0l2 *.hpp *.md
+recursive-include python *.cpp *.hpp *.md

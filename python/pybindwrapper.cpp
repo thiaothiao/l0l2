@@ -11,6 +11,8 @@
 
 #include <l0l2/core.hpp>
 #include <l0l2/version.hpp>
+#include "spca.hpp"
+#include "solvers.hpp"
 
 namespace
 {
@@ -310,5 +312,19 @@ PYBIND11_MODULE(l0l2, mainmodule)
 
     bindAdditionalSolvers<float>(m, "f");
     bindAdditionalSolvers<double>(m, "d");
+    l0l2::python::bindSPCACommon(m);
+    l0l2::python::bindSPCAFloat(m);
+    l0l2::python::bindSPCADouble(m);
+    l0l2::python::bindSolverEnums(m);
+    l0l2::python::bindSolverDiagnosticsFloat(m);
+    l0l2::python::bindSolverDiagnosticsDouble(m);
+    l0l2::python::bindSolverPointFloat(m);
+    l0l2::python::bindSolverPointDouble(m);
+    l0l2::python::bindSolverPathFloat(m);
+    l0l2::python::bindSolverPathDouble(m);
+    l0l2::python::bindSolverOTRFloat(m);
+    l0l2::python::bindSolverOTRDouble(m);
+    l0l2::python::bindSolverBBFloat(m);
+    l0l2::python::bindSolverBBDouble(m);
     mainmodule.attr("__version__") = l0l2::metadata::libVersion;
 }

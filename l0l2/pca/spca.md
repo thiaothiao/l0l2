@@ -106,8 +106,56 @@ Convex loading convergence is not global SPCA optimality; `globallyOptimal` and
 Full SDP domains, shared-curvature coupled envelopes, rigorous interval
 certificates and general primal-recovery methods remain external extensions.
 The Gram backend currently uses a dense eigendecomposition/factor rather than
-a direct quadratic minimization backend. New PCA classes are C++ APIs; no new
-Python bindings are provided in this version.
+a direct quadratic minimization backend.
+
+## Python
+
+`l0l2.linearmodel` exposes `SPCAf`/`SPCAd`, `SPCAOptionsf`/`SPCAOptionsd`,
+`SPCAPSDPolicyf`/`SPCAPSDPolicyd` and `SPCASaddleOptionsf`/`SPCASaddleOptionsd`.
+All C++ outer controls, supplied initial U/B, fixed canonical curvature and
+optional WBCR hull vertices can be configured. Engine, inner and orthogonal
+choices use `SPCAEngine`, `SPCAInnerSolver` and `SPCAOrthogonalMethod` enums.
+
+```python
+from l0l2 import linearmodel as lm
+
+options = lm.SPCAOptionsd(beta=0.1, delta=0.5, components=3,
+                          maximumIterations=200, workers=2,
+                          normalizedDisplay=True)
+solver = lm.SPCAd(options, engine=lm.SPCAEngine.BCR)
+result = solver.fit_raw(X, loss_scale=1.0, center=True)
+print(result.status, result.objectiveUpper, result.supports)
+B, U = result.B, result.U       # raw optimization variables
+display = result.displayLoadings  # separate optional view
+```
+
+Use `fit_gram(Q, loss_scale=...)` for supplied Gram/covariance input and
+`fit_factor(C, loss_scale=...)` for a supplied factor. These methods do not
+center their input. `kappa=` selects fixed WBCR/OTR curvature; it is not direct q
+or legacy simplex weights. For envelopes select `WBCREnvelope`/`OTREnvelope`,
+optionally pass `wbcrQVertices=`, and configure `envelopeOptions=`. The default
+fixed WBCR/OTR curvature is the admissible BCR point if no kappa is supplied.
+`inner=SPCAInnerSolver.Continuation` and
+`orthogonal=SPCAOrthogonalMethod.Polar` select the alternative C++ strategies.
+Unsupported boundary/recovery statuses are preserved in Python.
+
+Options and solver configuration are owned copies; changing the original
+options after construction does not change the solver. Its `options` property
+can be changed explicitly between fits. Each fit copies its input matrix and
+current configuration before releasing the GIL, then joins all component jobs
+before returning. Returned result fields are read-only, with independent
+NumPy copies for matrices/vectors so edits cannot invalidate stored metrics.
+Per-column statuses, scoped bounds, saddle gaps, history, means, score-space
+metadata and timing/work counters are exposed. Optional display loadings and
+absent inner lower estimates become `None`.
+
+Single-precision classes retain the C++ defaults; for float32 problems use
+precision-appropriate tolerances, for example `innerTolerance=1e-5`,
+`blockTolerance=1e-4`, `acceptanceTolerance=1e-5`,
+`orthogonalityTolerance=1e-4`, and `psdPolicy=SPCAPSDPolicyf(1e-5, True)`.
+Registration and scalar configuration do not require NumPy to be importable;
+matrix fitting does. Python tests compare both precisions and the supported
+strategy choices against ridge/reference results and explicit incomplete cases.
 
 Build the `spca` example and select `bcr`, `wbcr`, `otr`, `bcr-path`,
 `wbcr-path`, `otr-path`, `wbcr-envelope` or `otr-envelope`. It reports raw

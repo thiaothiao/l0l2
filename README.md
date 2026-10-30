@@ -139,5 +139,10 @@ reliability modes are described in the [branch-and-bound guide](l0l2/leastsquare
 Sparse PCA with BCR/WBCR/OTR loading solvers, explicit raw/Gram/factor input
 semantics, and verified numerical envelope recovery is described in the
 [SPCA guide](l0l2/pca/spca.md).
+Python exposes these through `linearmodel.SPCAf`/`SPCAd` with explicit
+`fit_raw`, `fit_gram`, and `fit_factor` input methods.
+All least-squares solver families, continuation/path queries, OTR optimization,
+and detailed branch-and-bound results are described in the
+[Python solver guide](python/solvers.md).
 
 Benchmarks details: WIP

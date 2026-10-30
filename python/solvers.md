@@ -1,0 +1,180 @@
+# Python solver API
+
+All supported solver families are available in `l0l2.linearmodel`. Names ending
+in `f` use float32 and names ending in `d` use float64. Existing constructors
+and names remain available.
+
+| Family | Python interface, followed by f/d |
+| --- | --- |
+| BCR CCD | `BCRRegressor`, `BCRRegressorParam` |
+| Legacy simplex-weight WBCR CCD | `WeightedBCRRegressor`, `WeightedBCRRegressorParam` |
+| Direct q / canonical kappa CCD | `DirectQWeightedBCRRegressor`, `DirectQWeightedBCRParam` |
+| Lasso / Elastic Net | `LASSORegressor`, `ELASTICNETRegressor`, their existing parameter types |
+| Ridge | `LDLTL2Regressor`, `QRL2Regressor`, `PCGL2Regressor` |
+| Legacy experimental path | `LinearSolver`, `LinearSolverParam` |
+| BCR continuation | `BCRNEW`, alias `BCRKSI`, with `PathOptions` |
+| Legacy weighted continuation | `WBCRKSI(weights, param)` |
+| Direct-q continuation | `WBCRKSIQ(q, param)` |
+| Canonical OTR continuation | `OTRKSI(kappa, param)` |
+| OTR vertex-hull optimization | `OTROptimizer`, alias `OTRVertexSolver`, with `OTROptions` |
+| Composed BCR/WBCR/OTR branch and bound | `BranchAndBound`, `BBOptions` |
+| Legacy branch-and-bound adapter | `SimpleBranchAndBound`, now also `fitDetailed` |
+| Fixed / optimized SPCA | `SPCA`, `SPCAOptions`, as described in the SPCA guide |
+
+The new wrappers own configuration. Native calls snapshot data, targets and
+configuration before releasing the GIL. Modifying the original options object
+after construction does not reconfigure an existing solver; set its `param` or
+`options` explicitly between calls. Result arrays and nested solution vectors
+are returned as independent copies, so editing them cannot invalidate stored
+diagnostics. Optional values map to `None`. Legacy method behavior is preserved.
+
+## Point solves and curvature
+
+```python
+import numpy as np
+from l0l2 import linearmodel as lm
+
+param = lm.DirectQWeightedBCRParamd(beta=0.7, delta=0.6,
+                                    q=np.zeros(A.shape[1]))
+param.recordHistory = True
+solver = lm.DirectQWeightedBCRRegressord(param)
+result = solver.solve(A, b)
+x = result.solution.x
+print(result.status, result.evaluation.normalizedKkt,
+      result.evaluation.fenchelGap)
+```
+
+`fit` returns only the existing Solution type. `solve` also returns actual
+coefficients, primal/original objectives, absolute Fenchel gap, numerical dual
+estimate, KKT diagnostics, work/history and warm-start metadata. `q` requires
+q>=0 and `A.T@A-diag(q)` PSD. Alternatively set `kappa=` with kappa>=0 and
+`A.T@A+beta*I-diag(kappa)` PSD; derived q may be negative. Do not set both.
+There is no implicit normalization to legacy simplex weights. Empty q/kappa
+must be configured before a point solve; BCR is q=zeros.
+
+`warm=result` uses native model/data identity checks. Changed targets invalidate
+the old cache/certificate even when changed-model primal reuse is enabled.
+`initial=x` is an explicit primal-only seed with entirely fresh target-dependent
+state. `CurvatureTiePolicy` selects Closest, Zero, Threshold or Midpoint for flat
+scalar updates; an already optimal warm point need not be recanonicalized.
+Separate `DenseCurvatureValidator` and `DenseKappaValidator` instances control
+the corresponding numerical domain tolerances.
+
+`makeCurvatureCoefficients`, `makeKappaCoefficients`, `evaluateCurvature`,
+`curvatureSupergradient`, `refitCurvatureSupport`, `summarizeCurvatureBounds`
+and `bcrCertificate` have precision suffixes. BCR certificates expose the actual
+paid-support primal, absolute gap and numerical dual directly, avoiding
+model-dependent relative-gap reconstruction. Coordinate restrictions use
+`CoordinateState.Unknown`, `.Zero` and `.Nonzero`.
+
+`FixedCurvatureSelector`, `LegacyCurvatureSelector`, `OrthogonalCurvatureSelector`
+and `projectedCurvatureSelect` expose the native selection methods and their
+honest statuses. They use `CurvatureSelectionOptions`. The default projected
+backend is unavailable; selecting Orthogonal only enables the exact
+stored-diagonal box case. No general SDP projection is implied. Lower-sample
+curves accept explicitly externally certified sources supplied by the caller;
+the caller is responsible for their proof and common original problem. Built-in
+floating-point interpolation remains labeled numerical.
+
+## Continuation and path queries
+
+```python
+options = lm.PathOptionsd(beta=0.7)
+options.relocation = lm.PathRelocation.Exhaustive
+options.workers = 2
+options.selection = lm.PathSelection.Deterministic
+solver = lm.BCRNEWd(options)
+path = solver.fit(A, b)             # negative options.delta requests full path
+cached = path.solutionAt(0.6)       # reads computed coverage only
+target = solver.solveAt(A, b, 0.6)  # computes only as far as the requested delta
+```
+
+All fixed-model families use the same native continuation engine and actual
+coefficient adapters. `BCRKSI` is an alias of BCRNEW. `PathOptions` aliases are
+also provided as `BCRNEWParam`, `BCRKSIParam`, `WBCRKSIParam`, `WBCRKSIQParam`
+and `OTRKSIParam`, with precision suffixes.
+
+Controls include FirstPositive/RegimeOptimal stopping, fast/deterministic
+parallel selection, rank/feasibility/stationarity/event tolerances, local versus
+canonical progress, relocation, work caps, blocker acceleration and guarded
+dictionary reuse. Cooperative cancellation uses `CancellationSource.token()`
+assigned to `options.cancellation`; `requestStop()` can be called while the
+native solve runs without the GIL.
+
+`PathResult` retains segments, the canonical xi curve, plateau endpoints,
+coverage flags, actual coefficients/weights and work counters. `solutionAt`
+returns `None` for an uncomputed interval or ambiguous relocation; it does not
+launch a solve. `evaluateXi` and `evaluateDelta` expose the xi convention and
+`PathRepresentative` choices, including an interval-only result. Ridge/zero
+plateaus keep the native analytic endpoint behavior. Target status Complete
+does not imply `fullPath`. ExhaustedSearch, WorkLimit, Cancelled and unsupported
+zero-curvature paths retain their native explicit meanings.
+
+## OTR optimization and scoped gaps
+
+`OTROptions` is an alias of the existing `SPCASaddleOptions` C++ configuration
+type, extended with all native standalone OTR controls. SPCA still rejects
+unsupported extra ridge and target-dependent contraction changes.
+
+```python
+options = lm.OTROptionsd()
+options.zeta = 0.01
+options.maximumIterations = 100
+result = lm.OTROptimizerd(options, inner=lm.InnerSolver.CCD).solve(
+    A, b, beta=0.7, delta=0.6)
+gap = lm.otrScopedGapd(result.lower, result.upperContracted)
+```
+
+CCD and continuation are available through `InnerSolver`. Standalone OTR input
+is not implicitly centered; center A/b explicitly if eliminating an intercept.
+Point/path/branch solvers have their native intercept controls. The optimizer
+uses the existing contracted H-based vertex hull; importing WBCR q vertices
+does not change it into a WBCR-only full-domain optimizer.
+
+`DenseOTRPolytopeBuilder` exposes actual vertices, implicit maps/adjoints,
+conditioning, spectral diagnostics and numerical feasibility evidence.
+`OTRResult` exposes achieved inner points, domain/target identities, all scoped
+upper/lower estimates, support-refit original upper estimates, contraction loss,
+status and timing/work counters. `otrScopedGap` rejects different domains,
+targets or scopes. A restricted saddle upper is never an original sparse upper.
+`otrTangentUpper`, `otrCurvatureFromThresholds` and
+`otrThresholdsFromCurvature` expose the native helper operations. Full-domain
+SDP optimization and exact-zero path regimes remain unavailable.
+
+## Branch and bound
+
+```python
+options = lm.BBOptionsd(beta=0.7, delta=0.6, withIntercept=True)
+options.recordHistory = True
+options.workers = 2
+result = lm.BranchAndBoundd(options, bound=lm.BBBoundFamily.BCR).solve(A, b)
+print(result.status, result.lower, result.upper, len(result.frontier))
+```
+
+`BBBoundFamily` selects reduced BCR, StateBCR, fixed WBCR or optimized OTR node
+bounds. WBCR takes an original-coordinate q vector; each reduced node revalidates
+it. Reduced/OTR methods can use CCD or continuation. StateBCR is the compatibility
+CCD bound and rejects a continuation request. `envelopeOptions` configures OTR
+node searches. Positive extra ridge is rejected for uncorrected original-target
+lower bounds. Native failures may use fallback branching; inspect `failures`
+and the termination reason, not just the candidate upper value.
+
+`BBResult` exposes the actual incumbent, global bounds, reliability, target,
+counts/history and every unresolved node, including its paid-support states.
+Zero budgets retain the initialized frontier. Strict mode uses only independent
+certified lower evidence and safe structural bounds; built-in floating-point
+leaf/incumbent arithmetic can leave `StrictUnresolvedLeaves`. Numerical mode
+is labeled numerical. Neither a budget stop nor convex inner convergence is
+promoted to a global certificate. `SimpleBranchAndBound.fitDetailed` returns the
+same detailed result type while its existing fit/objective API remains intact.
+
+Use precision-appropriate tolerances for float32: for example point absolute/
+relative tolerances around 3e-5, path tolerance around 3e-5, and numerical BB
+global tolerances around 5e-4. Numerical allowances are configurable and are not
+rigorous rounding proofs. Selected-system reduction now scales its residual
+check with scalar precision and dimension instead of rejecting valid float32
+solves with a hard-coded double tolerance.
+
+Only implemented concrete numerical strategies are exposed. Internal template
+workspaces, custom C++ policy injection and external SDP/certificate backends
+are not presented as Python capabilities that the library does not supply.

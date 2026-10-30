@@ -75,6 +75,12 @@ if(BUILD_TESTING)
     if(L0L2_BUILD_PYTHON)
         add_test(NAME python_smoke COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/python_smoke.py" "$<TARGET_FILE_DIR:l0l2>")
+        add_test(NAME python_spca COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/python_spca.py" "$<TARGET_FILE_DIR:l0l2>")
+        add_test(NAME python_spca_import COMMAND "${Python3_EXECUTABLE}" -S
+            "${PROJECT_SOURCE_DIR}/tests/python_spca_import.py" "$<TARGET_FILE_DIR:l0l2>")
+        add_test(NAME python_solvers COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/python_solvers.py" "$<TARGET_FILE_DIR:l0l2>")
     endif()
 endif()
 
@@ -101,7 +107,7 @@ if(DOXYGEN_FOUND)
     endif()
     doxygen_add_docs(l0l2_docs
         l0l2
-        python/pybindwrapper.cpp
+        python
         examples/simu.hpp
         technicalreports/solver-performance.md
         COMMENT "Generate library and binding API documentation with strict coverage checks")

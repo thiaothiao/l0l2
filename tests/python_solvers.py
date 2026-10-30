@@ -1,0 +1,260 @@
+"""Validate every least-squares Python solver family, path coverage and certificate scope."""
+import itertools
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from l0l2 import linearmodel as lm
+
+try:
+    import numpy as np
+except ImportError:
+    print("Solver matrix tests skipped: NumPy unavailable")
+    raise SystemExit(0)
+
+
+def rejects(error, operation):
+    try:
+        operation()
+    except error:
+        return
+    raise AssertionError(f"Expected {error.__name__}")
+
+
+checks = 0
+for suffix in ("f", "d"):
+    dtype = np.float32 if suffix == "f" else np.float64
+    tolerance = 3e-5 if suffix == "f" else 1e-10
+    atol = 5e-4 if suffix == "f" else 2e-7
+
+    def cls(name):
+        return getattr(lm, name + suffix)
+
+    A = np.eye(3, dtype=dtype)
+    b = np.array([2, -.7, .1], dtype=dtype)
+    beta, delta = .7, .6
+    q = np.array([.2, .1, .05], dtype=dtype)
+    params = cls("DirectQWeightedBCRParam")(beta=beta, delta=delta, q=q)
+    params.absoluteTolerance = params.relativeTolerance = tolerance
+    params.recordHistory = True
+    solver = cls("DirectQWeightedBCRRegressor")(params)
+    result = solver.solve(A, b)
+    assert result.status == lm.CurvatureSolveStatus.Converged
+    kappa = beta + q
+    threshold = delta * np.sqrt(beta / kappa)
+    penalty = delta * np.sqrt(beta * kappa)
+    expected = np.where(np.abs(b) <= penalty, 0,
+                        np.where(np.abs(b) >= (1 + beta) * threshold, b / (1 + beta),
+                                 (b - np.sign(b) * penalty) / (1 - q)))
+    np.testing.assert_allclose(result.solution.x, expected, atol=atol)
+    np.testing.assert_allclose(solver.fit(A, b).x, expected, atol=atol)
+    assert result.evaluation.fenchelGap >= 0 and result.evaluation.normalizedKkt <= tolerance
+    assert result.evaluation.certifiedLowerBound is None
+    assert result.evaluation.relaxationPrimal <= result.evaluation.originalObjective + atol
+    assert result.tiePolicy == "closest-to-current" and result.objectiveHistory
+    assert solver.solve(A, b, warm=result).warmStartAccepted
+    assert not solver.solve(A, 2*b, warm=result).warmStartAccepted
+    seeded = solver.solve(A, 2*b, initial=result.solution.x)
+    assert seeded.status == lm.CurvatureSolveStatus.Converged
+    edited = result.solution
+    edited.x = np.zeros(3, dtype=dtype)
+    np.testing.assert_allclose(result.solution.x, expected, atol=atol)
+    checks += 5
+    centered_A = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=dtype)
+    centered_b = centered_A @ np.array([2, -1], dtype=dtype) + dtype(3.5)
+    centered_param = cls("DirectQWeightedBCRParam")(beta=beta, delta=.3,
+        q=np.zeros(2, dtype=dtype), withIntercept=True)
+    centered_param.absoluteTolerance = centered_param.relativeTolerance = tolerance
+    centered_result = cls("DirectQWeightedBCRRegressor")(centered_param).solve(centered_A, centered_b)
+    np.testing.assert_allclose(centered_result.solution.intercept, 3.5, atol=atol)
+    np.testing.assert_allclose(centered_result.solution.grad,
+        centered_A.T @ (centered_A @ centered_result.solution.x + centered_result.solution.intercept - centered_b), atol=atol)
+    legacy_path = cls("LinearSolver")(cls("LinearSolverParam")(delta=delta, beta=beta)).fit(A, b)
+    bcr_reference = cls("BCRRegressor")(cls("BCRRegressorParam")(delta=delta, beta=beta)).fit(A, b)
+    np.testing.assert_allclose(legacy_path[-1].x, bcr_reference.x, atol=atol)
+    checks += 2
+
+    canonical = cls("DirectQWeightedBCRParam")(beta=beta, delta=delta, kappa=np.zeros(3, dtype=dtype))
+    canonical.absoluteTolerance = canonical.relativeTolerance = tolerance
+    ridge = cls("CanonicalBCRRegressor")(canonical).solve(A, b)
+    np.testing.assert_allclose(ridge.solution.x, b/(1+beta), atol=atol)
+    assert np.all(ridge.coefficients.q < 0) and not ridge.coefficients.finitePositiveThresholds
+    assert cls("DenseKappaValidator")().validate(A, np.zeros(3, dtype=dtype), beta).status == lm.CurvatureFeasibility.FeasibleWithinTolerance
+    assert cls("DenseCurvatureValidator")().validate(A, -np.ones(3, dtype=dtype)).status == lm.CurvatureFeasibility.Infeasible
+    rejects(ValueError, lambda: cls("DirectQWeightedBCRRegressor")(
+        cls("DirectQWeightedBCRParam")(q=-np.ones(3, dtype=dtype))).solve(A, b))
+    checks += 3
+
+    # beta=9, kappa=25 and delta=4 give exactly representable lambda=60
+    # and correlation=4*15=60 in both precisions.
+    flat = cls("DirectQWeightedBCRParam")(beta=9, delta=4, q=np.full(1, 16, dtype=dtype))
+    flat.absoluteTolerance = flat.relativeTolerance = tolerance
+    for policy, expected_value, label in ((lm.CurvatureTiePolicy.Closest, 0, "closest-to-current"),
+                                          (lm.CurvatureTiePolicy.Zero, 0, "zero"),
+                                          (lm.CurvatureTiePolicy.Threshold, 2.4, "threshold"),
+                                          (lm.CurvatureTiePolicy.Midpoint, 1.2, "midpoint")):
+        tied = cls("DirectQWeightedBCRRegressor")(flat, tie=policy).solve(
+            np.full((1, 1), 4, dtype=dtype), np.full(1, 15, dtype=dtype), initial=np.array([-1], dtype=dtype))
+        np.testing.assert_allclose(tied.solution.x, [expected_value], atol=atol)
+        assert tied.tiePolicy == label
+        checks += 1
+
+    coeff = cls("makeCurvatureCoefficients")(A, b, q, beta)
+    evaluated = cls("evaluateCurvature")(A, b, coeff, result.solution, beta)
+    np.testing.assert_allclose(evaluated.relaxationPrimal, result.evaluation.relaxationPrimal, atol=atol)
+    refit = cls("refitCurvatureSupport")(A, b, result.solution.x, beta, beta*delta*delta)
+    summary = cls("summarizeCurvatureBounds")(evaluated, refit=refit)
+    assert summary.gapEstimate is not None and not summary.gapRigorouslyCertified
+    assert summary.certifiedLowerBound is None
+    zero_point = cls("Solution")(3)
+    cert = cls("bcrCertificate")(np.zeros((2, 3), dtype=dtype), np.zeros(2, dtype=dtype),
+        cls("BCRRegressorParam")(delta=delta, beta=beta), zero_point,
+        [lm.CoordinateState.Nonzero, lm.CoordinateState.Zero, lm.CoordinateState.Zero])
+    np.testing.assert_allclose(cert.primal, beta*delta*delta, atol=atol)
+    assert cert.absoluteGap == 0 and cert.numericalDualEstimate == cert.primal
+    selection_options = cls("CurvatureSelectionOptions")()
+    selection_options.beta, selection_options.delta = beta, delta
+    selection_options.innerTolerance = tolerance
+    selection_options.maximumIterations = 5
+    selected = cls("FixedCurvatureSelector")(q).select(A, b, selection_options)
+    assert selected.status == lm.CurvatureSelectionStatus.Selected
+    legacy = cls("LegacyCurvatureSelector")(np.full(3, 1/3, dtype=dtype)).select(A, b, selection_options)
+    np.testing.assert_allclose(legacy.q, np.full(3, 1/3), atol=atol)
+    assert cls("OrthogonalCurvatureSelector")().select(A, b).status == lm.CurvatureSelectionStatus.Selected
+    assert cls("projectedCurvatureSelect")(A, b, selection_options).status == lm.CurvatureSelectionStatus.Unsupported
+    projected = cls("projectedCurvatureSelect")(A, b, selection_options,
+                                               backend=lm.CurvatureProjectionBackend.Orthogonal)
+    assert projected.status not in (lm.CurvatureSelectionStatus.Unsupported, lm.CurvatureSelectionStatus.Infeasible)
+    assert np.all(projected.q >= 0) and np.all(projected.q <= 1+atol)
+    samples = []
+    for rho, lower in ((0, 0), (1, 1)):
+        sample = cls("CurvatureLowerSample")()
+        sample.rho, sample.lower = rho, lower
+        sample.status = lm.CurvatureCertificateStatus.ExternallyCertified
+        sample.source = "test external assertion"
+        samples.append(sample)
+    curve = cls("CurvatureLowerCurve")(samples)
+    assert curve.evaluate(2) is None
+    np.testing.assert_allclose(curve.evaluate(.5).lower, .5, atol=atol)
+    assert curve.evaluate(.5).status == lm.CurvatureCertificateStatus.NumericalEstimate
+    checks += 9
+
+    path_options = cls("PathOptions")(beta=beta)
+    path_options.tolerance = tolerance
+    path_options.relocation = lm.PathRelocation.Exhaustive
+    path_options.stopping = lm.PathStoppingMode.FirstPositive
+    path_options.selection = lm.PathSelection.Deterministic
+    assert cls("BCRNEW") is cls("BCRKSI")
+    constructors = [(cls("BCRNEW"), None, np.zeros(3, dtype=dtype)),
+                    (cls("WBCRKSI"), np.full(3, 1/3, dtype=dtype), np.full(3, 1/3, dtype=dtype)),
+                    (cls("WBCRKSIQ"), q, q),
+                    (cls("OTRKSI"), beta+q, q)]
+    for constructor, parameter, direct_q in constructors:
+        path_solver = constructor(path_options) if parameter is None else constructor(parameter, path_options)
+        full = path_solver.fit(A, b)
+        assert full.status == lm.PathStatus.Complete and full.fullPath
+        point_params = cls("DirectQWeightedBCRParam")(beta=beta, delta=delta, q=direct_q)
+        point_params.absoluteTolerance = point_params.relativeTolerance = tolerance
+        point_reference = cls("DirectQWeightedBCRRegressor")(point_params).solve(A, b)
+        np.testing.assert_allclose(full.solutionAt(delta).x, point_reference.solution.x, atol=atol)
+        np.testing.assert_allclose(full.evaluateDelta(delta, lm.PathRepresentative.Left).value.x,
+                                   full.solutionAt(delta).x, atol=atol)
+        np.testing.assert_allclose(full.solutionAt(0).x, b/(1+beta), atol=atol)
+        assert full.evaluateXi(0) is not None
+        assert full.coefficients.dataIdentity == full.dataIdentity
+        partial = path_solver.solveAt(A, b, delta)
+        assert partial.status == lm.PathStatus.Complete and not partial.fullPath
+        np.testing.assert_allclose(partial.solution.delta, delta, atol=atol)
+        np.testing.assert_allclose(partial.solution.x, point_reference.solution.x, atol=atol)
+        assert partial.solutionAt(.3) is None
+        assert path_solver.param.delta < 0
+        if constructor is cls("WBCRKSI"):
+            np.testing.assert_allclose(full.omega, parameter, atol=atol)
+        checks += 2
+    path_options.strategy = lm.SequentialFromL2Solution
+    path_options.workers = 2
+    path_options.selection = lm.PathSelection.Fast
+    assert cls("BCRNEW")(path_options).fit(A, b).status == lm.PathStatus.Complete
+    cancellation = lm.CancellationSource()
+    path_options.cancellation = cancellation.token()
+    assert cancellation.requestStop()
+    assert cls("BCRNEW")(path_options).fit(A, b).status == lm.PathStatus.Cancelled
+    path_options.cancellation = lm.CancellationToken()
+    unsupported = cls("OTRKSI")(np.zeros(3, dtype=dtype), path_options).solveAt(A, b, delta)
+    assert unsupported.status == lm.PathStatus.UnsupportedBoundaryPath
+    checks += 3
+
+    builder = cls("DenseOTRPolytopeBuilder")()
+    built = builder.build(A, beta=1)
+    assert built.status == lm.OTRBuildStatus.Built and built.factorizationSolves > 0
+    domain = built.polytope
+    weights = np.full(domain.size, 1/domain.size, dtype=dtype)
+    gradient = np.arange(3, dtype=dtype)
+    np.testing.assert_allclose(gradient @ domain.map(weights, .1), weights @ domain.adjoint(gradient, .1), atol=atol)
+    assert len(domain.atomKinds) == len(domain.atomProvenance) == domain.size
+    outer_options = cls("OTROptions")()
+    outer_options.zeta, outer_options.initialStep = .1, 20
+    outer_options.maximumIterations = 80
+    outer_options.innerTolerance = tolerance
+    outer_options.gapTolerance = atol
+    outer_options.retainWBCandidates = True
+    scalar_A, scalar_b = np.ones((1, 1), dtype=dtype), np.ones(1, dtype=dtype)
+    for inner in (lm.InnerSolver.CCD, lm.InnerSolver.Continuation):
+        outer = cls("OTROptimizer")(outer_options, inner=inner).solve(scalar_A, scalar_b, beta=1, delta=.7)
+        assert outer.lower is not None and outer.bestPoint is not None and outer.originalUpper is not None
+        assert outer.retainedWBCR and not outer.fullDomainOptimumCertified
+        assert cls("otrScopedGap")(outer.lower, outer.upperContracted) >= -atol
+        rejects(ValueError, lambda: cls("otrScopedGap")(outer.lower, outer.upperFullOTR))
+        assert outer.lower.scope == lm.OTRDomainScope.ContractedPolytope
+        assert outer.bestPoint.inner.evaluation.extraRidge == 0
+        assert outer.innerSeconds >= 0 and outer.certificateSeconds >= 0
+        checks += 1
+    exact_zero = cls("OTROptimizer")(outer_options).solve(scalar_A, np.zeros(1, dtype=dtype), beta=1, delta=.7)
+    assert exact_zero.status == lm.OTRSolveStatus.ZeroDataCertified
+    kappa_value = cls("otrCurvatureFromThresholds")(np.array([0, 2], dtype=dtype), beta, delta)
+    np.testing.assert_allclose(cls("otrThresholdsFromCurvature")(kappa_value, beta, delta), [0, 2], atol=atol)
+    checks += 3
+
+    costs = []
+    for mask in itertools.product((False, True), repeat=3):
+        support = np.array(mask, dtype=bool)
+        x = np.zeros(3, dtype=dtype)
+        if support.any():
+            restricted = A[:, support]
+            x[support] = np.linalg.solve(restricted.T @ restricted + beta*np.eye(support.sum()), restricted.T @ b)
+        costs.append(np.sum((A@x-b)**2) + beta*np.sum(x*x) + beta*delta*delta*np.count_nonzero(x))
+    reference = min(costs)
+    bb_options = cls("BBOptions")(beta=beta, delta=delta)
+    bb_options.innerTolerance = tolerance
+    bb_options.absoluteTolerance = bb_options.relativeTolerance = atol
+    bb_options.recordHistory = True
+    node_outer = cls("OTROptions")()
+    node_outer.maximumIterations = 3
+    node_outer.innerTolerance = tolerance
+    for family in (lm.BBBoundFamily.BCR, lm.BBBoundFamily.StateBCR, lm.BBBoundFamily.WBCR, lm.BBBoundFamily.OTR):
+        bb = cls("BranchAndBound")(bb_options, bound=family,
+            q=q if family == lm.BBBoundFamily.WBCR else None, envelopeOptions=node_outer)
+        search = bb.solve(A, b)
+        np.testing.assert_allclose(search.upper, reference, atol=atol)
+        assert search.lower <= reference + atol and search.history
+        assert not search.rigorouslyCertified and search.failures == 0, (suffix, family, search.failures, search.status)
+        checks += 1
+    bb_options.workers = 2
+    parallel = cls("BranchAndBound")(bb_options, inner=lm.InnerSolver.Continuation).solve(A, b)
+    np.testing.assert_allclose(parallel.upper, reference, atol=atol)
+    bb_options.maximumNodes = 0
+    budget = cls("BranchAndBound")(bb_options).solve(A, b)
+    assert budget.status == lm.BBSearchStatus.NodeLimit and len(budget.frontier) == 1
+    assert len(budget.frontier[0].states) == 3 and budget.frontier[0].states[0] == lm.CoordinateState.Unknown
+    bb_options.maximumNodes = 1000
+    bb_options.reliability = lm.BBReliability.Strict
+    strict = cls("BranchAndBound")(bb_options).solve(A, b)
+    assert strict.status == lm.BBSearchStatus.StrictUnresolvedLeaves and strict.frontier
+    legacy = cls("SimpleBranchAndBound")(cls("SimpleBranchAndBoundParam")(
+        cls("BCRRegressorParam")(delta=delta, beta=beta)))
+    detailed = legacy.fitDetailed(A, b)
+    np.testing.assert_allclose(detailed.upper, reference, atol=atol)
+    np.testing.assert_allclose(legacy.objectiveValue(A, b, detailed.solution), detailed.upper, atol=atol)
+    checks += 4
+
+print(f"All solver Python bindings passed; {checks} float/double comparisons and scoped checks")
