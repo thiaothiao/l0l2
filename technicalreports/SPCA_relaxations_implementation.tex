@@ -1,0 +1,247 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{SPCA relaxation engines\\Corrections, algorithms and C++20 integration handoff}
+\author{Project specification for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\sloppy
+\maketitle
+\begin{abstract}
+Integrate only BCR, fixed-curvature WBCR/OTR and optimized-curvature
+WBCR/OTR into the existing SPCA regression--Procrustes structure. Ignore
+existing L0L2 and Elastic Net engine implementations for this work. Retain
+one common outer SPCA loop, with C++20 concepts and composition instead
+of CRTP. This handoff specifies corrections, interfaces, workspaces, objective
+acceptance and tests; no repository edits or successful C++ tests are claimed.
+\end{abstract}
+\tableofcontents
+\section{Codex entry instructions and scope}
+Read \texttt{SPCA\_relaxations\_mathematics.tex}. Use prior direct-curvature,
+CCD, OTR and saddle handoffs for engine contracts. Inspect repository
+instructions, build targets, Eigen version and public APIs before edits.
+Uploaded source references are PCA \texttt{generic(1).hpp},
+\texttt{solver(1).hpp}, \texttt{pca.cpp} and \texttt{simucovariance.hpp};
+the parenthesized names are upload names, not necessarily repository names.
+Resolve actual paths, especially since other solver/generic headers exist.
+
+Preserve the useful generic alternation structure. Do not integrate, rewrite
+or extend L0L2/Elastic Net engines in this task. Use the existing direct
+curvature CCD, BCRKSI/WBCRKSI point strategies and saddle solvers as applicable.
+Do not create a separate unrelated SPCA project.
+
+\section{Required corrections to the inspected outer loop}
+\begin{enumerate}
+\item Replace ambiguous boolean-only data semantics with a tagged raw-data
+or Gram/covariance input and explicit loss scale. Ordinary regression on Q
+would use \(Q^2\); covariance input must use a quadratic backend or a
+factor C satisfying \(C^\top C=Q\), with target \(Cu_j\).
+\item Validate finite inputs, nonempty dimensions, component count and
+positive beta/nonnegative delta. Covariance input must be square, symmetric
+and PSD within a declared numerical policy. Reject material negative
+eigenvalues; only documented tolerance-level repairs may be offered.
+\item Center raw data once and retain means. No per-component intercept is
+fitted. Centering a supplied covariance matrix is not meaningful.
+\item Use leading eigenvectors of a PSD Q for covariance initialization.
+Raw-data SVD initialization must respect thin-V dimensions; a completion
+policy or clear component limit handles requests beyond available thin vectors.
+Prefer explicit one-based iteration counts and exact budget semantics.
+\item Preserve raw B. Replace unconditional final column normalization by
+a separate optional display result with explicit zero-column flags.
+\item Evaluate the chosen outer objective after loading and Procrustes
+updates. Small changes in B alone are insufficient stopping evidence.
+\item Return diagnostics and statuses, not only a normalized matrix.
+Include inner failures, iteration limit, stagnation and rank-deficient updates.
+\item Keep persistent per-component solver/workspace objects instead of
+constructing a new regressor in every static callback. This enables warm
+starts and reuse of geometry, curvature validation and factors.
+\end{enumerate}
+The demo's older strategy enum names and parameter constructors must be
+replaced by the actual relaxation APIs found in the repository. No claim
+that old names compile against current headers is made.
+
+\section{Model, backend and result contracts}
+Common model data include feature count n, component count k, beta, delta,
+rho, input/loss scaling, means and fixed objective/domain identity.
+Keep U (orthonormal reconstruction directions) separate from B (sparse
+regression loadings). The objective is
+\[
+ \operatorname{tr}(Q)-2\operatorname{tr}(U^\top QB)
+ +\operatorname{tr}(B^\top QB)+\text{chosen loading penalty}.
+\]
+The backend provides Q-times-vector/matrix, diagonal geometry, trace, and
+column regression problems with linear term \(Qu_j\). Data backend uses
+X and targets Xu; Gram backend uses Q and Qu; factor backend uses C and Cu.
+Do not lose the constant \(u_j^\top Qu_j\) when converting regression
+primal/dual values into the outer objective.
+
+\begin{small}\begin{verbatim}
+template<class Solver, class Problem, class Workspace>
+concept LoadingSolver = requires(
+    Solver& s, Problem const& p, LoadingRequest const& r, Workspace& w) {
+  { s.solve(p, r, w) } -> std::same_as<LoadingResult>;
+};
+
+template<class Policy>
+concept OrthogonalUpdate = requires(
+    Policy& p, ProcrustesProblem const& problem) {
+  { p.solve(problem) } -> std::same_as<OrthogonalResult>;
+};
+\end{verbatim}\end{small}
+These are interface sketches requiring actual repository types and
+\texttt{<concepts>}. Use concrete strategy members, templates and capability
+constraints, no CRTP or virtual hierarchy. Loading results include point,
+objective bounds and their scope, KKT/saddle status, model identity and
+work counts. An optional rigorous certificate is distinct from a numerical
+gap. Typed workspaces remain solver-specific.
+
+An SPCA result contains raw U/B, means/loss convention, objective history,
+per-column diagnostics, work counts, zero components, termination reason,
+and optional normalized display loadings. Do not label a converged inner
+convex solve as a globally optimal SPCA solution.
+
+\section{Independent strategy implementations}
+\begin{longtable}{p{.26\textwidth}p{.62\textwidth}}
+Component&Implementations\\\hline
+Loading objective&BCR; fixed WBCR; fixed OTR; optimized envelope over a fixed domain.\\
+Inner minimizer&Direct-curvature CCD first; BCRKSI/WBCRKSI and other compatible convex solvers through adapters.\\
+Curvature domain&WBCR matrix domain, OTR matrix domain, validated polytope, positive contraction.\\
+Saddle solver&Existing projected method; exchange/bundle/full-domain backends as independent extensions.\\
+Primal recovery&Verified saddle pair, weighted primal recovery, refinement or explicit unsupported status.\\
+Orthogonal update&Thin SVD Procrustes; alternative validated polar implementation.\\
+Initialization&Leading eigenspace, supplied U/B, deterministic restart strategy.\\
+Acceptance/stopping&Fixed-objective numerical descent, bound-aware envelope acceptance, residual/budget criteria.\\
+Execution&Sequential reference; parallel independent component solves with worker-local state.\\
+\end{longtable}
+Do not force unsupported projection/master/certificate capabilities on every
+strategy. The common loop must never assume the outer loading solver works
+in simplex coordinates; the canonical curvature remains kappa.
+
+\section{First-version fixed-curvature algorithm}
+\begin{enumerate}
+\item Validate input, center/scale raw data, construct the backend and
+initialize U. Validate fixed curvature on the same effective Q used by loss.
+\item Construct one loading-solver workspace per component. Geometry and
+fixed factors may be shared immutably when independent of target.
+\item Freeze U. For each component build the target/linear term and solve
+the fixed-curvature loading problem from the previous b-j.
+\item Accept only a nonincreasing update for the chosen fixed relaxed
+objective, within the declared numerical acceptance policy. Refine or keep
+the old point if the solver fails or increases the objective.
+\item Form QB, compute thin SVD \(QB=L\Sigma R^\top\), and set
+\(U=LR^\top\). Evaluate objective and orthogonality again.
+\item Apply stopping policy and return the full result, retaining raw variables.
+\end{enumerate}
+For a k-column Procrustes update, compute the full matrix product once,
+rather than repeatedly multiplying U/V factors inside a per-column loop.
+Rank-deficient QB needs a stable completion/tie policy; zero B is a legitimate
+solution for strong regularization and must not cause NaNs. A reinitialization
+is a separate policy and requires objective acceptance if it modifies B.
+
+Cache Q/Gram factors, diagonals, curvature feasibility and fixed polytope
+geometry across components/iterations. Targets change as U changes, so
+residuals, linear terms and target-dependent identity/certificate fields must
+be refreshed. Do not bypass existing model/data identity checks to reuse stale
+certificates. Share valid geometry, not mutable numerical state.
+
+\section{Optimized-curvature loading strategy}
+Fix each component's domain at run initialization. Independent per-column
+domains retain separability and permit parallel solves. Their optimized
+envelope is one fixed SPCA objective. A shared single curvature maximizing
+the sum across components is a different coupled model, outside the default
+version-one independent-column contract.
+
+For each updated target, invoke the saddle solver, not merely the inner solve
+at an arbitrarily selected new curvature. Return a recovered primal loading
+and a saddle-gap assessment. The best outer dual/lower-bound iterate may
+have a nonunique inner minimizer that fails envelope optimality. Add a
+PrimalRecovery capability and do not assume best-q point recovery is valid.
+If recovery is unavailable, return an incomplete/unsupported loading result;
+the fixed-curvature strategy remains usable.
+
+For envelope acceptance, a value of B at the selected curvature is only a
+lower estimate of the envelope value at that loading. Use a valid envelope
+upper evaluation and an old-point lower evaluation to certify decrease,
+or another proven inexact block descent rule. Refinement with numerical
+acceptance is allowed as an explicitly labeled practical mode. Do not compare
+objectives from different curvature domains or contraction stages as though
+they were one fixed objective. Domain enrichment/staging is an external
+restart/continuation policy with separate histories.
+
+The previous saddle strategy supplies bounds for a convex loading subproblem,
+not for the entire nonconvex SPCA optimization. This distinction belongs in
+both API names and user-visible convergence reports.
+
+\section{Parallelism and numerical policies}
+Parallelize only independent component solves with frozen U. Own solver,
+residual and basis/factorization workspaces per component or worker; shared
+immutable Q/polytope data are safe. Materialize target vectors when task
+lifetimes could outlive Eigen expressions. Avoid repeatedly copying the
+entire design into tasks; use safe immutable ownership/reference lifetimes.
+Collect all results before updating U, and propagate exceptions/statuses.
+Avoid nested oversubscription between SPCA jobs and inner parallel starts.
+
+Initialize from a validated eigenspace with deterministic sign/tie policies.
+Coordinate changes may be sign sensitive or unstable at repeated eigenvalues;
+use objective and block residual diagnostics, not sign-alignment alone.
+Do not rotate sparse B columns merely to align subspaces, since rotations
+change sparsity penalties. Positive beta ensures bounded B; it does not make
+the whole SPCA problem convex or all alternating iterates unique.
+
+\section{Stopping, reporting and metrics}
+Use outer maximum iterations plus absolute/relative objective decrease,
+loading/block residuals and U orthogonality. Numerical stagnation and
+exhausted inner solves are distinct statuses. Keep one raw objective history
+for each fixed model/domain. Monitor the original sparse objective only as
+a separately labeled diagnostic; relaxed descent does not ensure its descent.
+
+Report reconstruction loss, relaxed/envelope objective, raw loading supports,
+inner accuracy, rank, wall time and setup/solve breakdown. Optional normalized
+loadings have zero flags and do not replace raw B. Scores are X times B (or
+display loadings, explicitly identified). Nonorthogonal sparse scores do not
+justify summing individual variances as independent explained variances.
+Provide a separate span-based variance diagnostic with its QR/SVD rank policy,
+as described in the mathematical companion.
+
+\section{Validation plan}
+\begin{enumerate}
+\item Raw-data versus Gram/factor equivalence for identical loss scaling:
+compare loading objectives, Qu targets, Procrustes updates and final metrics.
+Include a test that detects accidental use of Q as a design matrix.
+\item Delta zero analytic loading solve:
+\(b_j=(Q+\beta I)^{-1}Qu_j\); compare each engine's ridge limit.
+\item Orthogonal and diagonal designs: compare scalar relaxation solutions
+and OTR exact biconjugate cases against analytic formulas.
+\item PSD rank-deficient, zero and constant data; k equal to n; thin-SVD
+component limits; invalid dimensions and materially indefinite covariance.
+\item Strong regularization producing zero columns: no normalization NaNs,
+stable Procrustes completion and explicit component flags.
+\item Fixed-objective descent after each accepted block; approximate inner
+failure must retain/refine instead of silently violating acceptance.
+\item Procrustes orthogonality and trace maximization against an independent
+SVD reference, including rank deficiency and repeated singular values.
+\item Concept substitution and workspace reuse for CCD and another loading
+strategy; sequential/parallel consistency up to legitimate nonunique solutions.
+\item Saddle primal recovery: include a nonunique-inner fixture to ensure a
+best outer lower-bound point is not automatically accepted as envelope-optimal.
+Check envelope bound scope and rejection of stale domain identities.
+\item Use the existing Pitprops fixture for deterministic smoke/benchmark
+tests after PSD validation. Separate large embedded dataset fixtures from
+core headers where practical; document their provenance before publishing
+scientific benchmark claims.
+\end{enumerate}
+Run the actual repository build and targeted tests. These tests are specified,
+not claimed executed during handoff generation.
+
+\section{Implementation sequence and completion report}
+First correct generic SPCA data semantics, results, normalization and stopping.
+Add the backend and concept-based loading adapters, then fixed BCR/WBCR/OTR
+with persistent workspaces. Integrate optimized envelopes only with explicit
+primal recovery/acceptance. Update the demo to select relaxation engines and
+report comparable objectives. Existing L0L2/Elastic Net engines are outside
+scope. Report changed files, compile/tests actually run, supported backends,
+metrics, incomplete modes and remaining convergence limitations.
+\end{document}

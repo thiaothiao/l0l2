@@ -1,0 +1,271 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{OTR extension of WBCRKSI and saddle optimization\\C++20/Eigen implementation handoff}
+\author{Project specification for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Add optimized threshold relaxation to the existing solver project through
+the common curvature parameter \(\kappa\). Preserve BCRKSI, WBCRKSI,
+legacy weights and the direct-q APIs through adapters. Use concepts and
+composition for all meaningful alternative solver strategies, without CRTP.
+Version one uses a positive-curvature contraction of an OTR vertex polytope;
+full-domain and boundary-aware implementations remain pluggable strategies.
+This is an implementation specification, not a claim that repository code
+has already been modified or tested.
+\end{abstract}
+\tableofcontents
+\section{Codex entry instructions}
+Read \texttt{OTR\_WBCR\_mathematics.tex} and inspect repository instructions,
+build targets, public solver APIs, Eigen conventions and tests before editing.
+Use the direct-q handoffs for existing CCD/continuation details and the
+\texttt{WBCR\_saddle\_implementation.tex} handoff for saddle architecture.
+This supplement supersedes their nonnegative-q assumption in the common
+model, not the WBCR domain constraint. Reuse the existing project; do not
+start an unrelated implementation. No mandatory SDP dependency is needed
+for the first-version vertex strategy.
+
+\section{Canonical model and adapters}
+Store \(Q=A^\top A\), \(H=Q+\beta I\), \(c=A^\top b\),
+\(\beta>0\), \(\delta\ge0\), and a nonnegative curvature vector
+\(\kappa\) satisfying \(H-\operatorname{Diag}(\kappa)\succeq0\).
+The common objective supports \(\kappa_i=0\) explicitly.
+\begin{center}
+\begin{tabular}{c|c}
+API or model&Canonical parameter\\\hline
+BCRKSI&\(\kappa=\beta\mathbf1\)\\
+WBCRKSI direct q&\(\kappa=\beta\mathbf1+q,\ q\in\mathcal Q_A\)\\
+Legacy weights&\(\kappa_i=\beta+\omega_id_i\)\\
+OTR thresholds s&\(\kappa_i=\beta\delta^2s_i^2\), for \(\delta>0\)\\
+OTR direct curvature&\(\kappa\in\mathcal K_{A,\beta}\)
+\end{tabular}
+\end{center}
+Do not clamp negative derived q values to zero in the common engine.
+WBCR's requirement \(\kappa\ge\beta\mathbf1\) belongs to its domain
+strategy. Retain existing direct-q callers through conversion adapters.
+Keep optional extra ridge \(\varepsilon\) separate from domain contraction
+\(\zeta\); neither may be silently substituted for the other.
+
+Implement one objective and derivative source of truth. At \(\kappa_i=0\),
+the coordinate regularizer is exactly \(\beta x_i^2\). Do not construct an
+infinite threshold or divide by zero. At \(\delta=0\), return the ridge
+model and do not convert to s. For tiny positive curvature, compare scaled
+quantities or use extended precision rather than overflowing thresholds.
+
+\section{Static strategy architecture}
+The common model accepts actual \(\kappa\), not simplex coefficients.
+The outer strategy privately owns its representation: lambda for vertex
+polytopes, direct kappa for matrix-domain methods, or s for a threshold-domain
+method. All expose a canonical model instance to the same inner solver.
+
+\begin{small}\begin{verbatim}
+template<class Solver, class Problem, class Workspace>
+concept MinimizationSolver = requires(
+    Solver& s, Problem const& p, SolveRequest const& r, Workspace& w) {
+  { s.solve(p, r, w) } -> std::same_as<MinimizationResult>;
+};
+
+template<class Builder>
+concept CurvaturePolytopeBuilder = requires(
+    Builder& b, BuildContext const& ctx) {
+  { b.build(ctx) } -> std::same_as<PolytopeBuildResult>;
+};
+
+template<class Map>
+concept ParameterMap = requires(
+    Map const& m, Eigen::VectorXd const& z) {
+  { m.to_curvature(z) } -> std::same_as<Eigen::VectorXd>;
+  { m.adjoint(z) } -> std::same_as<Eigen::VectorXd>;
+};
+\end{verbatim}\end{small}
+These are sketches; adapt types and scalar conventions to the repository.
+Use separate capability concepts for projection, support upper bounds,
+master solving, certified inner bounds, warm starts and boundary-safe
+parameter updates. No CRTP or virtual strategy inheritance.
+
+Meaningful strategies include: CCD/WBCRKSI/proximal/external inner solvers;
+WBCR/OTR/full/vertex domains; projected/exchange/bundle outer solvers;
+vertex builders and enrichment; exact-zero or contracted boundary policies;
+accuracy, stopping and certificate policies; dense/sparse factorization;
+sequential and independent-task parallel execution. Do not force every
+implementation to provide every capability.
+
+Keep typed workspaces: CCD residuals, WBCRKSI bases and master-solver state
+remain owned by their concrete implementations. The common result carries
+primal data, optional bounds, stop reason, parameter/domain identity and
+certification status. A successful numerical solve does not imply a
+certified lower bound or a complete continuation path.
+
+\section{OTR polytope construction}
+\begin{enumerate}
+\item Factor \(H=Q+\beta I\). Unlike Q, H is positive definite even
+when A is rank deficient. Use conditioning diagnostics and avoid explicit
+inverse formation.
+\item Obtain \(\eta_i=1/(H^{-1})_{ii}\) by factorization solves. Create
+the zero and coordinate vertices \(\eta_ie_i\).
+\item Compute or safely upper-bound
+\(\Lambda_H=\lambda_{\max}(E^{1/2}H^{-1}E^{1/2})\),
+\(E=\operatorname{Diag}(\eta)\), and add \(r_H=\eta/\Lambda_H\).
+An underestimated eigenvalue can yield an infeasible vertex. A conservative
+upper bound and explicit PSD validation are required for safe construction.
+\item Import validated WBCR q-vertices v as \(\beta\mathbf1+v\).
+Always include \(\beta\mathbf1\). Deduplicate without changing the hull.
+\item Record provenance, numerical/certified feasibility status, vertex-set
+identity and domain scope. Reject or explicitly replace invalid vertices.
+\end{enumerate}
+Dense factorization and spectral setup can cost \(O(n^3)\). Exploit existing
+structured/sparse methods where available. The matrix-domain constraint
+cannot be replaced by independent bounds \(0\le\kappa_i\le\eta_i\).
+Zero A still has H positive definite; the model and construction remain valid.
+
+Represent diagonal atoms, common beta offsets and a few dense radial/imported
+vertices implicitly. Implement map, adjoint and support scores without storing
+an unnecessary dense matrix for all coordinate atoms. Contracted vertices
+share the same beta offset, which can also be applied implicitly.
+
+\section{Version-one boundary policy}
+Use \(0<\zeta<1\) and vertices
+\[
+ W_\zeta^{:j}=(1-\zeta)W^{:j}+\zeta\beta\mathbf1.
+\]
+This gives \(\kappa_i\ge\zeta\beta\) and finite parameter derivatives.
+Record zeta in the domain identity and result; this is a restricted-domain
+approximation, not full OTR optimality and not added ridge regularization.
+The uncontracted polytope includes the shifted WBCR polytope. The contracted
+one generally does not; retain/evaluate legacy or WBCR candidates separately
+when preserving their achieved lower bound is important.
+
+The mathematical companion proves
+\(0\le v_C-v_{C_\zeta}\le\zeta\|b\|^2\).
+A user-requested absolute contraction budget can guide zeta when b is
+nonzero, but this bound does not control the gap from C to full K.
+For b zero, x zero is optimal and the saddle value is zero.
+Optional decreasing-zeta stages must explicitly change the domain identity,
+restart or adapt the outer schedule and recompute scoped upper bounds.
+Do not apply a fixed-domain convergence claim to an arbitrary zeta schedule.
+
+An exact-zero boundary-aware outer strategy is a later interchangeable
+implementation. The objective/CCD kernels nevertheless support zero kappa
+from the first version. A full s-domain strategy may use its finite derivative,
+but needs its own domain map and projection/master implementation.
+
+\section{Inner CCD and continuation changes}
+For coordinate i, set
+\[
+ z_i=c_i-\sum_{j\ne i}Q_{ij}x_j,\quad K_i=Q_{ii}+\beta,
+ \quad D_i=K_i-\kappa_i.
+\]
+At zero kappa, use \(z_i/K_i\). Otherwise apply the exact scalar rules
+from the mathematical companion, including D zero and flat-interval ties.
+Add optional extra ridge to K and D only when explicitly solving the
+perturbed target. It does not redefine the chosen curvature domain.
+Use current Gauss--Seidel residuals, drift refresh, a static tie policy and
+global KKT checks; small objective changes alone are not sufficient.
+
+For positive kappa the KKT branches are
+\[
+ g_i+\beta x_i=0\quad\hbox{(large)},\qquad
+ g_i+(\beta-\kappa_i)x_i+\sqrt{\rho\kappa_i}\,
+ \operatorname{sign}(x_i)=0\quad\hbox{(small)},
+\]
+and \(|g_i|\le\sqrt{\rho\kappa_i}\) at zero. At kappa zero,
+use \(g_i+\beta x_i=0\) for that coordinate, including x zero.
+Approximate primal values remain upper bounds on inner minima, not original
+lower bounds. Supply a separate certificate strategy if required.
+
+For contracted fixed-kappa WBCRKSI-style paths, use q equals kappa minus
+beta, a equals square root of beta times kappa, and h equals square root
+of beta divided by kappa. Remove checks that reject negative q before
+domain-specific validation. Keep rank-aware LP fallback and relocation.
+Contraction ensures finite coefficients, not uniqueness or nonsingular bases.
+The exact kappa-zero path requires a separate regime adapter; report unsupported
+boundary-path mode instead of placing infinities in LP rows or endpoint
+formulas. No rewrite of the common continuation loop is intended.
+
+\section{Outer algorithm and certificates}
+For \(\kappa=W_\zeta\lambda\), use the common inner oracle and compute
+\[
+ G_i=\begin{cases}
+ \sqrt\rho\,|x_i|/\sqrt{\kappa_i}-x_i^2,
+ &|x_i|\le\sqrt{\rho/\kappa_i},\\
+ 0,&\text{otherwise},
+ \end{cases}\qquad g=W_\zeta^\top G.
+\]
+Project \(\lambda+\eta_k g\) onto the simplex. Accuracy and step-size
+policies are replaceable; sufficient theoretical conditions are in the
+mathematical companion. Fixed positive contraction bounds the gradients
+on bounded inner iterates, but the conditioning degrades as zeta decreases.
+Do not silently use a finite substitute for an infinite zero-kappa derivative.
+
+At any strictly positive reference kappa and any primal x, form
+\[
+ U_D=F_\kappa(x)+\sigma_D(G)-G^\top\kappa.
+\]
+For a vertex domain, support is the maximum vertex score. Use contracted
+vertices to bound the contracted optimum, original vertices to bound v-C,
+or a full-domain support upper oracle to bound OTR. The box estimate
+\(\sigma_K(G)\le\sum_i\eta_i\max(G_i,0)\) provides a safe but
+potentially loose full-domain bound. Certified numeric bounds require
+rounding/solver error control; tolerance checks alone are diagnostics.
+
+Bounds must identify: contracted polytope, uncontracted polytope, WBCR
+domain or full OTR. A lower bound from any feasible curvature remains a
+lower bound on full OTR and original P. An upper bound on a restricted
+saddle value does not upper-bound the original sparse minimum.
+Original upper bounds come from P evaluations or restricted ridge refits.
+Use \texttt{DomainScope}, parameterization and domain-version tags to prevent
+invalid gap comparisons. Preserve the corresponding actual x and curvature
+when storing best results.
+
+\section{Full-domain extension without an engine rewrite}
+Add a concrete outer strategy working directly on K, or on the equivalent
+s domain, and inject its projector/master/support backend through concepts.
+Full K projection is a quadratic SDP with H as reference matrix. The common
+objective and inner solver APIs remain unchanged. An SDP-capable backend
+is optional and not supplied by Eigen itself. Exact-boundary optimization
+needs an explicit derivative/proximal/master policy. The WBCR q-only engine
+must not impose nonnegative q on this strategy.
+
+\section{Validation and acceptance tests}
+\begin{enumerate}
+\item Adapters: BCR, legacy weights and direct q reproduce previous values,
+updates and KKT residuals. Check the s/kappa identity for positive delta.
+\item Negative q: use a feasible OTR kappa below beta and verify it is
+accepted by OTR but rejected by the WBCR-domain adapter.
+\item Zero kappa: objective equals ridge on that coordinate and CCD uses
+the ridge update; no divisions by zero or NaNs.
+\item Orthogonal designs: r-H equals diag H and the uncontracted model
+matches the analytic biconjugate. Do not demand exactness after contraction.
+\item Rank-deficient A: build OTR vertices from H successfully; verify all
+residual PSD constraints and do not reuse a singular-Q inverse formula.
+\item Flat CCD: test D zero, both threshold joins, both signs and tie policies.
+Compare coupled models with an independent convex reference solve.
+\item Contraction: check positivity, domain inclusion and loss bounds on
+small independently solved polytopes. Test that metadata does not claim
+preservation of all uncontracted WBCR candidates.
+\item Bounds: verify support scopes, upper/lower directions, inexact-inner
+tangent bounds, and rejection of unsupported certificates.
+\item Strategy substitution: replace CCD by another inner solver and the
+polytope outer method by a full-domain test adapter without engine changes.
+\item Performance: separate H setup, vertex construction, inner solve,
+outer updates and certificates; report zeta, gap scope and conditioning.
+\end{enumerate}
+Tests are implementation requirements, not claims that repository tests
+were run during this handoff generation.
+
+\section{First-version TODO and completion report}
+Implement canonical kappa model, backward-compatible adapters, OTR-domain
+validation, H-based vertex construction, implicit vertex operations,
+positive contraction policy, CCD zero-curvature handling, outer simplex
+strategy and scoped results. Integrate existing WBCRKSI only for the supported
+positive-curvature modes. Add tests and document any unsupported mode.
+Later work: full-domain projection/master solvers, exact-zero path regimes,
+boundary-aware outer algorithms and adaptive enrichment/staging guarantees.
+Report actual changed repository files, tests, dependencies and limits;
+do not equate a specification with an implemented and tested solver.
+\end{document}

@@ -1,0 +1,398 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+\newcommand{\diag}{\operatorname{Diag}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\sgn}{\operatorname{sign}}
+\setlength{\emergencystretch}{3em}
+\title{WBCRKSI with matrix-admissible curvature parameters\\Mathematical results and algorithms}
+\author{Codex project handoff for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+This supplement replaces simplex weights by a diagonal curvature vector
+\(q\). It accompanies the existing BCRKSI/WBCRKSI manuscript and the two
+29 October 2026 handoffs. Its definitions supersede their restriction
+\(q_i=\omega_i d_i,\ \omega\in\Delta_n\); their fixed-model continuation
+machinery remains applicable. Proofs, exactness results, lower bounds,
+parameter selection and limitations are stated explicitly. The implementation
+companion specifies the corresponding C++20/Eigen migration.
+\end{abstract}
+\tableofcontents
+\section{Original objective and the new parameter domain}
+Throughout, \(A\in\mathbb R^{m\times n}\), \(b\in\mathbb R^m\),
+\(\beta>0\), \(\delta\ge0\), \(Q=A^\top A\), \(c=A^\top b\), and
+\(\rho=\beta\delta^2\). The original objective is
+\[
+ P(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2+\rho\|x\|_0.
+\]
+Define
+\[
+ d_i=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|^2,
+ \qquad \mathcal Q_A=\{q\ge0:Q-\diag(q)\succeq0\}.
+\]
+The canonical model parameter is \(q\), not a weight \(\omega\).
+The earlier domain was \(q_i=\omega_i d_i\), with
+\(\Delta_n=\{\omega\ge0:\sum_i\omega_i=1\}\).
+
+\begin{proposition}[Domain geometry]
+The set \(\mathcal Q_A\) is nonempty, convex, compact and downward closed.
+Moreover,
+\[
+ 0\le q_i\le d_i\le Q_{ii},\qquad
+ \{\diag(d)\omega:\omega\in\Delta_n\}\subseteq\mathcal Q_A.
+\]
+If \(d_i=0\), every admissible \(q\) has \(q_i=0\).
+\end{proposition}
+\begin{proof}
+For any \(z\), minimizing \(\|Az\|^2\) over \(z_{-i}\) with
+\(z_i=1\) yields \(d_i\). Thus \(Q-d_ie_ie_i^\top\succeq0\).
+If \(q\) is feasible, \(Q-q_ie_ie_i^\top\succeq0\) as well, and the
+same minimization gives \(q_i\le d_i\). The bound \(d_i\le Q_{ii}\)
+follows from orthogonal projection. The matrix constraint is closed and
+convex, contains zero and is preserved by decreasing nonnegative coordinates.
+Boundedness gives compactness. Finally,
+\[
+ Q-\diag(\omega_i d_i)
+ =\sum_i\omega_i(Q-d_ie_ie_i^\top)\succeq0
+ \quad(\omega\in\Delta_n).
+\]
+\end{proof}
+The box bounds alone are not sufficient for feasibility: off-diagonal
+couplings still require the matrix inequality. If every \(d_i=0\), then
+\(\mathcal Q_A=\{0\}\), even when individual columns are nonzero.
+Computing \(d\) is optional for the direct matrix-admissible model.
+
+\section{The relaxation and its guarantees}
+Set
+\[
+ \kappa_i=\beta+q_i,\quad a_i=\sqrt{\beta\kappa_i},\quad
+ h_i=\sqrt{\beta/\kappa_i}.
+\]
+Define
+\[
+ \mathcal B_q(x;\delta)=\|Ax-b\|^2+\sum_i r_{q_i}(x_i;\delta),
+\]
+\[
+ r_{q_i}(t;\delta)=
+ \begin{cases}
+ 2a_i\delta|t|-q_it^2,&|t|\le h_i\delta,\\
+ \beta t^2+\rho,&|t|\ge h_i\delta.
+ \end{cases}
+\]
+Both expressions and their first derivatives match at the threshold.
+At \(\delta=0\), the model is ordinary ridge regression. BCRKSI is
+the special case \(q=0\).
+
+\begin{proposition}[Convex lower bound and contact gap]
+For every \(q\in\mathcal Q_A\), \(\mathcal B_q\) is continuous,
+convex and coercive, and
+\[
+ \mathcal B_0\le\mathcal B_q\le P^{**}\le P.
+\]
+Its minimum is attained. Its exact contact gap is
+\[
+ P(x;\delta)-\mathcal B_q(x;\delta)
+ =\sum_{i:x_i\ne0}
+ \bigl(\sqrt\rho-\sqrt{\kappa_i}|x_i|\bigr)_+^2.
+\]
+\end{proposition}
+\begin{proof}
+Rewrite the objective as
+\[
+ \|b\|^2-2c^\top x+x^\top(Q-\diag(q))x
+ +\sum_i\varphi_{\kappa_i,\rho}(x_i),
+\]
+where \(\varphi_{k,\rho}(t)=2\sqrt{k\rho}|t|\) for
+\(|t|\le\sqrt{\rho/k}\), and \(kt^2+\rho\) otherwise.
+This scalar function is convex. The matrix condition proves convexity.
+Subtracting the scalar expressions proves the gap identity, including
+zero coordinates separately. On a nonzero small coordinate,
+\(r_{q_i}(t)-\beta t^2=2\sqrt{\rho\kappa_i}|t|-\kappa_it^2\ge0\);
+the large branch has difference \(\rho\). Hence
+\(\mathcal B_q(x)\ge\|Ax-b\|^2+\beta\|x\|^2\), proving coercivity.
+The greatest convex lower-semicontinuous minorant property gives
+\(\mathcal B_q\le P^{**}\). Monotonicity in \(q\), proved below,
+gives \(\mathcal B_0\le\mathcal B_q\).
+\end{proof}
+
+For \(x_q^*\in\arg\min\mathcal B_q\), put \(L_q=\mathcal B_q(x_q^*)\).
+Then
+\[
+ L_q\le\min P\le P(x_q^*),\qquad
+ P(x_q^*)-\min P\le P(x_q^*)-L_q.
+\]
+If every active coordinate of \(x_q^*\) satisfies
+\(|x_{q,i}^*|\ge h_i\delta\), the contact gap vanishes and this point
+is a global minimizer of \(P\). A numerical approximate primal minimum
+of \(\mathcal B_q\) is not, by itself, a certified lower bound on \(\min P\);
+use an exact optimum, a valid dual bound, or a rigorous error correction.
+
+\section{Orthogonal designs and exact biconjugation}
+\begin{proposition}
+If \(Q\) is diagonal, \(d_i=Q_{ii}\),
+\(\mathcal Q_A=\prod_i[0,Q_{ii}]\), and the maximal choice
+\(q_i=Q_{ii}\) gives \(\mathcal B_q=P^{**}\).
+\end{proposition}
+\begin{proof}
+Diagonal matrix feasibility gives the box. The original objective separates
+into \(\|b\|^2+\sum_i[(Q_{ii}+\beta)x_i^2-2c_ix_i+
+\rho\mathbf1_{x_i\ne0}]\). The scalar biconjugate of
+\(kt^2+\rho\mathbf1_{t\ne0}\) is \(\varphi_{k,\rho}\).
+Taking \(q_i=Q_{ii}\) in the preceding decomposition gives exactly this
+separable joint biconjugate.
+\end{proof}
+For correlated designs, optimizing diagonal curvature is not asserted to
+recover the full joint biconjugate. Orthogonal column groups allow independent
+matrix-domain feasibility checks within each Gram block, but do not make
+the larger-block biconjugates scalar-separable.
+
+\section{Optimality, initialization and the regime LP}
+Write \(g=Qx-c\). Optimality for fixed \(q\) is equivalent to
+\[
+ \begin{cases}
+ g_i+\beta x_i=0,&|x_i|\ge h_i\delta,\ x_i\ne0,\\
+ g_i-q_ix_i+a_i\delta\sgn(x_i)=0,
+       &0<|x_i|\le h_i\delta,\\
+ |g_i|\le a_i\delta,&x_i=0.
+ \end{cases}
+\]
+The boundary formulas coincide. The ridge and zero endpoints remain
+\[
+ x^R=(Q+\beta I)^{-1}c,\quad
+ \delta_R=\min_{i:x_i^R\ne0}|x_i^R|/h_i,\quad
+ \delta_0=\max_i |c_i|/a_i.
+\]
+Handle \(c=0\) separately: the unique solution is zero for all thresholds.
+For optional fixed \(\varepsilon\|x\|^2\), add \(\varepsilon x_i\)
+to stationarity and use ridge coefficient \(\beta+\varepsilon\), while
+keeping \(\kappa,a,h\) as defined above. This changes the original target
+to \(P+\varepsilon\|x\|^2\); it is not the unperturbed exact target.
+
+At an anchor \((\underline x,\underline\delta)\), preserve the existing
+eight-way partition: \(K_0\) strictly large; \(K_1,K_2\) threshold
+assigned large/small; \(K_3\) strictly small; \(K_4,K_5\) saturated zero
+assigned small/zero; \(K_6\) strictly unsaturated zero with nonzero
+correlation; \(K_7\) zero correlation. Let
+\[
+ R=K_0\cup K_1,\quad L=K_2\cup K_3\cup K_4,\quad J=R\cup L,
+ \quad Z=J^c.
+\]
+Choose signs \(\theta_i=\sgn(x_i)\) on nonzero coordinates,
+\(-\sgn(g_i)\) on nonzero-correlation zeros, and \(+1\) otherwise.
+Set \(M=\diag(\theta)\), \(C=MQM\), \(\widetilde c=Mc\), \(x=Mu\).
+Use \(\delta=\underline\delta-\tau\gamma\), with \(\tau=1\) decreasing
+and \(\tau=-1\) increasing. Eliminate \(u_Z=0\). The LP equations are
+\[
+\begin{array}{rll}
+ (Cu)_i+(\beta+\varepsilon)u_i=\widetilde c_i,
+ &u_i-t_i=h_i\delta,&i\in R,\\
+ (Cu)_i+(\beta+\varepsilon)u_i+\kappa_it_i=\widetilde c_i,
+ &u_i+t_i=h_i\delta,&i\in L,\\
+ (Cu)_i+a_is_i=\widetilde c_i,
+ &s_i+w_i=\delta,&i\in K_5\cup K_6,\\
+ (Cu)_i-a_is_i+a_iw_i=\widetilde c_i,
+ &s_i+w_i=\delta,&i\in K_7.
+\end{array}
+\]
+All LP variables are nonnegative. Maximize \(\gamma\), with
+\(\gamma+\mu=\Gamma_\tau\), where
+\(\Gamma_+=\underline\delta\) and
+\(\Gamma_-=\delta_0-\underline\delta\).
+The LP still has \(2n+1\) equations and \(2n+2\) variables.
+Dimensions do not establish full rank.
+
+\paragraph{Local converse.}
+For positive anchor threshold, every sufficiently nearby optimal pair lifts
+into one of these LPs after reassigning boundary indices. Strict inequalities
+preserve strict regimes; choose each boundary side according to the nearby
+point, and recover the displayed nonnegative slacks. Conversely the LP
+equations imply the optimality conditions. This statement allows reassignment;
+it does not ensure an outgoing branch through every anchor representative.
+
+\section{Bases, switches and continuation policy}
+The prescribed all-except-\(\gamma\) basis reduces to
+\[
+ H=C_{JJ}+\varepsilon I+\beta\diag(\mathbf1_R)
+       -\diag(q_i\mathbf1_L).
+\]
+It is positive semidefinite, and the prescribed basis is nonsingular exactly
+when \(H\succ0\). It is positive definite for \(\varepsilon>0\).
+For unperturbed WBCRKSI, continue to check rank after switches.
+\begin{center}
+\begin{tabular}{c|l}
+Switch&Reduced update\\\hline
+\(K_2\to K_1\)&Add \(\kappa_ie_ie_i^\top\)\\
+\(K_1\to K_2\)&Subtract \(\kappa_ie_ie_i^\top\)\\
+\(K_4\to K_5\)&Delete principal row and column\\
+\(K_5\to K_4\)&Border; new diagonal \(Q_{ii}+\varepsilon-q_i\)
+\end{tabular}
+\end{center}
+Addition and principal restriction preserve positive definiteness. For
+downdating and bordering, test respectively
+\[
+ 1-\kappa_i(H^{-1})_{ii},\qquad
+ Q_{ii}+\varepsilon-q_i-C_{iJ}H^{-1}C_{Ji},
+\]
+using solves. Singular assignments must be solved by a rank-aware LP or
+nullspace feasibility method, not discarded as infeasible.
+
+\paragraph{Fixed-anchor algorithm.}
+\begin{enumerate}
+\item Assemble the anchor regime and reuse the preceding basis/factorization.
+For a new run, perform the full initial elimination once.
+\item If the prescribed basis is nonsingular, form the dictionary
+\(z_B+d\gamma=h\). Record blockers \(h_j=0,d_j>0\) before pivoting.
+The ratio test \(\min_{d_j>0}h_j/d_j\) yields the regime optimum.
+\item On zero progress, try the existing full-blocker switch heuristic,
+checking rank and repeated assignments. Fall back to individual switches,
+backtracking, then exhaustive unvisited boundary assignments.
+\item Support either first positive progress or full regime optimization.
+Store rejected, singular and solved statuses distinctly. Parallel exhaustive search
+uses worker-local numerical state.
+\item If exhaustive fixed-anchor search fails, optionally perform WBCR
+relocation within the same-threshold optimal solution set. Accept relocation
+only with an outgoing certificate. A complete representative search is
+required for a completeness claim.
+\end{enumerate}
+None of these arguments gives noncycling for arbitrary random switches.
+Keep the existing visited-state mechanism. A local search heuristic does not
+establish global path completeness or a polynomial iteration bound.
+
+Use the common continuous piecewise affine curve parameter \(\xi\).
+Ordinary segments vary \(\delta\); relocation segments keep \(\delta\)
+constant. Without relocation, a WBCR path may stop at a representative with
+no outgoing continuation even though another representative can continue.
+
+
+\section{Exact cyclic coordinate descent for the direct-q model}
+Fix all coordinates except coordinate \(i\), and define
+\[
+ z_i=c_i-\sum_{j\ne i}Q_{ij}x_j,\quad r=|z_i|,\quad
+ T=h_i\delta,\quad \lambda=a_i\delta,\quad
+ D=Q_{ii}+\varepsilon-q_i,\quad K=Q_{ii}+\beta+\varepsilon.
+\]
+Matrix admissibility implies \(D\ge0\), and
+\(K-D=\kappa_i\), \(\lambda=\kappa_iT\), hence
+\(KT=\lambda+DT\). Up to a constant the scalar objective is
+\[
+ f_i(t)=\begin{cases}
+ Dt^2-2z_it+2\lambda|t|,&|t|\le T,\\
+ Kt^2-2z_it+\rho,&|t|\ge T.
+ \end{cases}
+\]
+For \(D>0\), its unique minimizer is
+\[
+ t^*=\sgn(z_i)\begin{cases}
+ 0,&r\le\lambda,\\
+ (r-\lambda)/D,&\lambda<r<KT,\\
+ r/K,&r\ge KT.
+ \end{cases}
+\]
+At the joining values these formulas agree. For \(D=0\) and \(T>0\),
+\[
+ \arg\min f_i=\begin{cases}
+ \{0\},&r<\lambda,\\
+ \{\sgn(z_i)v:0\le v\le T\},&r=\lambda,\\
+ \{z_i/K\},&r>\lambda.
+ \end{cases}
+\]
+Here \(\lambda>0\), so the flat case has \(z_i\ne0\).
+If \(T=0\), use \(t^*=z_i/K\) directly.
+These statements follow by aligning the sign with \(z_i\), differentiating
+on the two nonnegative intervals and using convexity and matching derivatives.
+The flat case is essential for orthogonal maximal-curvature models.
+
+\paragraph{CCD algorithm.}
+Visit coordinates cyclically, compute \(z_i\) using current Gauss--Seidel
+values, apply the exact scalar rule, and update the residual after each change.
+Every exact update is nonincreasing in the fixed-model objective. Coercivity
+bounds the iterates. Coordinatewise optimality is sufficient for global
+optimality here because the objective is a differentiable convex quadratic
+plus separable convex scalar functions in the decomposition given above.
+Monotone objective values alone do not prove convergence of every iterate;
+retain a global KKT stopping test and explicit tie handling. Do not claim a
+rate or convergence of arbitrary inexact/tie policies without extra analysis.
+CCD supplies point solves and warm starts; it does not replace the certified
+regime-LP continuation engine or automatically certify a full path.
+
+\section{Optional optimization of the curvature vector}
+This is an outer algorithm, separate from a fixed-\(q\) WBCRKSI path.
+For fixed \(\beta,\delta\), set \(\ell(q)=\min_x\mathcal B_q(x;\delta)\).
+For fixed \(x\), \(\mathcal B_q(x;\delta)\) is coordinatewise
+nondecreasing and concave in \(q\). Its derivative is
+\[
+ G_i(x,q)=
+ \begin{cases}
+ \dfrac{\sqrt\rho\,|x_i|}{\sqrt{\beta+q_i}}-x_i^2,
+ &|x_i|\le\sqrt{\rho/(\beta+q_i)},\\
+ 0,&|x_i|\ge\sqrt{\rho/(\beta+q_i)}.
+ \end{cases}
+\]
+The derivative is zero at the boundary and at \(x_i=0\). It is
+nonnegative in the small regime and decreases to zero as \(q_i\) grows.
+This proves monotonicity and concavity. Taking an infimum over \(x\)
+preserves concavity. If \(x_q^*\) is an exact inner optimum, then
+\(G(x_q^*,q)\) is a supergradient of \(\ell\):
+\[
+ \ell(p)\le\ell(q)+G(x_q^*,q)^\top(p-q).
+\]
+An approximate inner minimizer has no automatic exact supergradient guarantee.
+
+\paragraph{Projected supergradient strategy.}
+\begin{enumerate}
+\item Start from a certified feasible \(q^0\), e.g. zero or a legacy vector.
+\item Solve the fixed-model inner problem and obtain a certified lower bound.
+\item Compute \(G^k\) and update
+\[
+ q^{k+1}=\Pi_{\mathcal Q_A}(q^k+\eta_kG^k).
+\]
+The projection is a convex quadratic semidefinite problem, not clipping.
+\item Retain the best certified lower bound. Under exact inner solves and
+projections, with \(\sum\eta_k=\infty\), \(\sum\eta_k^2<\infty\), the
+best objective values converge to the outer maximum. Inexact solves need
+explicit controlled errors; no such guarantee is asserted for arbitrary
+fixed tolerances.
+\end{enumerate}
+The maximum exists because the domain is compact and \(\ell\) is continuous:
+all inner minimizers obey \(\|x_q^*\|\le\|b\|/\sqrt\beta\), so one can
+minimize over a common compact ball. The simplex optimum cannot exceed this
+maximum. Outer optimization need not be enabled to use arbitrary fixed
+admissible \(q\). A change in \(q\) invalidates a previous fixed-model path;
+it is not an ordinary threshold continuation step.
+
+\section{Bounds for the original sparse solution path}
+Keep \(\beta\) fixed and vary \(\rho\). With
+\[
+ C_I=\min_{\supp(x)\subseteq I}\{\|Ax-b\|^2+\beta\|x\|^2\},
+\]
+the original value is
+\[
+ V(\rho)=\min_I(C_I+\rho|I|),
+\]
+which is concave, nondecreasing and piecewise affine. For discovered supports
+\(\mathcal I\), restricted ridge fits give
+\(U(\rho)=\min_{I\in\mathcal I}(C_I+\rho|I|)\ge V(\rho)\).
+Let \(L\) be certified WBCRKSI lower values, allowing different feasible
+\(q\) at different samples. Their least concave majorant over a sampled
+interval is also a lower bound: every convex combination of sample values
+is at most \(V\) at the combined parameter. The upper convex-hull boundary
+of the sampled points computes that piecewise affine lower curve.
+Do not extrapolate it outside the sampled interval without another argument.
+This bounds the optimal value; it does not imply a concave original objective
+along an arbitrary relaxation minimizer path. Numerical support thresholds
+must not be silently used in an exact certificate.
+
+\section{Scope of established and outstanding statements}
+Established here: domain inclusion and compactness; convex lower bounds;
+contact certificates; exact orthogonal-design biconjugate; fixed-model
+formula transfer; outer concavity and supergradients under exact solves.
+Not established: general equality with \(P^{**}\), polynomial runtime,
+noncycling of arbitrary switching, full paths without complete relocation
+search, or convergence certificates from uncontrolled numerical errors.
+\end{document}

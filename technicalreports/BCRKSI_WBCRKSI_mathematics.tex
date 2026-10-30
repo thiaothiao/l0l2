@@ -1,0 +1,665 @@
+% Codex handoff, mathematical specification. Compile twice with pdflatex.
+% Pair with BCRKSI_WBCRKSI_implementation.tex and the user's manuscript
+% leastsquares(20261029-123054).tex. Standalone; not an input fragment.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage{array,longtable}
+\newtheorem{prop}{Proposition}[section]
+\newtheorem{cor}[prop]{Corollary}
+\theoremstyle{remark}\newtheorem{remark}[prop]{Remark}
+\newcommand{\R}{\mathbb R}
+\newcommand{\argmin}{\operatorname*{argmin}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\sgn}{\operatorname{sign}}
+\newcommand{\pos}[1]{\left[#1\right]_+}
+\newcommand{\BCR}{\textnormal{BCRKSI}}
+\newcommand{\WBCR}{\textnormal{WBCRKSI}}
+\setlength{\emergencystretch}{3em}
+\title{BCRKSI and WBCRKSI\\Mathematical results and continuation algorithms}
+\author{Project specification for Mamadou THIAO}
+\date{29 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+This mathematical handoff defines a common continuation engine for BCRKSI
+and fixed-weight WBCRKSI. It includes regime LPs, local completeness,
+endpoint initialization, rank and switch results, finite assignment search,
+optional relocation, and the common curve parameter \(\xi\).
+The paired implementation document specifies a C++20/Eigen realization
+using concepts and strategy composition, without virtual inheritance or CRTP.
+Statements marked conditional are not unconditional convergence claims.
+\end{abstract}
+\tableofcontents
+
+\section{Scope, decisions, and notation}
+Use the algorithm names \BCR{} and \WBCR{} throughout implementation and
+reports. The source objectives are the original separable biconjugate
+relaxation and the fixed-weight relaxation in the joined manuscript
+\texttt{leastsquares(20261029-123054).tex}. This document does not concern
+optimized weights varying along the path, nor sequential joint convexification.
+It supersedes conflicting interim reasoning in the conversation.
+The weights are \(\omega_i\); \(s_i,t_i,w_i,\mu\) are slack variables.
+The running curve parameter is \(\xi\), the regularization threshold parameter
+is \(\delta\), and the local LP step is \(\gamma\).
+
+Let \(A\in\R^{m\times n}\), \(b\in\R^m\), \(\beta>0\),
+\[
+ Q=A^\top A,\quad c=A^\top b,\quad g(x)=Qx-c.
+\]
+For \WBCR{}, fix \(\omega_i\ge0\), \(\sum_i\omega_i=1\), and
+\[
+ d_i=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|^2.
+\]
+The common coefficients are
+\[
+\begin{array}{c|cc}
+ &\BCR&\WBCR\\\hline
+q_i&0&\omega_i d_i\\
+\kappa_i&\beta&\beta+\omega_i d_i\\
+a_i&\beta&\sqrt{\beta\kappa_i}\\
+h_i&1&\sqrt{\beta/\kappa_i}
+\end{array}
+\qquad a_i=\kappa_i h_i,\quad \kappa_i h_i^2=\beta.
+\]
+An optional \emph{additional} ridge coefficient \(\varepsilon\ge0\) is fixed
+before continuation; default \(\varepsilon=0\). It is not folded into the
+construction parameters \(q_i,\kappa_i,a_i,h_i\).
+
+\section{Objective, convexity, and optimality}
+The common objective is
+\begin{equation}\label{math:objective}
+ F_{\delta,\varepsilon}(x)=\|Ax-b\|^2+
+ \sum_i p_{i,\delta}(x_i)+\varepsilon\|x\|^2,
+\qquad
+ p_{i,\delta}(t)=\begin{cases}
+ 2a_i\delta|t|-q_it^2,&|t|\le h_i\delta,\\
+ \beta t^2+\beta\delta^2,&|t|\ge h_i\delta.
+ \end{cases}
+\end{equation}
+The formulas agree in value and derivative at their threshold. Write
+\(\mathcal S_{\delta,\varepsilon}=\argmin_x F_{\delta,\varepsilon}(x)\).
+
+\begin{prop}[Curvature and compact solution sets]\label{math:convex}
+The matrix \(P=Q-\diag(q)\) is positive semidefinite for either model.
+For each \(\delta\ge0\), the objective is convex, its minimizer set is nonempty
+and compact, and \(F_{\delta,\varepsilon}(x)\ge\beta\|x\|^2\).
+If \(\varepsilon>0\), the minimizer is unique.
+\end{prop}
+\begin{proof}
+For each coordinate, minimizing \(\|Ax\|^2\) over the other coordinates shows
+\(x^\top Qx\ge d_i x_i^2\). Thus \(Q-d_ie_ie_i^\top\succeq0\), and their
+\(\omega\)-weighted sum gives \(P\succeq0\) for \WBCR. For \BCR{} it is immediate.
+For fixed \(\delta\), rewrite the objective as
+\[
+ \|b\|^2-2c^\top x+x^\top(P+\varepsilon I)x
+ +2\delta\sum_i a_i|x_i|
+ +\sum_i\kappa_i\pos{|x_i|-h_i\delta}^{2}.
+\]
+Every nonaffine term is convex. In the inner regime,
+\(p_{i,\delta}(t)-\beta t^2=2a_i\delta|t|-\kappa_i t^2\ge0\),
+since \(\kappa_i|t|\le a_i\delta\); the outer regime is immediate.
+Coercivity and continuity give existence and compactness. The extra ridge
+term gives strong convexity when positive.
+\end{proof}
+
+For \(\delta>0\), necessary and sufficient coordinatewise conditions are
+\begin{equation}\label{math:kkt}
+\begin{cases}
+ g_i(x)+(\beta+\varepsilon)x_i=0,&|x_i|\ge h_i\delta,\ x_i\ne0,\\
+ g_i(x)+(\varepsilon-q_i)x_i+a_i\delta\sgn(x_i)=0,
+     &0<|x_i|\le h_i\delta,\\
+ |g_i(x)|\le a_i\delta,&x_i=0.
+\end{cases}
+\end{equation}
+The two nonzero conditions coincide at equality. At \(\delta=0\), the problem
+is ridge regression with coefficient \(\beta+\varepsilon\).
+
+\section{Endpoint initialization}
+Define, for \(c\ne0\),
+\[
+ x^R_\varepsilon=(Q+(\beta+\varepsilon)I)^{-1}c,\qquad
+ \delta_0=\max_i\frac{|c_i|}{a_i},\qquad
+ \delta_R=\min_{x^R_{\varepsilon,i}\ne0}\frac{|x^R_{\varepsilon,i}|}{h_i}.
+\]
+\begin{prop}[Plateaus]\label{math:plateaus}
+Zero is optimal if and only if \(\delta\ge\delta_0\). Ridge is optimal on
+\([0,\delta_R]\). For \(c\ne0\), \(0<\delta_R\le\delta_0\).
+If \(c=0\), choose the zero path everywhere.
+\end{prop}
+\begin{proof}
+Apply \eqref{math:kkt} at zero and at ridge. If \(\delta_R>\delta_0\), ridge
+and zero would both minimize on a nontrivial interval. On the ridge plateau,
+with \(S=\operatorname{supp}(x^R_\varepsilon)\),
+\[
+ F_{\delta,\varepsilon}(x^R_\varepsilon)
+ =\|b\|^2-c^\top x^R_\varepsilon+\beta\delta^2|S|.
+\]
+It cannot equal \(F_{\delta,\varepsilon}(0)=\|b\|^2\) on such an interval.
+\end{proof}
+A nonzero ridge point and zero can both be optimal at the single parameter
+\(\delta_R=\delta_0\) when \(\varepsilon=0\). That is not a completed continuous
+graph traversal: a relocation may still be needed at that parameter.
+
+\section{Anchor partition and the common regime LP}
+Fix an optimal anchor \((\underline x,\underline\delta)\),
+\(\underline\delta>0\). The following sets are fixed geometrically at this
+anchor; only the two boundary pairs are reassigned in its local search:
+\[
+\begin{array}{c|l}
+K_0&|\underline x_i|>h_i\underline\delta\\
+K_1\mathbin{\dot\cup}K_2&|\underline x_i|=h_i\underline\delta\\
+K_3&0<|\underline x_i|<h_i\underline\delta\\
+K_4\mathbin{\dot\cup}K_5&\underline x_i=0,\ |g_i(\underline x)|=a_i\underline\delta\\
+K_6&\underline x_i=0,\ 0<|g_i(\underline x)|<a_i\underline\delta\\
+K_7&\underline x_i=0,\ g_i(\underline x)=0.
+\end{array}
+\]
+On nonzero coordinates set \(\theta_i=\sgn(\underline x_i)\). On zero
+coordinates with nonzero correlation set \(\theta_i=-\sgn(g_i(\underline x))\);
+otherwise take \(\theta_i=1\). Let
+\[
+ M=\diag(\theta),\quad C=MQM,\quad\widetilde c=Mc,
+ \quad R=K_0\cup K_1,\quad L=K_2\cup K_3\cup K_4,
+\]
+\[
+ J=R\cup L,\qquad Z=K_5\cup K_6\cup K_7.
+\]
+The vector \(u_Z\equiv0\) is fixed and eliminated. Weights \(\omega\) never
+mean the zero-coordinate slacks \(w\).
+
+The direction flag is \(\tau=1\) for decreasing \(\delta\), \(-1\) for
+increasing \(\delta\). Put
+\[
+ \delta=\underline\delta-\tau\gamma,\qquad
+ \Gamma_\tau=\begin{cases}\underline\delta,&\tau=1,\\
+ \delta_0-\underline\delta,&\tau=-1.\end{cases}
+\]
+Use \(\Gamma_\tau\ge0\). For a chosen assignment maximize \(\gamma\) subject to
+\begin{equation}\label{math:lp}
+\begin{aligned}
+ (Cu)_i+(\beta+\varepsilon)u_i&=\widetilde c_i&&i\in R,\\
+ (Cu)_i+(\beta+\varepsilon)u_i+\kappa_it_i&=\widetilde c_i&&i\in L,\\
+ (Cu)_i+a_is_i&=\widetilde c_i&&i\in K_5\cup K_6,\\
+ (Cu)_i-a_is_i+a_iw_i&=\widetilde c_i&&i\in K_7,\\
+ u_i-t_i+h_i\tau\gamma&=h_i\underline\delta&&i\in R,\\
+ u_i+t_i+h_i\tau\gamma&=h_i\underline\delta&&i\in L,\\
+ s_i+w_i+\tau\gamma&=\underline\delta&&i\in Z,\\
+ \gamma+\mu&=\Gamma_\tau,\\
+ u_J,t_J,s_Z,w_Z,\gamma,\mu&\ge0,\qquad u_Z\equiv0.
+\end{aligned}
+\end{equation}
+There are \(2n+1\) equations and \(2n+2\) variables; rank is a separate
+property. All quantities with bars or underlines remain frozen during local
+search. Singular preprocessing must not silently relocate the anchor.
+
+\begin{prop}[LP correctness]\label{math:lpcorrect}
+Every feasible LP point gives \(Mu\in\mathcal S_{\delta,\varepsilon}\).
+Every assignment has a feasible lift of the anchor at \(\gamma=0\).
+\end{prop}
+\begin{proof}
+On \(R\), \(u_i\ge h_i\delta\). On \(L\), \(0\le u_i\le h_i\delta\), and
+substituting \(t_i=h_i\delta-u_i\) gives
+\((Cu-\widetilde c)_i+(\varepsilon-q_i)u_i+a_i\delta=0\).
+On \(K_5,K_6\), \(0\le s_i\le\delta\) gives the one-sided correlation bound.
+On \(K_7\), \(|g_i|=a_i|s_i-w_i|\le a_i\delta\). These imply
+\eqref{math:kkt}. For the anchor take \(u=|\underline x|\),
+\(t_R=u_R-h_R\underline\delta\), \(t_L=h_L\underline\delta-u_L\),
+\(s_i=|g_i(\underline x)|/a_i\), \(w_i=\underline\delta-s_i\) on \(K_5,K_6\),
+and \(s_i=w_i=\underline\delta/2\) on \(K_7\). Set \(\mu=\Gamma_\tau\).
+\end{proof}
+
+\begin{prop}[Local converse]\label{math:converse}
+For a positive anchor parameter and a positive remaining parameter distance,
+there are \(\rho,\eta>0\), \(\eta\le\Gamma_\tau\), such that every
+\(x\in\mathcal S_{\underline\delta-\tau\gamma,\varepsilon}\) with
+\(0\le\gamma<\eta\) and \(\|x-\underline x\|<\rho\) lifts to an LP obtained
+only by reassigning \(K_1/K_2\) and \(K_4/K_5\).
+\end{prop}
+\begin{proof}
+Continuity preserves strict threshold gaps, nonzero-coordinate signs,
+strict zero-coordinate correlation bounds, and the nonzero correlation
+signs at saturated zeros. Strictly unsaturated zero coordinates remain zero
+by \eqref{math:kkt}. A threshold coordinate is assigned large or small
+according to \(|x_i|\gtreqless h_i\delta\). A saturated-zero coordinate remains
+small in magnitude; if nonzero its sign is forced to \(\theta_i\), and it is
+assigned \(K_4\); otherwise assign \(K_5\). At equality either admissible
+assignment may be used. Construct \(t\) by the threshold gaps, and on
+\(K_5,K_6\) set \(s_i=-\theta_i g_i(x)/a_i\), \(w_i=\delta-s_i\). On \(K_7\), set
+\[
+ s_i=(\delta+\theta_i g_i(x)/a_i)/2,\qquad
+ w_i=(\delta-\theta_i g_i(x)/a_i)/2.
+\]
+The variables are nonnegative and satisfy \eqref{math:lp}.
+\end{proof}
+The converse represents nearby solutions, but does not assert that a nearby
+outgoing solution exists for every selected anchor.
+
+\section{Basis inheritance, rank, and simplex}
+The proposed basis comprises every variable except \(\gamma\). Eliminating
+slacks gives
+\begin{equation}\label{math:H}
+ H=C_{JJ}+\varepsilon I+\beta\diag(\mathbf1_R)
+       -\diag(q_i\mathbf1_L),\qquad
+ Hu_J=\widetilde c_J-\delta\,a_L,
+\end{equation}
+where \((a_L)_i=a_i\) on \(L\), zero on \(R\).
+It is positive semidefinite by Proposition~\ref{math:convex}.
+The proposed basis is nonsingular exactly when \(H\succ0\).
+For \BCR{} with \(\varepsilon=0\), this is equivalent to full column rank
+of \(A_L\). For \WBCR{} that rank test is not sufficient in general.
+For \(\varepsilon>0\) every such \(H\) is positive definite.
+
+\subsection{Initialization and inheritance}
+At zero initialize at \(\underline\delta=\delta_0\), \(\tau=1\), with
+\(K_5=\{i:|c_i|=a_i\delta_0\}\),
+\(K_6=\{i:0<|c_i|<a_i\delta_0\}\), \(K_7=\{i:c_i=0\}\).
+The basis consists of independent local \((s_i,w_i)\) blocks plus \(\mu\).
+At ridge initialize at \(\delta_R\), \(\tau=-1\), with
+\(K_0=\{i:|x^R_{\varepsilon,i}|>h_i\delta_R\}\),
+\(K_1=\{i:|x^R_{\varepsilon,i}|=h_i\delta_R\}\), and
+\(K_7=\{i:x^R_{\varepsilon,i}=0\}\). The reduced matrix is
+\(M_JQ_{JJ}M_J+(\beta+\varepsilon)I\succ0\).
+If \(\Gamma_\tau=0\), parameter continuation is exhausted; a WBCR relocation
+may still be required to connect distinct endpoint representatives.
+
+At an ordinary breakpoint inherit newly reached regimes by
+\[
+ K_0^{\rm old}\to K_1,\quad K_3^{\rm old}\to K_2,\quad
+ K_3^{\rm old}\to K_4,\quad K_6^{\rm old}\to K_5.
+\]
+Their corresponding basic variables reach zero without changing the old
+regime equations. This preserves nonsingularity until actual reassignment.
+Changes of sign or zero-correlation slack representation must be transformed
+explicitly. An arbitrary optimum need not have the inherited prescribed basis.
+
+\subsection{The single-column ratio test}
+For a nonsingular prescribed basis, write
+\[
+ z_B+d\gamma=h,\qquad h\ge0.
+\]
+The sole nonbasic variable is \(\gamma\). The bound row has \(d_\mu=1\).
+Therefore the exact regime optimum is
+\[
+ \alpha=\min_{d_j>0}\frac{h_j}{d_j}.
+\]
+One simplex pivot with \(\gamma\) entering reaches it. Before that pivot record
+\(\mathcal J=\{j:h_j=0,d_j>0\}\), including variable identities.
+The pivot on row \(r\) yields
+\[
+ \gamma+z_r/d_r=h_r/d_r,\qquad
+ z_j-(d_j/d_r)z_r=h_j-(d_j/d_r)h_r.
+\]
+A zero-ratio pivot changes the basis, not the anchor point. Once \(\gamma\)
+is basic its identity column is not the original blocking test.
+
+\subsection{Individual switches: which guarantees transfer?}
+\begin{longtable}{p{.17\textwidth}p{.35\textwidth}p{.36\textwidth}}
+Switch&Reduced update&Basis guarantee\\\hline
+\(K_2\to K_1\)&\(H+\kappa_i e_ie_i^\top\)&Positive definite in both models.\\
+\(K_1\to K_2\)&\(H-\kappa_i e_ie_i^\top\)&Check rank for WBCRKSI; BCRKSI strict individual blocker preserves rank.\\
+\(K_4\to K_5\)&Delete row/column \(i\)&Positive definite principal restriction.\\
+\(K_5\to K_4\)&Border with \(v=C_{Ji}\), diagonal \(Q_{ii}+\varepsilon-q_i\)&Check Schur complement; BCRKSI strict individual blocker preserves rank.\\
+\end{longtable}
+For the two potentially singular WBCRKSI updates, test
+\[
+ 1-\kappa_i(H^{-1})_{ii},\qquad
+ Q_{ii}+\varepsilon-q_i-C_{iJ}H^{-1}C_{Ji}.
+\]
+Use factorization solves rather than forming an inverse just to evaluate them.
+
+\begin{prop}[Strict individual switches for unperturbed BCRKSI]
+If \(\varepsilon=0\), the anchor parameter is positive, and the old prescribed
+basis is nonsingular, each current strictly blocking individual switch
+preserves nonsingularity.
+\end{prop}
+\begin{proof}
+Restriction and diagonal addition are immediate. For \(K_5\to K_4\), a zero
+Schur complement would give \(a=H^{-1}C_{Ji}\) such that
+\(A_i\theta_i=A_JM_Ja\) and \(a_R=0\). The old equations then imply
+\(s_i=\delta\sum_{j\in L}a_j\). Since \(s_i=\underline\delta\) at the positive
+anchor, that sum is one and \(w_i\equiv0\), contradicting strict blocking.
+For \(K_1\to K_2\), suppose \((H-\beta e_ie_i^\top)a=0\), \(a\ne0\).
+Then \(A_JM_Ja=0\), \(a_{R\setminus\{i\}}=0\), and \(a_i\ne0\).
+Multiplying the old reduced equations by \(a^\top\) gives
+\(a_i u_i+\delta\sum_{j\in L}a_j=0\), because
+\(a^\top\widetilde c_J=0\). At the anchor \(u_i=\underline\delta\), hence
+\(a_i+\sum_La_j=0\), forcing \(t_i=u_i-\delta\equiv0\). Again this contradicts
+strict blocking. Both singular alternatives are excluded.
+\end{proof}
+Sequentially recompute blockers to apply this proposition. It does not prove
+nonsingularity for a simultaneous batch, nor for WBCRKSI. With positive
+\(\varepsilon\), nonsingularity follows from strong convexity for all assignments.
+
+\section{Fixed-size block updates and history reuse}
+Let \(p_i=u_i\), \(r_i=t_i\) on \(J\); let \(p_i=s_i\), \(r_i=w_i\) on \(Z\).
+The letter \(r\) in this subsection is a slack vector, not a regime count.
+Then
+\[
+ Fp+Gr=\widetilde c,\qquad p+Dr+\tau\ell\gamma=\underline\delta\ell,
+ \qquad\gamma+\mu=\Gamma_\tau,
+\]
+where \(\ell_i=h_i\) on \(J\), one on \(Z\);
+\(D_{ii}=-1\) on \(R\), one otherwise;
+\(G_{ii}=\kappa_i\) on \(L\), \(a_i\) on \(K_7\), zero otherwise.
+An active column \(j\) of \(F\) is \(C_{:,j}+(\beta+\varepsilon)e_j\);
+a zero column is \(a_je_j\) on \(K_5,K_6\), and \(-a_je_j\) on \(K_7\).
+Set
+\[
+ S=F-GD^{-1},\quad a_\gamma=-\tau GD^{-1}\ell,\quad
+ b_0=\widetilde c-\underline\delta GD^{-1}\ell.
+\]
+A switch changes only one column of \(S\):
+\[
+ S^+=S+v e_i^\top,\quad a_\gamma^+=a_\gamma+\eta e_i,\quad
+ b_0^+=b_0+\zeta e_i.
+\]
+The signed update table is
+\[
+\begin{array}{c|c|c|c}
+\text{switch}&v&\eta&\zeta\\\hline
+K_1\to K_2&-\kappa_i e_i&-\tau a_i&-\underline\delta a_i\\
+K_2\to K_1&\kappa_i e_i&\tau a_i&\underline\delta a_i\\
+K_5\to K_4&C_{:,i}+(\varepsilon-q_i-a_i)e_i&-\tau a_i&-\underline\delta a_i\\
+K_4\to K_5&-C_{:,i}-(\varepsilon-q_i-a_i)e_i&\tau a_i&\underline\delta a_i
+\end{array}
+\]
+For \(T=S^{-1}\), \(d_p=Ta_\gamma\), \(h_p=Tb_0\), define
+\(k=Tv\), \(l=Te_i\), \(\rho=1+k_i\). If \(\rho\ne0\),
+\[
+\begin{aligned}
+T^+&=T-k(e_i^\top T)/\rho,\\
+d_p^+&=d_p+\eta l-k((d_p)_i+\eta l_i)/\rho,\\
+h_p^+&=h_p+\zeta l-k((h_p)_i+\zeta l_i)/\rho.
+\end{aligned}
+\]
+These follow by eliminating the single changed column of \(I+ke_i^\top\).
+Recover all slack rows from
+\[
+ h_r=D^{-1}(\underline\delta\ell-h_p),\quad
+ d_r=D^{-1}(\tau\ell-d_p),\quad h_\mu=\Gamma_\tau,\ d_\mu=1.
+\]
+Updates are \(O(n^2)\) with a stored inverse or appropriate dense factor
+updates; initial dense elimination is \(O(n^3)\). Implementation should favor
+stable factorizations and refactor if an update is unreliable.
+
+After an accepted step \(\alpha\), recenter the saved pre-pivot dictionary:
+\[
+ \underline\delta^+=\underline\delta-\tau\alpha,\quad
+ h^+=h-d\alpha,\quad\Gamma_\tau^+=\Gamma_\tau-\alpha.
+\]
+This needs no new elimination before representation changes. Changing signs,
+zero-correlation representation, or the number of active columns needs an
+explicit mapped update or refactorization.
+
+\section{Anchor-preserving singular solves and assignment search}
+Write the complete regime equalities as
+\[
+ Ez+a_\gamma\gamma=b,\qquad Ez^0=b,\quad z^0\ge0,
+\]
+where \(E\) excludes the \(\gamma\)-column. A normalized outgoing direction
+is characterized exactly by
+\begin{equation}\label{math:tangent}
+ Ed=-a_\gamma,\qquad d_j\ge0\quad\text{when }z_j^0=0.
+\end{equation}
+A feasible direction yields a positive step
+\[
+ \alpha_{\max}=\min_{d_j<0}\frac{z_j^0}{-d_j}>0,
+\]
+bounded by the \(\mu\)-row. Conversely, any regime-feasible point with positive
+\(\gamma\) yields such a direction by subtracting the anchor and dividing by
+\(\gamma\). This follows directly from linear equalities and nonnegativity.
+If \(E\) is singular, express \(d=d_p+Nv\), \(EN=0\), and solve the remaining
+linear inequalities, or solve \eqref{math:tangent} directly.
+
+A feasible point is a vertex exactly when its positive-support columns in
+\([E\ a_\gamma]\) are independent. If not, no basis represents that exact
+anchor. Never perform support reduction that changes \(x\) under the name
+of preprocessing. An auxiliary direction LP can be solved with its own basis;
+its internal variables are directions, not relocated primal anchors.
+
+Let \(r_b=|K_1\cup K_2|+|K_4\cup K_5|\). There are \(2^{r_b}\) local assignments.
+Use three distinct ledgers: encountered, pending, and conclusively solved.
+\begin{enumerate}
+\item Fast phase: solve the inherited regime. If blocked and an appropriate
+pre-pivot dictionary exists, switch all recorded blockers and repeat.
+\item On a repeated assignment, singular update, or unavailable blocking
+acceleration, search individual alternatives with backtracking and then all
+remaining assignments. Singular regimes must be solved, not discarded.
+\item Return on a validated positive step, or report exhaustive local failure.
+\end{enumerate}
+Tracking bounds distinct assignment solves by \(2^{r_b}\); it does not bound
+simplex pivots. Use an anti-cycling LP solver. Exhaustion proves absence of
+an outgoing local branch from the anchor by the local converse, provided
+all assignment decisions were exact and conclusive.
+
+The two stopping modes are \texttt{FirstPositive} and \texttt{RegimeOptimal}.
+For a nonsingular prescribed basis they coincide. For a general regime solve,
+any returned feasible endpoint can be connected directly to the unchanged
+anchor: both are in the same convex regime polyhedron. No fixed-parameter
+relocation is needed merely because a solver internally changed bases.
+
+\section{Relocation: existence, optional search, and limitations}
+\begin{prop}[An outgoing representative exists]\label{math:representative}
+At any parameter with an admissible one-sided neighborhood, some
+\(\widehat x\in\mathcal S_{\underline\delta,\varepsilon}\) admits an optimal
+straight segment into that neighborhood.
+\end{prop}
+\begin{proof}
+Take \(\delta_k\to\underline\delta\) from the desired side and minimizers \(x_k\).
+Proposition~\ref{math:convex} and comparison with zero bound
+\(\beta\|x_k\|^2\le\|b\|^2\). A subsequence converges to \(\widehat x\).
+Joint continuity and optimality inequalities imply
+\(\widehat x\in\mathcal S_{\underline\delta,\varepsilon}\).
+The solution graph is a finite union of closed polyhedra, one per coordinate
+regime/sign pattern. Some cell contains infinitely many subsequence points,
+hence their limit. Convexity connects that limit to one of the points by an
+optimal affine segment with positive parameter length.
+\end{proof}
+This proves existence for \emph{some} representative, not necessarily the
+chosen anchor. Convexity of the fixed-parameter minimizer set makes the
+segment joining the anchor to \(\widehat x\) optimal throughout.
+
+\subsection{Why WBCRKSI may require relocation}
+For \(A=b=\beta=\omega_1=1\), \(\varepsilon=0\),
+\[
+ \mathcal S_\delta=\begin{cases}
+ \{1/2\},&\delta<1/\sqrt2,\\
+ [0,1/2],&\delta=1/\sqrt2,\\
+ \{0\},&\delta>1/\sqrt2.
+ \end{cases}
+\]
+No continuous function \(x(\delta)\) crosses this event. A relocation from
+\(1/2\) to zero at the fixed threshold connects the graph continuously.
+The WBCRKSI relocation policy is optional. Disabled relocation returns a
+valid partial path and a precise status at such an obstruction. BCRKSI has
+relocation disabled in the baseline version; do not infer a universal
+fixed-anchor existence theorem from the outgoing-representative proposition.
+
+\subsection{Practical versus complete relocation}
+Try cached singular-regime nullspaces and adjacent optimal faces first.
+These are local heuristics unless a completeness proof is supplied. A
+complete fallback uses canonical cells with five coordinate states:
+zero, small positive/negative, large positive/negative. Zero uses the full
+symmetric correlation bound. There are at most \(5^n\) closed cells.
+For each candidate cell use two copies of its constraints:
+\[
+ (x^0,\underline\delta)\in\mathcal C,\qquad
+ (x^1,\underline\delta-\tau\gamma)\in\mathcal C,\quad
+ 0\le\gamma\le\Gamma_\tau.
+\]
+Maximize \(\gamma\). This is an LP; \(x^0\) and \(x^1\) are independent variables.
+A positive result certifies both a relocation destination and an outgoing
+segment. Do not freeze the anchor signs when enumerating these global cells.
+A returned minimizer without an outgoing certificate is insufficient.
+
+\section{The common curve parameter xi}
+% No hyperref dependence is needed; the heading is plain text below.
+Orient storage from ridge toward zero with \(\xi\in[0,\infty)\).
+On every finite segment,
+\[
+ x(\xi)=x_k+(\xi-\xi_k)v_k,\qquad
+ \delta(\xi)=\delta_k+(\xi-\xi_k)\eta_k.
+\]
+Choose \(\eta_k=1\) for parameter progress and zero for relocation. Assign
+positive durations \(\ell_j\) to nontrivial relocations, for example one.
+Set
+\[
+ \xi_R=\delta_R,\qquad \xi_0=\delta_0+\sum_j\ell_j.
+\]
+On \([0,\xi_R]\), take \(x=x^R_\varepsilon\), \(\delta=\xi\).
+After \(\xi_0\), take \(x=0\), \(\delta=\delta_0+\xi-\xi_0\).
+Between them use the accepted segments. Zero-start computation is reversed
+before assigning canonical increasing \(\xi\). Without relocations,
+\(\delta(\xi)=\xi\). Querying a \(\delta\) containing a relocation requires an
+explicit representative-selection rule or returns the relocation interval;
+querying \(\xi\) is single-valued.
+
+\section{Optional extra ridge and what it changes}
+If \(\varepsilon>0\), minimizers are unique and depend continuously on \(\delta\).
+For continuity, bounded minimizers along convergent parameter sequences have
+only the unique limit minimizer as an accumulation point. The finite
+polyhedral graph then yields a continuous piecewise-affine path.
+All proposed regime matrices are positive definite, and relocation is
+unnecessary in exact arithmetic. Cycling of a particular switch heuristic
+is still a separate question; keep the visited-assignment mechanism.
+For fixed \(\delta\), the perturbed minimizers converge as
+\(\varepsilon\downarrow0\) to the minimum-norm unperturbed minimizer, and
+\[
+0\le F_{\delta,0}(x_\varepsilon)-\min F_{\delta,0}
+ \le\varepsilon\|x^*\|^2\quad(x^*\in\mathcal S_{\delta,0}).
+\]
+This follows by comparing regularized objective values; boundedness and
+cluster-point optimality then give the minimum-norm limit.
+Do not promise uniform path approximation across unperturbed jumps.
+
+\section{Algorithms and finite-search guarantees}
+\subsection{Local continuation step: shared algorithm}
+\begin{enumerate}
+\item Freeze the anchor, model coefficients, signs and local boundary pairs.
+Compute \(\Gamma_\tau\). If zero, return parameter-target status (not necessarily
+completion of a required endpoint relocation).
+\item Assemble or update the current regime LP. Verify the anchor lift.
+Reuse an exact-anchor feasible basis if possible, otherwise use the
+anchor-preserving direction formulation or a general rank-aware regime LP.
+\item Save a valid pre-pivot blocking dictionary when available. Solve under
+the requested stopping mode, validating the returned direction/endpoint.
+\item If positive, return the whole optimal connecting segment, endpoint,
+and numerical state. For early-stop output, do not assume it is a breakpoint.
+\item If blocked, apply fast switching; on repetition or failed acceleration
+use backtracking and exhaustive local assignments, never skipping singular LPs.
+\item After all conclusive local failures, return
+\texttt{NoOutgoingDirectionAtAnchor}. A numerical or work-limit failure is
+not conclusive exhaustion.
+\end{enumerate}
+
+\subsection{Full path orchestration}
+\begin{enumerate}
+\item Initialize zero or ridge; include its plateau. Maintain a traversal-order
+segment list and reusable numerical state.
+\item Call the local continuation step. On positive output, record a parameter
+segment, recenter and refresh regimes. Reset anchor-local search ledgers.
+\item On exhaustive failure, use the configured relocation strategy. If
+successful, validate its two points, record a fixed-parameter segment and a
+positive continuation segment. If disabled/inconclusive, return a partial path.
+\item At the target parameter check the terminal representative. If it is
+not the required plateau endpoint, connect it optimally at fixed parameter
+when permitted; otherwise return a terminal-relocation-required status.
+\item Finalize increasing ridge-to-zero \(\xi\), add the final plateau,
+and return a curve with explicit complete/partial/numerical status.
+\end{enumerate}
+
+\subsection{Certified global full-cell variant}
+In this optional expensive policy, any selected canonical cell is optimized
+to its furthest parameter in the chosen direction over the fixed global
+parameter interval. If needed, first relocate to a point in its current
+parameter section. Mark a cell globally exhausted only after reaching its
+true directional parameter extreme, not after failure at one anchor.
+Every positive segment exhausts a distinct cell. Proposition~\ref{math:representative}
+and complete cell enumeration provide progress at any interior parameter.
+Endpoint minimizers can be connected by a final optimal relocation.
+Consequently, with relocation enabled and exact complete LP solves,
+\[
+ N_{\rm parameter}\le5^n,\qquad N_{\rm relocation}\le N_{\rm parameter}+1.
+\]
+The extra one allows the terminal connection to the chosen plateau endpoint.
+These count accepted full-cell segments, not LP pivots or candidate tests.
+The bound does not apply to arbitrary early stopping, artificial segment
+subdivision, or work-limited heuristic relocation. If \(\delta_R=\delta_0\),
+a single endpoint relocation suffices, with no parameter segment.
+
+\section{Optional LARS-like direction strategy}
+This is an alternative strategy for comparison, not a replacement for the
+rank-aware exhaustive engine. At a positive anchor let \(R,I,T\) denote
+strictly large, strictly small, and threshold coordinates; let \(Z_b,Z_s\)
+denote saturated and strictly unsaturated zeros. Seek \(x=\underline x+\alpha v\),
+\(\delta=\underline\delta-\tau\alpha\). Define
+\[
+ U=I\cup T\cup Z_b,\qquad
+ \mathcal K=\{v:v_{Z_s}=0,\ \theta_i v_i\ge0\ (i\in Z_b)\}.
+\]
+The directional problem is the convex piecewise-quadratic program
+\begin{equation}\label{math:dirqp}
+\begin{aligned}
+\min_{v\in\mathcal K}\quad
+ &\|Av\|^2+\varepsilon\|v\|^2+\beta\sum_{i\in R}v_i^2
+ -\sum_{i\in U}q_i v_i^2-2\tau\sum_{i\in U}a_i\theta_i v_i\\
+ &\hspace{12mm}+\sum_{i\in T}\kappa_i\pos{\theta_i v_i+\tau h_i}^{2}.
+\end{aligned}
+\end{equation}
+Introduce epigraph variables for the squared hinges to implement it as a QP.
+Its base quadratic matrix is PSD because it is \(P+\varepsilon I\) plus
+nonnegative diagonal terms.
+
+\begin{prop}[Directional certificate]
+If \eqref{math:dirqp} has a minimizer \(v\), then it supplies an optimal straight
+segment from the anchor for all sufficiently small positive \(\alpha\).
+Conversely an outgoing straight optimal segment has a direction minimizing
+this problem. With \(\varepsilon>0\) the directional problem is coercive on
+its closed feasible cone and has a unique minimizer.
+\end{prop}
+\begin{proof}
+For \(v\in\mathcal K\), expansion of \eqref{math:objective} at fixed \(v\) is
+exact for sufficiently small \(\alpha>0\). Its linear coefficient is independent
+of \(v\); the \(v\)-dependent quadratic coefficient is \eqref{math:dirqp}.
+For a global sufficiency check use the QP KKT conditions: on a threshold,
+\(\theta_i v_i+\tau h_i\) determines the large/small side; its positive part
+provides precisely the corresponding linearized stationarity term.
+On \(Z_b\), complementarity between \(\theta_i v_i\ge0\) and the directional
+residual gives either small-coordinate stationarity or the active side of
+the zero subgradient bound. Strict coordinates keep their regimes locally.
+Thus \eqref{math:kkt} holds on the resulting segment. Necessity follows by
+comparing its exact expansion with that of any fixed feasible competitor
+direction. Positive \(\varepsilon\) gives coercivity and strict convexity.
+\end{proof}
+At \(\varepsilon=0\) the QP may be unbounded below (the scalar WBCRKSI jump
+is an example); it must not be treated as an always-successful direction oracle.
+If solved, select a direction deterministically when nonunique and validate
+its regime certificate. A full step is the first positive event among
+coordinate zero, threshold contact, zero-correlation saturation, and the
+parameter target. Tied events must be processed together. Global termination
+of a heuristic QP-based event strategy is not supplied by this local result.
+
+\section{Validation obligations and claims not made}
+Validate primal equalities, nonnegativity, \eqref{math:kkt}, interval lengths,
+and segment continuity. All equalities above are exact-arithmetic statements;
+floating-point uncertainty requires separate statuses, not false infeasibility.
+
+Do not assert: a universal two-attempt bound; noncycling of an untracked
+switch heuristic; nonsingularity of arbitrary simultaneous unperturbed
+batches; continuity of a single-valued unperturbed WBCRKSI selection through
+all events; that full column rank of \(A\) alone makes WBCRKSI strictly convex;
+or completeness of local relocation without an exhaustive fallback.
+For BCRKSI alone, equal fitted values across minimizers follow from convexity
+of its separable regularizer and strict convexity of the loss in \(Ax\).
+Do not transfer that statement to unperturbed WBCRKSI: its individual inner
+penalties are concave, and its scalar flat interval already has varying \(Ax\).
+Both fixed-parameter solution sets are compact convex polyhedra, since their
+graph sections are finite unions of polyhedra and convex minimizer sets.
+
+\paragraph{Handoff boundary.}
+The paired implementation document is the coding contract. The later
+manuscript and this specification should be reconciled explicitly if their
+notation or formulas change; do not silently import older conversation claims.
+\end{document}

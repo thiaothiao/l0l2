@@ -1,0 +1,243 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Branch-and-bound corrections and extension\\C++20/Eigen Codex implementation handoff}
+\author{Project specification for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Correct the existing experimental BCR branch-and-bound solver and integrate
+WBCR/OTR node bounds through concepts and composition. This specification
+is grounded in the uploaded headers, but the complete build is not available
+here. It does not claim repository edits, successful C++ compilation or tested
+numerical certificates. The mathematical companion supplies correctness
+arguments and exact reduction formulas.
+\end{abstract}
+\tableofcontents
+\section{Entry instructions and inspected implementation}
+Read \texttt{BCR\_WBCR\_OTR\_BB\_mathematics.tex}. Inspect the actual
+repository instructions, public APIs, build targets and tests before changes.
+Relevant uploaded basenames are \texttt{solver.hpp}, \texttt{details.hpp},
+\texttt{bcr.hpp}, \texttt{generic.hpp}, \texttt{directq.hpp},
+\texttt{weightedbcr.hpp}, \texttt{curvature.hpp},
+\texttt{curvaturebounds.hpp}, \texttt{curvatureselection.hpp},
+\texttt{otr.hpp}, \texttt{otrsaddle.hpp} and \texttt{utils.hpp}.
+Resolve their actual repository paths; basename collisions must not cause
+editing the wrong solver. Preserve existing public behavior through adapters
+where correct, and document intentional bug fixes.
+
+Existing CCD already has the concept
+\texttt{CyclicCoordinateDescentImplementationLike}; it is not CRTP.
+The direct-curvature solver already supports canonical kappa, tie/scalar/cache/
+stopping policies, detailed numerical status and evaluation metadata.
+Reuse these components. Do not build a second competing objective/certificate
+implementation or a separate unrelated project.
+
+\section{Mandatory correctness corrections}
+\subsection{Preserve nodes with equal lower bounds}
+In the branch-and-bound solver replace the unique-key container with
+\begin{verbatim}
+std::multiset<Branch, BranchCompare> allBranches;
+\end{verbatim}
+The existing lower-bound comparator may remain: the multiset preserves both
+children with equal bounds. Its begin/extract/emplace/insert operations remain
+compatible with the move-only node design. Reject nonfinite bounds before
+insertion, since NaNs undermine ordering. Deterministic tie ordering may be
+an optional policy using node IDs, not a correctness prerequisite.
+
+\subsection{Unify the node objective and dual certificate}
+The BCR certificate unconditionally includes \(\rho\) on Nonzero-state
+coordinates. The separate node \texttt{relaxationValue} omits that cost when
+the coordinate is near zero. Remove the duplicated inconsistent evaluator
+or make it use exactly the same state-dependent objective as the certificate.
+Selected means paid support in the closed relaxation; the ridge coordinate
+update may return zero, and its rho cost still remains.
+
+The inspected BCR \texttt{detail::relativeGap} is absolute gap divided by
+positive primal, otherwise absolute gap. Weighted BCR uses gap divided by
+\(\max(1,|\text{primal}|)\). Do not reconstruct a dual bound generically
+using \texttt{primal*(1-dualityGap)}. Return the actual primal, absolute
+gap and dual estimate directly, with bound validity metadata.
+
+\subsection{Original-objective upper bounds}
+Current cardinality evaluation ignores coefficients below a numerical
+threshold without zeroing them in loss/ridge terms. Either count actual
+nonzeros or explicitly construct a thresholded vector and evaluate its full
+original objective. Support ridge refitting is an optional candidate policy.
+It may omit selected coordinates because an incumbent is a global candidate;
+do not confuse that candidate with an exact-branch feasible point.
+
+Initialize the returned incumbent vector and intercept consistently with
+the initial upper bound. With a free intercept, use zero coefficients and
+the mean response, evaluating the actual centered residual objective.
+Do not return a default solution object whose objective was never evaluated.
+
+\subsection{Unresolved nodes and termination}
+Do not discard a node when the local gap is positive but no Unknown
+coordinate lies strictly between the numerical zero threshold and delta.
+Refine, retain the node, or branch on another Unknown coordinate. A fallback
+first-Unknown rule suffices for complete support enumeration.
+Do not discard a node solely because a user local-gap threshold was passed
+unless that tolerance pruning is explicitly charged to the reported global
+guarantee. Version one should use the global incumbent-bound criterion.
+
+Replace divisions by ub in gap tests with a mixed absolute/relative test.
+Use an unambiguous iteration budget and preserve frontier bounds at exit.
+Return termination reason, incumbent upper bound, global lower bound and
+certificate strength. Budget exhaustion is not global optimality.
+
+\section{Bound result and policy contracts}
+\begin{small}\begin{verbatim}
+template<class Strategy, class Context, class Workspace>
+concept NodeBoundStrategy = requires(
+    Strategy& s, Context const& c, BoundRequest const& r, Workspace& w) {
+  { s.solve(c, r, w) } -> std::same_as<NodeBoundResult>;
+};
+
+template<class Reducer, class Context, class Workspace>
+concept NodeReductionStrategy = requires(
+    Reducer& s, Context const& c, Workspace& w) {
+  { s.reduce(c, w) } -> std::same_as<ReducedNode>;
+};
+\end{verbatim}\end{small}
+These are sketches: integrate existing scalar/vector/result conventions.
+A node-bound result separates primal point, relaxation primal, numerical
+dual estimate, optional certified lower bound, offsets, node identity,
+model identity, status and optional candidate vectors. Preserve proof
+provenance and the unperturbed original target identity.
+
+The common branch-and-bound engine composes concrete strategies for node
+selection/container, reduction, lower bound, inner solver, outer curvature
+optimization, branching, candidates, accuracy, stopping, numerical reliability,
+parallel execution and observation. Use C++20 concepts/templates/composition,
+no CRTP or virtual strategy hierarchy. Add capability-specific concepts for
+certified bounds and incremental work rather than requiring every solver
+to supply them. Reuse the prior saddle and inner-solver contracts.
+
+\section{Reduction and reconstruction backend}
+\begin{enumerate}
+\item Center A and b once if fitting an intercept. Record column means and
+response mean for reconstruction. Otherwise use original data.
+\item Extract L/F/Z with a stable local-to-global coordinate map.
+\item Factor \(G_F=A_F^\top A_F+\beta I\) and use solves to form/apply
+the reduced \(H_N,c_N,C_N\) from the mathematical companion.
+\item Prefer a quadratic backend to avoid materializing a dense sample-space
+square root. An initial compatibility adapter may form equivalent reduced
+design data with \(R_F^{1/2}\), documenting its setup cost.
+\item If using equivalent least-squares data, disable intercept fitting on
+that inner solve and add \(\rho|F|\) exactly once to primal and dual values.
+The quadratic backend's C-N already contains it and the residual constant.
+\item Reconstruct x-L and x-F, set x-Z exactly zero, and recover the original
+intercept. Evaluate the original candidate independently.
+\end{enumerate}
+Handle F empty, L empty, all-zero/constant columns and rank-deficient designs.
+Beta makes selected and reduced Hessians positive definite; still detect
+numerical conditioning and solve failures. Do not add extra ridge silently.
+
+Caching and factorization updates are replaceable strategies. A selected
+child admits a bordered selected-system update; an excluded child changes
+only the undecided column set. Reuse parent information only after checking
+index maps, model/data identity and residual accuracy. Curvature feasible
+for one reduced Hessian is not automatically feasible for another.
+
+\section{Integrating the existing solver families}
+\paragraph{BCR compatibility.}
+Retain a state-aware BCR node strategy initially, correcting its objective
+and dual result interface. Compare it against reduced BCR point solves.
+
+\paragraph{Direct-q and OTR.}
+Weighted BCR's current certificate rejects nonempty coordinate-state arrays;
+the standalone direct solver also has no corresponding node-state API.
+Use node reduction to make their inner problems unconstrained rather than
+passing unsupported states. Their detailed results expose primal, Fenchel
+gap and numerical dual estimate. Optional outer curvature optimization may
+return the best achieved lower bound without fully solving its saddle problem.
+An outer tangent upper bound is not a node lower bound and cannot prune.
+
+\paragraph{Validator injection.}
+The inspected direct solver forwards its q validator but calls the kappa
+builder with its default validator. The builder itself supports a validator
+argument. Add separate concept-constrained q-domain and kappa-domain policy
+slots or an explicit adapter, because their signatures differ. This preserves
+validation strategy substitution instead of bypassing it for canonical OTR.
+
+\paragraph{Numerical versus certified mode.}
+The current curvature evaluator explicitly labels
+\texttt{numericalDualEstimate} as uncertified and provides a separate
+optional \texttt{certifiedLowerBound}. Do not promote estimates merely
+because KKT convergence passed. In strict mode prune only using certified
+evidence, or a separately proven safe bound such as zero for the original
+nonnegative objective and rho times selected count for a paid-support node.
+If no strong certified backend is available, safe inherited bounds plus
+complete support enumeration remain a fallback. Floating-point incumbent
+upper values and leaf solves also need error control for a rigorous final
+certificate. A practical numerical mode may use estimates but must identify
+its numerical status and conservative reliability policy explicitly.
+
+No positive extra ridge is allowed in an uncorrected lower bound for the
+unperturbed target: it raises the objective. Reject target mismatches or use
+an independently justified correction with a known norm bound.
+
+\section{Search loop and frontier bookkeeping}
+\begin{enumerate}
+\item Initialize incumbent, root and active frontier with valid bounds.
+\item Pop a best-bound node. Keep its bound in the unresolved accounting
+until it is pruned, resolved or replaced by children.
+\item Evaluate/reduce the node and invoke the bound strategy. Strengthen
+the bound with the maximum of inherited and newly valid lower bounds.
+\item Update incumbent from reconstructed and support-refit candidates.
+Prune if the node bound reaches the incumbent with the configured policy.
+\item Resolve an empty-L leaf by paid-support ridge solving. Otherwise
+branch into Zero and Nonzero children, retaining both and inheriting bounds.
+\item On failure use fallback branching/safe bounds, or requeue and return
+an incomplete result. On a budget stop do not lose the popped node.
+\item Compute the global lower bound from every unresolved frontier node,
+including suspended/in-flight work. Stop only with the appropriate gap/status.
+\end{enumerate}
+In a parallel strategy, each worker owns solver/factorization state. Synchronize
+the frontier and incumbent; track in-flight nodes in the global bound. Node
+completion is distinct from worker cancellation. Sequential execution should
+be the initial correctness reference.
+
+\section{Required regression tests}
+\begin{enumerate}
+\item Equal-bound siblings survive insertion into the multiset and both
+subtrees are processed when not pruned.
+\item A Nonzero coordinate at zero still contributes rho in both node
+primal and certificate. Compare absolute and relative-gap reconstructions
+for primal below one, zero and above one.
+\item An unresolved node with no fractional-looking relaxed coefficient
+uses fallback branching instead of disappearing.
+\item Budget and solver-failure exits preserve the global lower bound,
+including the currently processed node. Test zero objective stopping.
+\item Thresholded incumbent coefficients are actually zero and the reported
+objective equals an independent original-objective evaluation.
+\item Reduced versus unreduced paid-node objectives match on random L/F/Z
+partitions, with and without intercept, including empty sets and constants.
+\item Reconstructed candidates match eliminated selected-variable optima.
+Offsets are added once, and node/model/certificate identities agree.
+\item On small n enumerate every support, solve restricted ridge and compare
+the final branch-and-bound optimum and bound history against this reference.
+Include selected zeros, dependent columns and nonzero intercepts.
+\item Substitute BCR, fixed WBCR and OTR bound strategies without modifying
+the search loop. Confirm no saddle upper estimate reaches the pruning API.
+\item Verify strict versus numerical certificate policies and validator
+injection. Test an intentionally invalid curvature and a mismatched target.
+\end{enumerate}
+Run repository-required checks and targeted tests. Test results are not
+claimed by this document generation; the full project build is needed.
+
+\section{Implementation sequence and completion report}
+First correct the existing BCR search, multiset, objectives and explicit
+certificate fields. Next add reduction/reconstruction, then fixed-curvature
+bound adapters, and finally optional optimized WBCR/OTR strategies and
+incremental/parallel policies. Preserve the original solver as a compatibility
+entry point backed by the composed engine where feasible.
+Report actual changed files/APIs, tests, numerical/certified modes, unsupported
+backends and remaining limitations. The uploaded source files have not been
+modified merely by creating this handoff.
+\end{document}

@@ -1,0 +1,203 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{SPCA with BCR, WBCR and OTR engines\\Mathematical results and algorithms}
+\author{Codex project handoff for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Define a common alternating regression--Procrustes SPCA algorithm using only
+our BCR/WBCR/OTR relaxations. Fixed-curvature and optimized-envelope objectives
+are distinguished, with raw-data and covariance equivalence, descent conditions,
+stationarity diagnostics and limitations. Existing L0L2 and Elastic Net engines
+are outside the new implementation scope. This document accompanies the
+implementation handoff and the prior curvature, CCD and saddle specifications.
+\end{abstract}
+\tableofcontents
+\section{Data convention and original sparse target}
+Let X be centered data with n features, Q its chosen Gram matrix and
+\(Q\succeq0\). Use \(Q=X^\top X\), or explicitly rescale the loss
+if covariance normalization is desired. Let \(1\le k\le n\),
+\(U\in\mathbb R^{n\times k}\), \(U^\top U=I\), and
+\(B=[b_1,\ldots,b_k]\in\mathbb R^{n\times k}\).
+U contains orthonormal reconstruction directions; B contains sparse loadings.
+These are not generally the same matrix.
+Fix \(\beta>0\), \(\delta\ge0\), \(\rho=\beta\delta^2\). The reference
+original sparse objective is
+\[
+ J_P(U,B)=\|X-XBU^\top\|_F^2+\beta\|B\|_F^2+\rho\|B\|_0.
+\]
+With an abstract PSD Q, define the reconstruction loss directly as
+\[
+ L_Q(U,B)=\operatorname{tr}(Q)-2\operatorname{tr}(U^\top QB)
+                  +\operatorname{tr}(B^\top QB).
+\]
+It equals the displayed data reconstruction loss for \(Q=X^\top X\).
+Covariance scaling changes the penalty-to-loss ratio unless beta and rho
+are scaled with it. Do not silently mix conventions.
+
+\section{Common curvature penalties}
+Put \(H=Q+\beta I\succ0\), and
+\[
+ \mathcal K_Q=\{\kappa\ge0:H-\diag(\kappa)\succeq0\}.
+\]
+For positive v define
+\[
+ R_v(t)=\begin{cases}
+ 2\sqrt{\rho v}|t|+(\beta-v)t^2,&|t|\le\sqrt{\rho/v},\\
+ \beta t^2+\rho,&|t|\ge\sqrt{\rho/v},
+ \end{cases}\qquad R_0(t)=\beta t^2.
+\]
+For each component j choose fixed feasible curvature \(\kappa^j\).
+The fixed-model relaxed SPCA objective is
+\[
+ J_{\kappa}(U,B)=L_Q(U,B)+\sum_{j=1}^k\sum_iR_{\kappa_i^j}(B_{ij}).
+\]
+The model cases are
+\begin{center}
+\begin{tabular}{c|c}
+BCR&\(\kappa^j=\beta\mathbf1\)\\
+WBCR&\(\kappa^j\in\mathcal K_Q,\ \kappa^j\ge\beta\mathbf1\)\\
+OTR&\(\kappa^j\in\mathcal K_Q\)
+\end{tabular}
+\end{center}
+\begin{proposition}
+For fixed U, the relaxed objective is convex and coercive in B, separable
+by columns. Pointwise \(J_\kappa(U,B)\le J_P(U,B)\).
+\end{proposition}
+\begin{proof}
+The quadratic part in each column combines with the penalty as
+\(b^\top(H-\diag(\kappa))b\) plus separable convex scalar biconjugates
+and a linear term. Matrix feasibility proves convexity. The penalty is at
+least \(\beta t^2\), and reconstruction loss is nonnegative, proving
+coercivity. Scalar comparison with \(\beta t^2+\rho\mathbf1_{t\ne0}\)
+proves the minorant claim.
+\end{proof}
+The contact gap is
+\[
+ J_P-J_\kappa=\sum_{i,j:B_{ij}\ne0}
+ (\sqrt\rho-\sqrt{\kappa_i^j}|B_{ij}|)_+^2.
+\]
+Contact at an alternating solution does not certify global sparse SPCA
+optimality: the constrained U/B problem remains nonconvex.
+
+\section{Loading update and regression engines}
+For fixed U, component j solves
+\[
+ \min_b\; b^\top Qb-2(Q u_j)^\top b+\sum_iR_{\kappa_i^j}(b_i).
+\]
+With data X this is the existing point problem
+\[
+ \min_b\;\|Xb-Xu_j\|^2+\sum_iR_{\kappa_i^j}(b_i),
+\]
+up to the constant \(u_j^\top Qu_j\). Use CCD, BCRKSI or WBCRKSI
+through the existing solver contracts, with finite-curvature/zero-boundary
+support as documented in their handoffs. Center once; no regression intercept
+is fitted in the loading updates.
+
+With only Q supplied, a factor C satisfying \(C^\top C=Q\) and target
+\(Cu_j\) produces exactly the same regression objective. An eigendecomposition
+provides such a factor even when Q is singular. Passing Q itself as an
+ordinary design matrix instead produces \(Q^2\) and is incorrect.
+A quadratic backend can avoid factorization by accepting Q and \(Qu_j\).
+
+\section{Orthogonal Procrustes update}
+For fixed B, penalties are independent of U. Minimize the loss by maximizing
+\(\operatorname{tr}(U^\top QB)\). If
+\[
+ QB=L\Sigma R^\top
+\]
+is a thin SVD with k columns in L, then
+\[
+ \boxed{U=LR^\top}
+\]
+is a global block minimizer. Rank deficiency makes this update nonunique;
+choose a deterministic completion/tie policy. Zero loading columns need
+not be normalized or replaced silently. A reinitialization that changes B
+requires the chosen objective acceptance check.
+
+\section{Optimized-envelope SPCA}
+Choose fixed compact convex domains \(\mathcal D_j\subseteq\mathcal K_Q\).
+They can be WBCR or OTR domains, vertex polytopes, or fixed positive-curvature
+contractions. Define
+\[
+ \widehat R_j(b)=\max_{\kappa\in\mathcal D_j}\sum_iR_{\kappa_i}(b_i),
+\quad J_D(U,B)=L_Q(U,B)+\sum_j\widehat R_j(b_j).
+\]
+For fixed U the column problems are convex and have the minimax form
+\[
+ \min_b\max_{\kappa\in\mathcal D_j}
+ \{b^\top Qb-2(Qu_j)^\top b+\sum_iR_{\kappa_i}(b_i)\}
+ =\max_{\kappa\in\mathcal D_j}\min_b\{\cdots\}.
+\]
+Thus the existing optimized-curvature saddle engine can be the loading solver.
+The domains and penalties must remain fixed during a run for a single
+alternating objective to be defined. Reoptimizing curvature for each new
+target is allowed when it solves the same envelope subproblem, not an
+arbitrarily changed fixed-curvature objective.
+
+\paragraph{Saddle-point recovery is essential.}
+An arbitrary inner minimizer at an outer-optimal curvature need not be a
+minimizer of the envelope: nonunique inner solutions may not form a saddle
+pair. The optimized loading strategy must return a primal envelope candidate
+with a verified saddle gap, or use a primal-recovery/averaging strategy.
+The best outer lower-bound point alone does not establish the loading update.
+
+Independent curvature domains for each column preserve column parallelism.
+Imposing one shared curvature and maximizing the sum of all column penalties
+defines a different coupled envelope; it requires a coupled loading strategy
+and must be labeled separately. Version one uses independent columns.
+
+\section{Alternating algorithm and guarantees}
+\begin{enumerate}
+\item Validate/center/scale data and construct Q or its operator. Initialize U
+from leading eigenvectors of Q. Initialize B and evaluate the selected objective.
+\item Freeze U and solve all loading subproblems with persistent per-column
+workspaces. With approximate solvers, accept updates only after a valid
+nonincrease check for the chosen fixed objective.
+\item Form QB and perform the Procrustes update. Record the objective,
+orthogonality and block optimality residuals.
+\item Stop on declared tolerances, stagnation or budget. Return actual raw
+U/B variables, model/domain identity and termination status.
+\end{enumerate}
+Exact block minimization gives a nonincreasing objective sequence bounded
+below by zero, so objective values converge. This alone does not prove
+convergence of iterates, global optimality or a universal rate. The U block
+is nonconvex, block minimizers can be nonunique, and zero/rank-deficient
+states need explicit policies. Arbitrary inner tolerances do not inherit
+an exact-solve theorem.
+
+For an optimized envelope, a saddle lower bound is not its value at the
+returned primal point. Compute a primal envelope upper bound and compare
+against a valid lower bound on the old point's value to certify decrease,
+or refine the block solve until a suitable descent condition is established.
+Heuristic numeric acceptance may be supported but must be labeled as such.
+
+\section{Diagnostics, output and scope}
+Suggested diagnostics: fixed-model or envelope objective, original sparse
+objective as a diagnostic, reconstruction loss, per-column sparsity, inner
+KKT/gap status, U orthogonality, Procrustes residual and work counts.
+For a stationary U block, the tangent condition can be checked with
+\((I-UU^\top)QB\) and skew part of \(U^\top QB\); stationarity does
+not establish global minimization, so retain the SVD reference check.
+
+Return raw B and U. Normalized columns may be supplied as a separate display
+view with zero-column flags. Normalization changes the penalized objective
+and is not an optimization update. Sparse columns need not be orthogonal;
+their captured variance cannot generally be added as independent eigenvalues.
+For a span-based variance diagnostic, form an orthonormal basis Z of the
+loading span and report \(\operatorname{tr}(Z^\top QZ)\), stating the
+rank threshold and normalization convention. This diagnostic differs from
+the learned reconstruction loss and must be labeled separately.
+
+The full-domain and polytope OTR handoffs define parameter feasibility,
+boundary contraction, point certificates and scalar updates. Their global
+convex-point certificates do not become global SPCA certificates. This
+implementation uses our relaxations only; L0L2 and Elastic Net are excluded.
+\end{document}

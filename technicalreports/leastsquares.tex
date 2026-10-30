@@ -10,6 +10,7 @@
 \usepackage{algpseudocode}
 \usepackage{graphicx}
 \usepackage{xcolor}
+\usepackage{lscape}
 \newcommand\ddfrac[2]{\frac{\displaystyle #1}{\displaystyle #2}}
 %\usepackage[linesnumbered,ruled,vlined]{algorithm2e}
 
@@ -27,320 +28,206 @@
     \maketitle % creates title using information in preamble (title, author, date)
     \tableofcontents
     \section{Linear least squares} % creates a section
-\begin{equation}
-		\label{Ridge_Regularization}
-		(\text{RIDGE}^{\beta})\;
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2
-			+ \beta\left\|x\right\|_2^2\\
-			s.t.&\;x\in\mathbb{R}^n,\\
-		\end{array} 
-		\right.
-    \end{equation}
-		where $\beta> 0$ is a parameter.
+\[
+\label{Ridge_Regularization}
+(\text{RIDGE}^{\beta})\;
+\begin{cases}
+\min & \left\|Ax-b\right\|^2_2+ \beta\left\|x\right\|_2^2,\\
+s.t.&\;x\in\mathbb{R}^n,
+\end{cases}
+\]
+where \(\beta> 0\) is a parameter.\\\\
+Ridge optimality condition is \(2A^T(Ax-b) + 2\beta x = 0\)).
+Let
+\[
+K=A^\top A,\qquad c=A^\top b.
+\]
+The ridge regression solution is
+\[
+x^{RIDGE}=(K+\beta I)^{-1}c.
+\]
     \section{Sparsifying linear least squares} % creates a section
 We use a $l_0$ regularization approach to promote sparse solutions as expressed in the following problem
-		\begin{equation}
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2 + \rho\left\|x\right\|_0 + \beta\left\|x\right\|^2_2  \\
-			s.t.&\;x\in\mathbb{R}^n.\\
-		\end{array} 
-		\right.
-    \end{equation}
-		where $\rho \geq 0$ is a parameter which controls the sparsity of the solutions. \\
-With $\delta := \sqrt{\ddfrac{\rho}{\beta}}$, we have $\rho = \beta\delta^2$. The previous problem  becomes
-\begin{equation}
-		\label{L0_L2_Regularized_Sparse_Approximation}
-		(\mathbb{P}^{\beta, \delta})\;
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2 + \beta\delta^2\left\|x\right\|_0 + \beta\left\|x\right\|^2_2 \\
-			s.t.&\;x\in\mathbb{R}^n.\\
-		\end{array} 
-		\right.
-    \end{equation}
-
-		\section{Relaxation $(\mathbb{Q}^{\beta,\delta})$}
-Replacing $\left\|.\right\|_0 +\frac{1}{\delta^2} \left\|.\right\|^2_2$ by its tightest convex under approximation, its biconjugate, 
-		\[
-			\left(\left\|.\right\|_0 + \frac{1}{\delta^2} \left\|.\right\|_2^2\right)^{**}(x),
-		\]
-		see Le Thi et al., we obtain the following biconjugate relaxation (\textbf{B}i\textbf{C}onjugate \textbf{R}elaxation,  \textbf{BCR} )
-		\[
-		(\mathbb{Q}^{\beta,\delta})\left\{\begin{array}{ll}\min & F(x):=\left\|Ax-b\right\|^2_2 + \beta\delta^2\left(\left\|.\right\|_0 + \frac{1}{\delta^2}\left\|.\right\|_2^2\right)^{**}(x)\\
-		s.t.&\;x\in\mathbb{R}^n.
-		\end{array} \right.
-		\]
-$(\mathbb{Q}^{\beta,\delta})$ is a convex under approximation of $(\mathbb{P}^{\beta,\delta})$ and $(\mathbb{Q}^{\beta,\delta})$ solves $(\mathbb{P}^{\beta,\delta})$ when its solution satisfies particular global optimality conditions (see Le Thi et al.).
-		\[
-			\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}\left\|.\right\|_2^2\right)^{**}(x) = \sum_{i}^{n}\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{**}(x_i),
-		\]
 \[
-\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{**}(x_i)=\ddfrac{1}{\delta^2} x_i^2  - \ddfrac{1}{\delta^2} \left[\left(\delta-\left|x_i\right|\right)^+\right]^2 +1=\left\{ \begin{array}{ll}
- \ddfrac{1}{\delta^2}x_i^2 + 1 &\;\text{if}\;\left|x_i\right|\geq \delta.\\
+\begin{cases}
+\min & \left\|Ax-b\right\|^2_2 + \rho\left\|x\right\|_0 + \beta\left\|x\right\|^2_2,\\
+s.t.&\;x\in\mathbb{R}^n.
+\end{cases}
+\]
+where \(\rho \geq 0\) is a parameter which controls the sparsity of the solutions. \\\\
+With \(\delta = \sqrt{\rho/\beta}\), we have \(\rho = \beta\delta^2\). The previous problem  becomes
+\[
+\label{L0_L2_Regularized_Sparse_Approximation}
+(\mathbb{P}^{\beta, \delta})\;
+\begin{cases}
+\min & P(x;\delta)=\left\|Ax-b\right\|^2_2 + \beta\delta^2\left\|x\right\|_0 + \beta\left\|x\right\|^2_2 \\
+s.t.&\;x\in\mathbb{R}^n.
+\end{cases}
+\]
+\section{BiConjugate Relaxation,  BCR}
+\subsection{Formulation}
+Replacing  \(\left\|.\right\|_0 +\frac{1}{\delta^2} \left\|.\right\|^2_2\) by its tightest convex under approximation, its biconjugate, 
+\[
+	\left(\left\|.\right\|_0 + \frac{1}{\delta^2} \left\|.\right\|_2^2\right)^{**}(x),
+\]
+see Le Thi et al., we obtain the following biconjugate relaxation (\textbf{BCR} )
+\[
+(\mathbb{Q}^{\beta,\delta})\;
+\begin{cases}
+\min & F(x;\delta)=\left\|Ax-b\right\|^2_2 + \beta\delta^2\left(\left\|.\right\|_0 + \frac{1}{\delta^2}\left\|.\right\|_2^2\right)^{**}(x)\\
+s.t.&\;x\in\mathbb{R}^n.
+\end{cases}
+\]
+\((\mathbb{Q}^{\beta,\delta})\) is a convex under approximation of \((\mathbb{P}^{\beta,\delta})\) and \((\mathbb{Q}^{\beta,\delta})\) solves \((\mathbb{P}^{\beta,\delta})\) when its solution satisfies particular global optimality conditions (see Le Thi et al.).
+\[
+\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}\left\|.\right\|_2^2\right)^{**}(x) = \sum_{i}^{n}\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{**}(x_i),
+\]
+\[
+\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{**}(x_i)=\ddfrac{1}{\delta^2} x_i^2  - \ddfrac{1}{\delta^2} \left[\left(\delta-\left|x_i\right|\right)^+\right]^2 +1=
+\begin{cases}
+ \ddfrac{1}{\delta^2}x_i^2 + 1 &\left|x_i\right|\geq \delta,\\
 &\\
  2\ddfrac{1}{\delta}\left|x_i\right|& \text{otherwise}.
-\end{array}
-\right.
+\end{cases}
 \]
-\subsection{Optimality conditions for $(\mathbb{Q}^{\beta,\delta})$}
-The following  form for the optimality conditions are very useful for the theoretical study of the links between the biconjugate relaxation BCR, Ridge, Lasso and ElasticNet.
-\subsubsection{Optimality condition for $(\mathbb{Q}^{\beta,\delta})$}
-The optimality condition for the convex relaxation $(\mathbb{Q}^{\beta,\delta})$ is given by, Le Thi et al.
+\subsection{Optimality conditions}
+The optimality conditions for the convex relaxation \((\mathbb{Q}^{\beta,\delta})\) is given by, Le Thi et al.
 \[
 	-2A^T(Ax-b)\in \beta\delta^2\partial \left(\left\|.\right\|_0 +  \ddfrac{1}{\delta^2} \left\|.\right\|_2^2\right)^{**}(x).
 \]
-As
-\[
-\partial\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{**}(x_i)=\left\{ \begin{array}{ll}
-\Bigg\{2\ddfrac{1}{\delta^2}  x_i\Bigg\}&\;\text{if}\; \left|x_i\right|\geq \delta,\\
-&\\
-\Bigg\{2\ddfrac{1}{\delta} \;\text{sign}(x_i)\Bigg\} &\;\text{if}\; 0<\left|x_i\right|\leq \delta,\\
-&\\
-\Bigg[-2\ddfrac{1}{\delta} , 2\ddfrac{1}{\delta} \Bigg]&\;\text{if}\; x_i=0,
-\end{array}
-\right.
-\]
-the condition becomes
+More explicitly
 \[
 \left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)\;
 \left[A^T(Ax-b)\right]_i\in 
-\left\{ \begin{array}{ll}
-\left\{-\beta x_i\right\}&\;\text{if}\; \left|x_i\right|\geq\delta\\
-\left\{-\delta\beta\;\text{sign}(x_i)\right\} &\;\text{if}\; 0<\left|x_i\right|\leq \delta\\
-\left[-\delta\beta, \delta\beta\right]&\;\text{if}\; x_i=0.
-\end{array}
-\right.
+\begin{cases}
+\left\{-\beta x_i\right\}&\left|x_i\right|\geq\delta,\\
+\left\{-\delta\beta\;\text{sign}(x_i)\right\} & 0<\left|x_i\right|\leq \delta,\\
+\left[-\delta\beta, \delta\beta\right]&x_i=0.
+\end{cases}
 \]
-or
-\[
-\left[A^T(Ax-b) +\beta x\right]_i\in 
-\left\{ \begin{array}{ll}
-\left\{0\right\}&\;\text{if}\; \left|x_i\right|\geq\delta\\
-\left\{\beta x_i-\delta\beta\;\text{sign}(x_i)\right\} &\;\text{if}\; 0<\left|x_i\right|\leq \delta\\
-\left[-\delta\beta, \delta\beta\right]&\;\text{if}\; x_i=0.
-\end{array}
-\right.
-\]
-\begin{thm}
-$x=0$ will be an optimal solution for $(\mathbb{Q}^{\beta,\delta})$ if and only if $\left\|A^Tb\right\|_{\infty}\leq\delta\beta $.
-\end{thm}
-\begin{proof}
-    Direct use of $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$.
-\end{proof}
+\subsection{Parameters regimes}
 \begin{thm}If  $x$ is a solution for $(\mathbb{Q}^{\beta,\delta})$ and $\delta<
-\underset{i\in \text{supp}(x)}{\min}\left|x_i\right|$,\\ then $x$ is a solution for $(\mathbb{Q}^{\beta,\delta^{\prime}})$, for all $\delta^{\prime}$, $\delta\leq \delta^{\prime}\leq \underset{i\in \text{supp}(x)}{\min}\left|x_i\right|$.
+\underset{i\in \operatorname{supp}(x)}{\min}\left|x_i\right|$,\\ then $x$ is a solution for $(\mathbb{Q}^{\beta,\delta^{\prime}})$, for all $\delta^{\prime}$, $\delta\leq \delta^{\prime}\leq \underset{i\in \operatorname{supp}(x)}{\min}\left|x_i\right|$.
 \end{thm}
 \begin{proof}
     Direct use of $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$.
-\end{proof}
-\subsection{Dual of $(\mathbb{Q}^{\beta,\delta})$}
-Lagrangian dual of $(\mathbb{D}^{\beta,\delta})$ is 
+\end{proof}\\\\
+Define
 \[
-		(\mathbb{D}^{\beta,\delta})\;\left\{\begin{array}{ll}
-\max & G(\nu):=-\ddfrac{1}{4}\left\|\nu\right\|^2_2 - b^T\nu - \beta\delta^2\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2\right)^{*}(-\ddfrac{A^T\nu}{\beta\delta^2})\\
-		s.t.&\;\nu\in\mathbb{R}^m.
-		\end{array} \right.
-		\]
-With 
-		\[
-			\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2\right)^{*}(z) = \sum_{i}^{m}\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{*}(z_i),
-		\]
-\[
-			\left(\left|.\right|_0 + \ddfrac{1}{\delta^2}  \left|.\right|_2^2\right)^{*}(z_i) = \left(\ddfrac{\delta^2}{4}z_i^2 - 1\right)^+=\left\{ \begin{array}{ll}
-\ddfrac{\delta^2}{4}z_i^2 - 1 &\;\text{if}\; \left|z_i\right|\geq \ddfrac{2}{\delta}\\
-0& \text{otherwise}.
-\end{array}
-\right.
-		\]
-
-Weak duality holds. As Slater's conditition is satisfied, strong duality holds for $(\mathbb{D}^{\beta,\delta})$.
-\subsubsection{Optimality condition for $(\mathbb{D}^{\beta,\delta})$}
-The optimality condition for the convex program $(\mathbb{D}^{\beta,\delta})$ is given by,
-\[
-	\ddfrac{1}{2}\nu+b\in A\partial (\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2)^{*}(-\ddfrac{A^T\nu}{\beta\delta^2}).
+\delta_{RIDGE,BCR}=
+\min_{i:x_i^{RIDGE}\neq0}
+|x_i^{RIDGE}|,\qquad \delta_{0,BCR}
+=
+\max_i\frac{|c_i|}{\beta}.
 \]
-As
+If \(x^{RIDGE}\neq0\),  \(\delta_{RIDGE,BCR}>0\).\\\\
+If \(x^{RIDGE}=0\),  we take \(\delta_{RIDGE,BCR}=+\infty\).\\\\
+Optimality conditions give us 
 \[
-\partial (\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2)^{*}(z_i)=\left\{ \begin{array}{ll}
-\left\{\ddfrac{\delta^2}{2}z_i\right\}&\;\text{if}\; \left|z_i\right|> \ddfrac{2}{\delta}  \\
-\left\{0\right\} &\;\text{if}\; \left|z_i\right|<  \ddfrac{2}{\delta} \\
-\left[0, \delta\right]&\;\text{if}\; z_i=  \ddfrac{2}{\delta} ,\\
-\left[-\delta, 0\right]&\;\text{if}\; z_i= - \ddfrac{2}{\delta} ,
-\end{array}
-\right.
+x^{RIDGE}\; \text{solution of}\;(\mathbb{Q}^{\beta,\delta})
+\iff
+0\le\delta\le\delta_{RIDGE,BCR}.
 \]
-the condition becomes
 \[
-\left(\underset{opt}{\mathbb{D}^{\beta,\delta}}\right)\;
-\ddfrac{1}{2}\nu+b = Ay,\; 
-y_i\in 
-\left\{ \begin{array}{ll}
-\left\{-\ddfrac{1}{2\beta}\left[A^T\nu\right]_i\right\}&\;\text{if}\; \left|\left[A^T\nu\right]_i\right|> 2\delta\beta\\
-\left\{0\right\} &\;\text{if}\; \left|\left[A^T\nu\right]_i\right|< 2\delta\beta\\
-\left[0, \delta\right]&\;\text{if}\; \left[A^T\nu\right]_i= -2\delta\beta,\\
-\left[-\delta, 0\right]&\;\text{if}\; \left[A^T\nu\right]_i= 2\delta\beta.
-\end{array}
-\right.
+0\; \text{solution of}\;(\mathbb{Q}^{\beta,\delta})
+\iff
+\delta_{0,BCR}\le\delta .
 \]
-\subsubsection{Finding a dual feasible from a primal feasible}
-The previous primal and dual optimality conditions show that if $x$ is a primal solution then $\nu=Ax-b$ is a dual solution.\\ 
-Therefore for an arbitray feasible primal point $x$ we define a dual feasible point $\nu = s\nu_0$,  $\nu_0 = (Ax-b)$. The scalar $s$ will be the argmax of the following 1D convex program:
+The regularization path has three regimes:
+\begin{table}[h!]
+\centering
+\caption{ \(\delta\) parameter regimes}
+\begin{tabular}{|l|r|}
+\hline
+\textbf{Range} & \textbf{Optimal solution} \\ \hline
+\(0\le\delta\le\delta_{RIDGE,BCR}\)        & Ridge regression solution \(x^{RIDGE}\)           \\ \hline
+\(\delta_{RIDGE,BCR}<\delta<\delta_{0,BCR}\)          & Intermediate piecewise-affine path              \\ \hline
+\(\delta_{0,BCR}\le\delta\)        & Zero solution             \\ \hline
+\end{tabular}
+\end{table}
+\subsubsection{Links with Lasso}
 \[
-		\left\{\begin{array}{ll}
-\max & -\ddfrac{1}{4}\left\|\nu_0\right\|^2_2 s^2 - b^T\nu_0 s - \beta\delta^2\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2} \left\|.\right\|_2^2\right)^{*}(-\ddfrac{A^T\nu_0}{\beta\delta^2}s)\\
-		s.t.&\;s\in\mathbb{R},
-		\end{array} \right.
-		\]
-say 
-\[
-		\left\{\begin{array}{ll}
-\max & -\ddfrac{1}{4}\left\|\nu_0\right\|^2_2 s^2 - b^T\nu_0 s - \beta\delta^2\sum_{i=1}^{n} \left(\ddfrac{\left[A^T\nu_0\right]_i^2}{4\delta^2\beta^2}s^2 - 1\right)^+\\
-		s.t.&\;s\in\mathbb{R}.
-		\end{array} \right.
-		\]
-This is a piecewise 1D quadratic convex program. A solution will have necessarily the opposite sign of $b^T\nu_0$.\\
- We will first solve 
-\[
-		\left\{\begin{array}{ll}
-\max & -\ddfrac{1}{4}\left\|\nu_0\right\|^2_2 s^2 + \left|b^T\nu_0\right| s -  \beta\delta^2\sum_{i=1}^{n} \left(\ddfrac{\left[A^T\nu_0\right]_i^2}{4\delta^2\beta^2}s^2 - 1\right)^+\\
-		s.t.&\;s\geq0,
-		\end{array} \right.
-		\]
-and then update the sign of $s$.
-\subsubsection{Duality gap}
-$G(\nu)$ lower bounds $F(x)$ and the corresponding duality gap
-\[
-\eta := F(x) - G(\nu)
+\label{Lasso_Regularization}
+(\text{LASSO}^{\gamma})\;
+\begin{cases}
+\min & \left\|Ax-b\right\|^2_2 + \gamma\left\|x\right\|_1\\
+s.t.&\;x\in\mathbb{R}^n.
+\end{cases}
 \]
-is always nonnegative from weak duality. $x$ is no more than $\eta$-suboptimal. At the optimum the gap is zero from strong duality.
-\subsection{Theoretical links with Ridge and Lasso}
-\subsubsection{Theoretical links with Ridge}
-Recall
-\begin{equation}
-		(\text{RIDGE}^{\beta})\;
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2 + \beta\left\|x\right\|_2^2\\
-			s.t.&\;x\in\mathbb{R}^n.\\
-		\end{array} 
-		\right.
-    \end{equation}
-Ridge optimality condition ($2A^T(Ax-b) + 2\beta x = 0$) can be written as
-\[
-\left(\underset{opt}{\text{RIDGE}^{\beta}}\right)
-\left[A^T(Ax-b)\right]_i\in 
-\left\{ 
--\beta x_i\right\}.
-\]
-\begin{thm}A $\text{RIDGE}$ is always a $(\mathbb{Q}^{\beta,\delta})$.\\\\
-More precisely, assume $A$ has no null column,
-\begin{enumerate}
-\item If $x$ is a solution for $(\text{RIDGE}^{\beta})$,\\ then $x$ is a solution for $(\mathbb{Q}^{\beta,\delta})$ for all $\delta\leq \underset{i}{\min}\left|x_i\right|$.
-\item If $x$ is a solution for $(\mathbb{Q}^{\beta,\delta})$ and $\delta\leq \underset{i}{\min}\left|x_i\right|$,\\ then $x$ is a solution for $(\text{RIDGE}^{\beta})$.
-\end{enumerate}
-\end{thm}
-\begin{proof}
-    Direct use of $\left(\underset{opt}{\text{RIDGE}^{\beta}}\right)$ and $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$.
-\end{proof}
-\subsubsection{Theoretical links with Lasso}
-\begin{equation}
-		\label{Lasso_Regularization}
-		(\text{LASSO}^{\gamma})\;
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2 + \gamma\left\|x\right\|_1\\
-			s.t.&\;x\in\mathbb{R}^n.\\
-		\end{array} 
-		\right.
-    \end{equation}
 Lasso optimality condition can be written as
 \[
 \left(\underset{opt}{\text{LASSO}^{\gamma}}\right)\;\left[A^T(Ax-b)\right]_i\in 
-\left\{ \begin{array}{ll}
-\left\{-\ddfrac{\gamma}{2}\;\text{sign}(x_i)\right\} &\;\text{if}\; x_i\neq 0\\
-\left[-\ddfrac{\gamma}{2}, \ddfrac{\gamma}{2}\right]&\;\text{if}\; x_i =0.
-\end{array}
-\right.
+\begin{cases}
+\left\{-\ddfrac{\gamma}{2}\;\text{sign}(x_i)\right\} & x_i\neq 0,\\
+\left[-\ddfrac{\gamma}{2}, \ddfrac{\gamma}{2}\right]& x_i =0.
+\end{cases}
 \]
-\begin{thm} A $\text{LASSO}$ is always a $(\mathbb{Q}^{\beta,\delta})$.\\\\
+\begin{thm} A \(\text{LASSO}\) is always a \((\mathbb{Q}^{\beta,\delta})\).\\\\
 More precisely,
 \begin{enumerate}
-\item If $x$ is a solution for $(\text{LASSO}^{\gamma})$,\\ then  $x$ is a solution for $(\mathbb{Q}^{\ddfrac{\gamma}{2\delta},\delta})$ for all $\delta\geq
-\underset{i\in\text{supp}(x)}{\max}\left|x_i\right|$.
-\item If $x$ is a solution for $(\mathbb{Q}^{\beta,\delta})$ and $\delta\geq\underset{i\in\text{supp}(x)}{\max}\left|x_i\right|$, \\ then $x$ is a solution for $(\text{LASSO}^{2\delta\beta})$.
+\item If \(x\) is a solution for \((\text{LASSO}^{\gamma})\),\\then  \(x\) is a solution for \((\mathbb{Q}^{\ddfrac{\gamma}{2\delta},\delta})\) for all \(\delta\geq
+\underset{i\in\operatorname{supp}(x)}{\max}\left|x_i\right|\).
+\item If  \(x\) is a solution for \((\mathbb{Q}^{\beta,\delta})\) and \(\delta\geq\underset{i\in\operatorname{supp}(x)}{\max}\left|x_i\right|\), \\then  \(x\) is a solution for \((\text{LASSO}^{2\delta\beta})\).
 \end{enumerate}
 \end{thm}
 \begin{proof}
-    Direct use of $\left(\underset{opt}{\text{LASSO}^{\gamma}}\right)$ and $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$.
+    Direct use of \(\left(\underset{opt}{\text{LASSO}^{\gamma}}\right)\) and \(\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)\).
 \end{proof}
-\subsubsection{From Ridge to Lasso. How navigate $(\mathbb{Q}^{\beta,\delta})$}
-Consider $(\text{RIDGE}^{\beta})$, for a $\beta>0$. (Assume $A$ has no null column)\\ Define 
-\[
-\delta_{\text{RIDGE}^{\beta}}:=\underset{i\in\text{supp}(x^{\text{RIDGE}^{\beta}})}{\min} \left|x^{\text{RIDGE}^{\beta}}_i\right|.
-\]
-Let us analyze $\delta$s values.\\
+\subsubsection{From Ridge to Lasso. How navigate \((\mathbb{Q}^{\beta,\delta})\)}
+Let us analyze \(\delta\)s values, \(\delta>\delta_{RIDGE,BCR}\).\\
 \\
-We already have $x^{\text{RIDGE}^{\beta}}$ solution of  $(\mathbb{Q}^{\beta,\delta})$ for all $\delta\leq\delta_{\text{RIDGE}^{\beta}}$.\\\\
-We will consider $\delta_{\text{RIDGE}^{\beta}} > \delta$.\\
-\\
-From inequality $F(x^{\mathbb{Q}^{\beta,\delta}}) \leq F(0)$, we deduce
+From inequality \(F(x^{\mathbb{Q}^{\beta,\delta}}) \leq F(0)\), we deduce
 \[
   \left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\leq\left\|x^{\mathbb{Q}^{\beta,\delta}}\right\|_{1}  \leq\ddfrac{1}{2\delta\beta}F(0),\forall\;i.
 \]
-So it suffices to constrain $\ddfrac{1}{2\delta\beta}F(0)\leq \delta$ to ensure $\left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\leq \delta,$ for all $i$.\\\\
-So $x^{\mathbb{Q}^{\beta,\delta}}$ is a solution of $( \text{LASSO}^{2\delta\beta})$,  for all $\delta > \max\left\{\sqrt{\ddfrac{1}{2\beta}F(0)},  \delta_{\text{RIDGE}^{\beta}}\right\}$.\\
+So it suffices to constrain \(\ddfrac{1}{2\delta\beta}F(0)\leq \delta\) to ensure \(\left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\leq \delta,\) for all \(i\).\\\\
+So \(x^{\mathbb{Q}^{\beta,\delta}}\) is a solution of \(( \text{LASSO}^{2\delta\beta})\),  for all \(\delta > \max\left\{\sqrt{\ddfrac{1}{2\beta}F(0)},  \delta_{RIDGE,BCR}\right\}\).\\
 \\
 Define 
 \[
-\delta_{\text{RIDGE}^{\beta},\text{LASSO}} :=\inf\left\{\delta  >  \delta_{\text{RIDGE}^{\beta}}:\;x^{\mathbb{Q}^{\beta,\delta}}\; \text{is a solution of }( \text{LASSO}^{2\delta\beta})\right\}.
+\delta_{BCR,LASSO} =\inf\left\{\delta  >  0:\;x^{\mathbb{Q}^{\beta,\delta}}\; \text{is a solution of }( \text{LASSO}^{2\delta\beta})\right\}.
 \]
 We also have necessarily  
-\[\rho_{\text{RIDGE}^{\beta},\text{LASSO}}\leq\max\left\{\sqrt{\ddfrac{1}{2\beta}F(0)},  \delta_{\text{RIDGE}^{\beta}}\right\}.
+\[\delta_{BCR,LASSO}\le\max\left\{\sqrt{\ddfrac{1}{2\beta}F(0)},  \delta_{RIDGE,BCR}\right\}.
 \]
-\begin{thm} 
-\begin{enumerate}
-\item When $\delta$ moves from $ \delta_{\text{RIDGE}^{\beta}}$ to $\delta_{\text{RIDGE}^{\beta},\text{LASSO}}$ , $(\mathbb{Q}^{\beta,\delta})$ moves from $\text{RIDGE}$ to $\text{LASSO}$.
-\begin{itemize}
-\item before $ \delta_{\text{RIDGE}^{\beta}}$, $(\mathbb{Q}^{\beta,\delta})$ is a $\text{RIDGE}$,
-\item after $ \delta_{\text{RIDGE}^{\beta},\text{LASSO}}$, $(\mathbb{Q}^{\beta,\delta})$ is a $\text{LASSO}$.
-\end{itemize}
-\item When $\delta$ moves strictly between $ \delta_{\text{RIDGE}^{\beta}}$ and $\delta_{\text{RIDGE}^{\beta},\text{LASSO}}$ , $(\mathbb{Q}^{\beta,\delta})$ cannot be a $\text{RIDGE}$ nor a $\text{LASSO}$.\\
-The components of $x^{\mathbb{Q}^{\beta,\delta} }$ satisfy $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$
+So,\\\\
+\(
+\delta_{BCR,LASSO}< \delta \implies
+x^{\mathbb{Q}^{\beta,\delta}}\) is a solution for \(( \text{LASSO}^{2\delta\beta})\).\\\\
+\(\delta_{RIDGE,BCR}< \delta < \delta_{BCR,LASSO} \implies
+x^{\mathbb{Q}^{\beta,\delta}}\) is not a solution for \(( \text{LASSO}^{2\delta\beta})\) nor  \((\text{RIDGE}^{\beta})\). The components of $x^{\mathbb{Q}^{\beta,\delta} }$ satisfy $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}}\right)$
 \[
 \left[A^T(Ax^{\mathbb{Q}^{\beta,\delta}}-b)\right]_i\in 
-\left\{ \begin{array}{ll}
-\left\{-\beta x^{\mathbb{Q}^{\beta,\delta}}_i\right\}&\;\text{if}\; \left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\geq \delta\\
-\left\{-\delta\beta\;\text{sign}(x^{\mathbb{Q}^{\beta,\delta}}_i)\right\} &\;\text{if}\; 0<\left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\leq \delta\\
-\left[-\delta\beta, \delta\beta\right]&\;\text{if}\; x^{\mathbb{Q}^{\beta,\delta}}_i=0.
-\end{array}
-\right.
+\begin{cases}
+\left\{-\beta x^{\mathbb{Q}^{\beta,\delta}}_i\right\}&\left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\geq \delta,\\
+\left\{-\delta\beta\;\operatorname{sign}(x^{\mathbb{Q}^{\beta,\delta}}_i)\right\} &0<\left|x^{\mathbb{Q}^{\beta,\delta}}_i\right|\leq \delta,\\
+\left[-\delta\beta, \delta\beta\right]&x^{\mathbb{Q}^{\beta,\delta}}_i=0.
+\end{cases}
 \]
-\end{enumerate}
-\end{thm}
-The second point of the previous proposition highlights the mixing role (on the components of $x$) played by $(\mathbb{Q}^{\beta,\delta} )$. The first line of the optimality condition is for RIDGE, with $\beta$, and the followings are for LASSO,  with $\gamma:=2\delta\beta$. The value $\delta=\ddfrac{\gamma}{2\beta}$ defines a trade-off line on the coordinates value.
-\subsection{Mixing roles: $(\mathbb{Q}^{\beta,\delta} )$  vs $(\text{ELASTICNET}^{\beta^{\prime},\gamma})$}
-\subsubsection{Theoretical links with ElasticNet}
-\begin{equation}
-		\label{ElasticNet_Regularization}
-		(\text{ELASTICNET}^{\beta^{\prime},\gamma})\;
-		\left\{
-		\begin{array}{ll}\min & \left\|Ax-b\right\|^2_2 + \beta^{\prime}\left\|x\right\|_2^2 + \gamma\left\|x\right\|_1\\
-			s.t.&\;x\in\mathbb{R}^n.\\
-		\end{array} 
-		\right.
-    \end{equation}
+This highlights the mixing role (on the components of \(x\)) played by \((\mathbb{Q}^{\beta,\delta} )\). The first line of the optimality condition is for RIDGE, with \(\beta\), and the followings are for LASSO,  with \(\gamma=2\delta\beta\). The value \(\delta=\ddfrac{\gamma}{2\beta}\) defines a trade-off line on the coordinates value.\\\\
+QUESTION: Could \(]\delta_{RIDGE,BCR};\delta_{BCR,LASSO}[\) interval be empty?
+\subsubsection{Mixing roles: BCR vs ELASTICNET}
+\[
+\label{ElasticNet_Regularization}
+(\text{ELASTICNET}^{\beta^{\prime},\gamma})\;
+\begin{cases}
+\min & \left\|Ax-b\right\|^2_2 + \beta^{\prime}\left\|x\right\|_2^2 + \gamma\left\|x\right\|_1\\
+s.t.&\;x\in\mathbb{R}^n.\\
+\end{cases}
+\]
 ElasticNet optimality condition can be written as
 \[
 \left(\underset{opt}{\text{ELASTICNET}^{\beta^{\prime},\gamma}}\right)\;\left[2A^T(Ax-b)\right]_i\in 
-\left\{ \begin{array}{ll}
-\left\{-2\beta^{\prime} x_i -\gamma\;\text{sign}(x_i)\right\} &\;\text{if}\; x_i\neq 0\\
-\left[-\gamma,  \gamma\right]&\;\text{if}\; x_i =0.
-\end{array}
-\right.
+\begin{cases}
+\left\{-2\beta^{\prime} x_i -\gamma\;\operatorname{sign}(x_i)\right\} & x_i\neq 0,\\
+\left[-\gamma,  \gamma\right]&x_i =0.
+\end{cases}
 \]
-\begin{thm} $x$ is a common solution for $(\text{ELASTICNET}^{\beta^{\prime},\gamma})$ and $(\mathbb{Q}^{\beta,\delta} )$ if and only if 
-$x$ is a solution of $(\text{ELASTICNET}^{\beta^{\prime},\gamma})$ or $(\mathbb{Q}^{\beta,\delta} )$ and 
+\begin{thm} \(x\) is a common solution for \((\text{ELASTICNET}^{\beta^{\prime},\gamma})\) and \((\mathbb{Q}^{\beta,\delta} )\) if and only if 
+ \(x\) is a solution of \(\text{ELASTICNET}^{\beta^{\prime},\gamma})\) or \((\mathbb{Q}^{\beta,\delta} )\) and 
 one of the following conditions holds:
 \begin{enumerate}
-    \item there exists $C_1$, such that
+    \item there exists \(C_1\), such that
 \[\left|x_i\right|=C_1,\forall\;i,\;x_i\neq0,
 \]
 \[C_1 \geq \delta,\;\beta=\beta^{\prime} + \ddfrac{\gamma}{2C_1}.
@@ -350,20 +237,825 @@ one of the following conditions holds:
 \]
 \[C_2 \leq \delta,\;\delta\beta=\ddfrac{\gamma}{2}+\beta^{\prime} C_2.
 \]
-    \item there exist $C_1$ and $C_2$, $C_2 \leq C_1$, such that
+    \item there exist \(C_1\) and \(C_2\), \(C_2 \leq C_1\), such that
 \[\left|x_i\right|=C_1\;\text{or}\;C_2,\forall\;i,\;x_i\neq0,
 \]
 \[ \delta = \ddfrac{C_1(\gamma+2\beta^{\prime} C_2)}{\gamma+2\beta^{\prime} C_1},\;\delta\beta=\ddfrac{\gamma}{2}+\beta^{\prime} C_2.
 \]
 \end{enumerate}\end{thm}
 \begin{proof}
-    Use $\left(\underset{opt}{\text{ELASTICNET}^{\beta^{\prime},\gamma}}\right)$,  $\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}} \right)$ and compare solutions.
+    Use \(\left(\underset{opt}{\text{ELASTICNET}^{\beta^{\prime},\gamma}}\right)\),  \(\left(\underset{opt}{\mathbb{Q}^{\beta,\delta}} \right)\) and compare solutions.
 \end{proof}
-\section{Solving $(\mathbb{Q}^{\beta,\delta})$}
+\subsection{Dual}
+Lagrangian dual of \((\mathbb{Q}^{\beta,\delta})\) is 
+\[
+(\mathbb{D}^{\beta,\delta})\;
+\begin{cases}
+\max & G(\nu)=-\ddfrac{1}{4}\left\|\nu\right\|^2_2 - b^T\nu - \beta\delta^2\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2\right)^{*}(-\ddfrac{A^T\nu}{\beta\delta^2})\\
+s.t.&\nu\in\mathbb{R}^m.
+\end{cases}
+\]
+With 
+\[
+\left(\left\|.\right\|_0 + \ddfrac{1}{\delta^2}  \left\|.\right\|_2^2\right)^{*}(z) = \sum_{i}^{m}\left(\left|.\right|_0 + \ddfrac{1}{\delta^2} \left|.\right|_2^2\right)^{*}(z_i),
+\]
+\[
+\left(\left|.\right|_0 + \ddfrac{1}{\delta^2}  \left|.\right|_2^2\right)^{*}(z_i) = \left(\ddfrac{\delta^2}{4}z_i^2 - 1\right)^+=
+\begin{cases}
+\ddfrac{\delta^2}{4}z_i^2 - 1 & \left|z_i\right|\geq \ddfrac{2}{\delta},\\
+0& \text{otherwise}.
+\end{cases}
+\]
+Weak duality holds. As Slater's conditition is satisfied, strong duality holds for \((\mathbb{D}^{\beta,\delta})\).
+\subsubsection{Finding a dual feasible from a primal feasible}
+The previous primal and dual optimality conditions show that if \(x\) is a primal solution then \(\nu=Ax-b\) is a dual solution.\\ 
+Therefore for an arbitray feasible primal point \(x\) we define a dual feasible point \(\nu = s\nu_0\),  \(\nu_0 = (Ax-b)\). The scalar \(s\) will be the argmax of the following 1D piecewise quadratic convex program:
+\[
+\begin{cases}
+\max & -\ddfrac{1}{4}\left\|\nu_0\right\|^2_2 s^2 - b^T\nu_0 s - \beta\delta^2\sum_{i=1}^{n} \left(\ddfrac{\left[A^T\nu_0\right]_i^2}{4\delta^2\beta^2}s^2 - 1\right)^+\\
+s.t.&\;s\in\mathbb{R}.
+\end{cases}
+\]
+\subsubsection{Duality gap}
+$G(\nu)$ lower bounds $F(x)$ and the corresponding duality gap
+\[
+\eta := F(x) - G(\nu)
+\]
+is always nonnegative from weak duality. $x$ is no more than $\eta$-suboptimal. At the optimum the gap is zero from strong duality.
+\section{Weighted BiConjugate Relaxation, WBCR}
+This approach gives a separable construction of convex lower bounds that incorporates part of the least-squares curvature into each coordinate's biconjugate.\\\\
+More importantly, each full joint biconjugate has a closed form, and their sum is convex. We can derive the resulting relaxation explicitly.////
+AI assisted for the development of the work: GPT-6.1 Sol Minimal.
+\subsection{Construction}
+Consider
+\[
+P(x;\delta)=\|Ax-b\|_2^2+\sum_{i=1}^n r(x_i),\qquad r(t;\delta)=\beta \left|t\right|_2^2+\beta\delta^2\,\left|t\right|_0.
+\]
+The uniform allocation \(1/n\) is one possible choice. We can introduce weights
+\[
+w_i\ge0,\qquad \sum_{i=1}^n w_i=1.
+\]
+For each \(i=1,\ldots,n\), define
+\[
+\Phi_{i,w}(x;\delta)=w_i\|Ax-b\|_2^2+r(x_i;\delta).
+\]
+Then
+\[
+P(x;\delta)=\sum_{i=1}^n\Phi_{i,w}(x;\delta).
+\]
+The proposed relaxation is
+\[
+\mathcal B_w(x;\delta)=\sum_{i=1}^n\Phi_{i,w}^{**}(x;\delta),
+\]
+the biconjugate is with respect to full \(x\in\mathbb{R}^n\).\\\\
+Since each \(\Phi_{i,w}^{**}(.;\delta)\) is convex and satisfies \(\Phi_{i,w}^{**}(.;\delta)\le\Phi_{i,w}(.;\delta)\),
+\[
+\mathcal B_w(.;\delta)\le P^{**}(.;\delta)\le P(.;\delta).
+\]
+Thus \(\mathcal B_w(.;\delta)\) is a valid convex relaxation of the original sparse regression objective.
+\subsection{Closed form of each biconjugate}
+Let \(A_i\) denote column \(i\) of \(A\), and \(A_{-i}\) the matrix obtained by deleting that column.\\\\
+Define the orthogonal projector
+\[
+\Pi_{-i}=I-A_{-i}A_{-i}^{\dagger}.
+\]
+The effective curvature is
+\[
+\kappa_{i,w}=\beta+w_i d_i,\qquad
+d_i=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|^2.
+\]
+Define the corresponding threshold
+\[
+\tau_{i,w}(\delta)=\delta\sqrt{\frac{\beta}{\kappa_{i,w}}}.
+\]
+Then the full joint biconjugate is
+\[
+\Phi_{i,w}^{**}(x;\delta)
+=
+w_i\|Ax-b\|_2^2+p_{i,w}(x_i;\delta),
+\]
+where
+\[
+p_{i,w}(t;\delta)= \beta t^2+ \beta\delta^2\theta_{1/\tau_{i,w}(\delta)}(t),
+\]
+\[
+\theta_s(t)=
+\begin{cases}
+2s|t|-s^2t^2
+&|t|\le 1/s,\\[3pt]
+1,
+&|t|> 1/s,
+\end{cases}
+=2s|t|-s^2t^2+(s|t|-1)_+^2.
+\]
+the hard-threshold operator.\\\\
+Notice that \(\kappa_{i,w}\) depends on the part of \(A_i\) that cannot be represented by the other columns.
+\subsection{Sum of the biconjugates}
+Summing  joint biconjugates gives
+\[
+\mathcal B_w(x;\delta)= \|Ax-b\|_2^2+\sum_{i=1}^n p_{i,w}(x_i;\delta)= 
+\|Ax-b\|_2^2+
+\beta\|x\|_2^2+
+\beta\delta^2\sum_{i=1}^n\theta_{1/\tau_{i,w}(\delta)}(x_i).
+\]
+Although the coordinatewise terms \(\theta_{\tau_{i,w}(\delta)}\) are concave over part of their domains, the complete function \(\mathcal B_w(.;\delta)\) is convex by construction. This creates a family of tractable convex relaxations.
+\subsection{Comparison with BCR}
+Recall the separable biconjugate relaxation
+\[
+F(x;\delta)=\|Ax-b\|^2+
+\sum_{i=1}^n
+\begin{cases}
+2\beta\delta|x_i|,
+&|x_i|\le\delta,\\
+\beta x_i^2+\beta\delta^2,
+&|x_i|\ge\delta.
+\end{cases}
+\]
+Equivalently
+\[
+F(x;\delta)=\|Ax-b\|^2+\beta\|x\|_2^2+
+\beta\delta^2
+\sum_{i=1}^n\theta_{1/\delta}(x_i).
+\]
+Although the coordinatewise terms \(\theta_{\delta}\) are concave over part of their domains, the complete function \(F(.;\delta)\) is convex by construction.\\\\
+Since  \(\tau_{i,w}(\delta) \le \delta\), each coordinatewise contribution in \(\mathcal B_w(.;\delta)\) is at least the corresponding convexified regularizer, i.e.
+\[
+\theta_{1/\delta} \le \theta_{1/\tau_{i,w}(\delta)},\qquad \forall i.
+\]
+Therefore,
+\[
+F(.;\delta)\le\mathcal B_w(.;\delta)\le P^{**}(.;\delta)\le P(.;\delta).
+\]
+The construction is never weaker than the original BCR relaxation. It can be strictly stronger whenever at least one column \(A_i\) has a nonzero component orthogonal to the span of the other columns.
+\subsubsection{When is the improvement strict?}
+The improvement depends on
+\[
+d_i=\|\Pi_{-i}A_i\|_2^2.
+\]
+If
+\[
+A_i\in\operatorname{Range}(A_{-i}),
+\]
+then \(d_i=0\), so
+\[
+\kappa_{i,w}=\beta,\qquad \tau_{i,w}=\delta.
+\]
+In that case,
+\[
+\Phi_{i,w}^{**}(x;\delta)=
+w_i\|Ax-b\|^2+r^{**}(x_i;\delta).
+\]
+Hence the construction does not improve the BCR contribution for that coordinate.\\\\
+Conversely, when \(d_i>0\), the effective curvature increases, the threshold decreases, and the convex envelope becomes tighter for sufficiently small nonzero values of \(x_i\).\\\\
+In particular, if \(A\) has full column rank, then \(d_i>0\) for every \(i\), and the relaxation is strictly stronger than \(F(.;\delta)\) at points having at least one coordinate satisfying \(0<|x_i|<\delta\).
+\subsection{Computational consequences}
+The quantities \(d_i\) can be computed once before optimization.\\\\
+For full-column-rank \(A\), with \(K=A^\top A\),
+\[
+\boxed{
+d_i=\frac1{(K^{-1})_{ii}}.
+}
+\]
+For rank-deficient \(A\), use the projection definition instead.\\\\
+Once \(\kappa_{i,w}\) and \(\tau_{i,w}\) have been calculated, evaluating \(\mathcal B_w(.;\delta)\) and its subgradients is inexpensive.\\\\
+For example, away from zero and the thresholds, the gradient component is
+\[
+\frac{\partial\mathcal B_w(.;\delta)}{\partial x_i}
+=
+2[A^\top(Ax-b)]_i+
+\begin{cases}
+2\delta\sqrt{\beta\kappa_{i,w}}\operatorname{sign}(x_i)
+-2(\kappa_{i,w}-\beta)x_i,
+&0<|x_i|<\tau_{i,w}(\delta),\\[3pt]
+2\beta x_i,&|x_i|\ge\tau_{i,w}(\delta).
+\end{cases}
+\]
+This can be incorporated into first-order methods or coordinate descent.
+\subsection{Optimality conditions}
+Recall that
+\[
+\kappa_{i,w}=\beta+w_i d_i,\qquad
+d_i=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|^2,
+\]
+and define
+\[
+\tau_{i,w}(\delta)=\delta\sqrt{\frac{\beta}{\kappa_{i,w}}}.
+\]
+The weighted relaxation is
+\[
+\mathcal B_w(x;\delta)
+=
+\|Ax-b\|^2+\sum_{i=1}^{n} p_{i,w}(x_i;\delta),
+\]
+where
+\[
+p_{i,w}(t;\delta)=
+\begin{cases}
+2\delta\sqrt{\beta\kappa_{i,w}}|t|
+-(\kappa_{i,w}-\beta)t^2,
+&|t|\le\tau_{i,w}(\delta),\\[3pt]
+\beta t^2+\beta\delta^2,
+&|t|\ge\tau_{i,w}(\delta).
+\end{cases}
+\]
+Because \(\mathcal B_w\) is convex, the first-order condition 
+\[
+0\in\partial\mathcal B_w(x;\delta)
+\]
+is necessary and sufficient for global optimality.\\\\
+For \(t\neq0\), the derivative of \(p_{i,w}\) is
+\[
+p_{i,w}'(t;\delta)=
+\begin{cases}
+2\delta\sqrt{\beta\kappa_{i,w}}\operatorname{sign}(t)
+-2(\kappa_{i,w}-\beta)t,
+&0<|t|<\tau_{i,w}(\delta),\\[3pt]
+2\beta t,&|t|\ge\tau_{i,w}(\delta).
+\end{cases}
+\]
+In the inner region, equality with \(2\beta t\) requires
+\[
+\delta\sqrt{\beta\kappa_{i,w}}\operatorname{sign}(t)
+=\kappa_{i,w} t,
+\]
+which gives
+\[
+|t|=\delta\sqrt{\frac{\beta}{\kappa_{i,w}}}
+=\tau_{i,w}(\delta).
+\]
+Thus the optimality condition is
+\[
+\left[A^T(Ax-b)\right]_i\in 
+\begin{cases}
+\left\{-\beta x_i\right\},&|x_i|\ge\tau_{i,w}(\delta),\\[3pt]
+\left\{-\delta\sqrt{\beta\kappa_{i,w}}\operatorname{sign}(x_i)
++(\kappa_{i,w}-\beta)x_i\right\},
+&0<|x_i|\le\tau_{i,w}(\delta),\\[3pt]
+[-\delta\sqrt{\beta\kappa_{i,w}},
+\delta\sqrt{\beta\kappa_{i,w}}],&x_i=0.
+\end{cases}
+\]
+\subsubsection{A Global optimality condition for the initial \(l_0\) problem}
+Let
+\[
+P(x;\delta)
+=\|Ax-b\|^2+\beta\|x\|^2+\beta\delta^2\|x\|_0,
+\]
+and suppose
+\[
+x^*\in\arg\min_x\mathcal B_\omega(x;\delta).
+\]
+If
+\[
+\boxed{
+x_i^*\ne0
+\ \Longrightarrow\
+|x_i^*|\ge h_i\delta
+=\delta\sqrt{\frac{\beta}{\beta+\omega_i d_i}},
+}
+\]
+then
+\[
+\boxed{x^*\in\arg\min_x P(x;\delta).}
+\]
+Proof. At every nonzero coordinate satisfying this condition, the WBCR penalty equals
+\[
+\beta(x_i^*)^2+\beta\delta^2.
+\]
+At zero, both penalties vanish. Consequently,
+\[
+\mathcal B_\omega(x^*;\delta)=P(x^*;\delta).
+\]
+Since \(\mathcal B_\omega(.;\delta)\) is a global lower bound of \(P(.;\delta)\), for every \(y\),
+\[
+P(y;\delta)
+\ge\mathcal B_\omega(y;\delta)
+\ge\mathcal B_\omega(x^*;\delta)
+=P(x^*;\delta).
+\]
+Thus \(x^*\) is globally optimal. \(\square\)
+\subsection{Parameters regimes}
+There is always an interval of positive values of \(\delta\) for which the ridge regression solution also minimizes \(\mathcal B_w(x;\delta)\), assuming fixed \(\beta>0\) and fixed weights \(w\). In fact, we can characterize that interval exactly.\\\\
+Ridge optimality condition ($2A^T(Ax-b) + 2\beta x = 0$) can be written as
+\[
+\left[A^T(Ax-b)\right]_i\in 
+\left\{ 
+-\beta x_i\right\}.
+\]
+Define
+\[
+\delta_R(w)=
+\min_{i:x_i^R\neq0}
+|x_i^R|\sqrt{\frac{\kappa_{i,w}}{\beta}},\qquad \delta_0(w)
+=
+\max_i\frac{|c_i|}{\sqrt{\beta\kappa_{i,w}}}.
+\]
+If \(x^R\neq0\), the minimum defining \(\delta_R(w)\) is over a finite nonempty set of strictly positive numbers, so  \(\delta_R(w)>0\).\\\\
+If \(x^R=0\), it minimizes \(\mathcal B_w\) for every \(\delta\ge0\), and we can take \(\delta_R(w)=+\infty\).\\\\
+Optimality conditions give us 
+\[
+x^R\in\arg\min_x\mathcal B_w(x;\delta)
+\iff
+0\le\delta\le\delta_R(w).
+\]
+\[
+0\in\arg\min_x\mathcal B_w(x;\delta)
+\iff
+\delta_0(w)\le\delta .
+\]
+\subsubsection{What happens as \(\delta\) increases?}
+The regularization path has three regimes: see table
+\begin{table}[h!]
+\centering
+\caption{ \(\delta\) parameter regimes}
+\begin{tabular}{|l|r|}
+\hline
+\textbf{Range} & \textbf{Optimal solution} \\ \hline
+\(0\le\delta\le\delta_R(w)\)        & Ridge regression solution \(x^R\)           \\ \hline
+\(\delta_R(w)<\delta<\delta_0(w)\)          & Intermediate piecewise-affine path              \\ \hline
+\(\delta_0(w)\le\delta\)        & Zero solution             \\ \hline
+\end{tabular}
+\end{table}
+\subsubsection{Effect of the weights}
+Since
+\[
+\delta_R(w)=
+\min_{i:x_i^R\neq0}
+|x_i^R|\sqrt{1+\frac{w_i d_i}{\beta}},\qquad \delta_0(w)
+=
+\max_i\frac{|c_i|}{\beta}\frac{1}{\sqrt{1+\frac{w_i d_i}{\beta}}}.
+\]
+we have
+\[
+\delta_{R, BCR}\le \delta_R(w), \qquad \delta_0(w)\le\delta_{0, BCR}.
+\]
+Thus the weighted relaxation can preserve the ridge solution over a larger interval of \(\delta\) than the original separable BCR relaxation. The same holds for the zero solution. This provides an analytically computable starting interval for an exact homotopy algorithm.
+\subsection{Optimal weights}
+\subsubsection{Optimizing the distribution of the quadratic loss}
+The most interesting next step is to choose the weights \(w_i\) to maximize the resulting lower bound on the global minimum,
+\[
+\max_{\substack{w\ge0\\\sum_iw_i=1}}
+\min_{x\in\mathbb R^n}\mathcal B_w(x).
+\]
+This could produce a tighter relaxation than uniform splitting while retaining the closed-form structure of each coordinatewise full joint biconjugate.\\\\
+For the weighted biconjugate relaxation \(\mathcal B_w\), we can interchange the maximum over \(w\) and the minimum over \(x\).\\\\
+More precisely, for fixed \(\beta>0\) and \(\delta>0\),
+\[
+\max_{w\in\Delta_n}\min_{x\in\mathbb R^n}\mathcal B_w(x;\delta)
+=
+\min_{x\in\mathbb R^n}\max_{w\in\Delta_n}\mathcal B_w(x;\delta)
+\]
+where
+\[
+\Delta_n=\left\{w\in\mathbb R_+^n:\sum_{i=1}^n w_i=1\right\}.
+\]
+The essential reason is that \(\mathcal B_w\) is convex in \(x\) and concave in \(w\). This is the key property needed for minimax interchange.
+\subsubsection{Apply the minimax theorem}
+We have:
+\begin{itemize}
+\item \(\Delta_n\) is nonempty, convex, and compact.
+\item \(\mathbb R^n\) is convex.
+\item For every \(w\), \(\mathcal B_w(\cdot)\) is continuous and convex.
+\item For every \(x\), \(\mathcal B_{\cdot}(x)\) is continuous and concave.
+\end{itemize}
+Therefore, Sion's minimax theorem applies and yields
+\[
+\max_{w\in\Delta_n}\inf_{x\in\mathbb R^n}\mathcal B_w(x)
+=
+\inf_{x\in\mathbb R^n}\max_{w\in\Delta_n}\mathcal B_w(x).
+\]
+Furthermore, because \(\beta>0\), the functions are coercive in \(x\), so the infima are attained. The maxima are attained because \(\Delta_n\) is compact and the corresponding value functions are upper semicontinuous.\\\\
+Hence
+\[
+\max_{w\in\Delta_n}\min_x\mathcal B_w(x)
+=
+\min_x\max_{w\in\Delta_n}\mathcal B_w(x).
+\]
+\subsubsection{Saddle-point characterization}
+There exists a saddle point \((x^*,w^*)\) satisfying
+\[
+\mathcal B_w(x^*)
+\le
+\mathcal B_{w^*}(x^*)
+\le
+\mathcal B_{w^*}(x)
+\]
+for every \(x\in\mathbb R^n\) and \(w\in\Delta_n\).\\\\
+Thus
+\[
+x^*\in\arg\min_x\mathcal B_{w^*}(x),
+\]
+and
+\[
+w^*\in\arg\max_{w\in\Delta_n}\mathcal B_w(x^*).
+\]
+The first problem can be solved using the cyclic coordinate descent algorithm.\\\\
+The second problem is a concave maximization over a simplex, which is a convex optimization problem in the standard sense.
+\subsubsection{The resulting convex relaxation}
+Define
+\[
+\widehat{\mathcal B}(x;\delta)
+=\max_{w\in\Delta_n} \mathcal B_w(x;\delta).
+\]
+Then
+\[
+\widehat{\mathcal B}(.;\delta)\le P^{**}(.;\delta)\le P(.;\delta),\qquad \min_x\widehat{\mathcal B}(x;\delta)
+\le\min_xP(x;\delta).
+\]
+\section{Optimized Threshold Relaxation, OTR}
+\[
+\mathcal G_s(x;\delta)= 
+\|Ax-b\|_2^2+
+\beta\|x\|_2^2+
+\beta\delta^2\sum_{i=1}^n\theta_{s_i}(x_i).
+\]
+\[
+\mathcal G_s(.;\delta)\le P(.;\delta),\; \forall s\ge 0.
+\]
+**Yes. Without requiring \(s\in\mathcal S(\delta)\), we can choose finite thresholds so that every global minimizer of the original sparse problem also minimizes \(\mathcal G_s\).** The price is that \(\mathcal G_s\) is generally nonconvex.
+
+Let
+\[
+H=A^\top A+\beta I,\qquad \rho=\beta\delta^2,\qquad\delta>0.
+\]
+A sufficient choice is
+\[
+\boxed{s_i\ge\sqrt{\frac{H_{ii}}{\rho}}
+=\frac{\sqrt{\|A_i\|^2+\beta}}{\sqrt\beta\,\delta}
+\quad\text{for every }i.}
+\]
+
+For this choice,
+\[
+\boxed{
+\min_y\mathcal G_s(y;\delta)=\min_yP^{\beta,\delta}(y),
+\qquad
+\arg\min P^{\beta,\delta}\subseteq\arg\min\mathcal G_s.
+}
+\]
+
+----Proof
+
+**1. The inner coordinate pieces are concave.**
+
+Fix all coordinates except \(y_i=t\). On each interval
+\[
+[-1/s_i,0],\qquad[0,1/s_i],
+\]
+the quadratic coefficient of \(\mathcal G_s\) is
+\[
+H_{ii}-\rho s_i^2\le0.
+\]
+Thus any point strictly inside either interval can be replaced by an endpoint without increasing the objective.
+
+Applying this successively to all coordinates produces \(\widehat y\) such that
+\[
+\widehat y_i=0
+\quad\text{or}\quad
+|\widehat y_i|\ge1/s_i,
+\qquad
+\mathcal G_s(\widehat y)\le\mathcal G_s(y).
+\]
+At that point the relaxation is exact:
+\[
+\mathcal G_s(\widehat y)=P^{\beta,\delta}(\widehat y).
+\]
+Therefore, for every \(y\),
+\[
+\mathcal G_s(y)\ge P^{\beta,\delta}(\widehat y)
+\ge\min P^{\beta,\delta}.
+\]
+Together with \(\mathcal G_s\le P^{\beta,\delta}\), this proves equality of minimum values.
+
+**2. Every original minimizer lies in the exact region.**
+
+Let \(x^*\) minimize \(P^{\beta,\delta}\). On its support, ridge stationarity holds. Comparing \(x^*\) with the point obtained by setting coordinate \(i\) to zero gives
+\[
+H_{ii}(x_i^*)^2\ge\rho.
+\]
+Hence
+\[
+|x_i^*|\ge\sqrt{\frac{\rho}{H_{ii}}}\ge\frac1{s_i}
+\qquad(x_i^*\ne0).
+\]
+Consequently,
+\[
+\mathcal G_s(x^*)=P^{\beta,\delta}(x^*)
+=\min\mathcal G_s.
+\]
+\(\square\)
+
+With **strict inequalities** \(s_i>\sqrt{H_{ii}/\rho}\), the inner pieces are strictly concave, excluding global minimizers strictly inside them. We then obtain the stronger statement
+\[
+\boxed{\arg\min\mathcal G_s=\arg\min P^{\beta,\delta}.}
+\]
+
+So removing the convexity restriction permits an **exact continuous, generally nonconvex reformulation** of the sparse problem.
+\[
+\mathcal S(\delta)= \{s\ge 0:\; \mathcal G_s(.;\delta)\;\text{convex}\}.
+\]
+\(\mathcal S(\delta)\) contains at least \(\mathcal (1/\delta,..., 1/\delta)\) and \(\mathcal (1/\tau_{1,w}(\delta),..., 1/\tau_{n,w}(\delta))\).
+\[
+\mathcal G_s(.;\delta)\le P^{**}(.;\delta)\le P(.;\delta),\; \forall s \in \mathcal S(\delta).
+\]
+\begin{thm} \(\mathcal S(\delta)\) is a compact convex set. More precisely, for \(\beta>0\) and \(\delta>0\),
+\[
+\mathcal S(\delta)=
+\left\{s\in\mathbb R_+^n:
+A^\top A+\beta I-\beta\delta^2\operatorname{Diag}(s_1^2,\ldots,s_n^2)\succeq0
+\right\}.
+\]
+\end{thm}
+\begin{proof}
+Recall
+\[
+\theta_{s_i}(x_i)
+=2s_i|x_i|-s_i^2x_i^2+(s_i|x_i|-1)_+^2.
+\]
+Writing
+\[
+M(s)=A^\top A+\beta I-\beta\delta^2\operatorname{Diag}(s_i^2),
+\]
+gives
+\[
+\mathcal G_s(x;\delta)
+=x^\top M(s)x-2b^\top Ax+\|b\|^2
++\beta\delta^2\sum_i
+\left[2s_i|x_i|+(s_i|x_i|-1)_+^2\right].
+\]
+The terms in brackets are convex, so \(M(s)\succeq0\) is sufficient.
+It is also necessary: on an open region where every \(x_i>0\) and \(s_ix_i<1\), the Hessian of \(\mathcal G_s\) is exactly \(2M(s)\).
+Now take \(s,t\in\mathcal S(\delta)\) and \(\lambda\in[0,1]\). The identity
+\[
+\begin{aligned}
+M(\lambda s+(1-\lambda)t)
+={}&\lambda M(s)+(1-\lambda)M(t)\\
+&+\beta\delta^2\lambda(1-\lambda)
+\operatorname{Diag}\big((s_i-t_i)^2\big)
+\succeq0
+\end{aligned}
+\]
+proves that \(\mathcal S(\delta)\) is convex.\\\\
+It also has the semidefinite representation
+\[
+s\ge0,\qquad
+\begin{pmatrix}
+A^\top A+\beta I & \sqrt{\beta}\,\delta\,\operatorname{Diag}(s)\\
+\sqrt{\beta}\,\delta\,\operatorname{Diag}(s)&I
+\end{pmatrix}\succeq0.
+\]
+Thus \(\mathcal S(\delta)\) is a compact convex set described by a linear matrix inequality.
+\end{proof}
+\subsubsection{Optimized Threshold Relaxation}
+\[
+V(\delta):=
+\max_{s\in\mathcal S(\delta)}
+\min_{x\in\mathbb R^n}\mathcal G_s(x;\delta).
+\]
+For \(\beta>0\) and \(\delta>0\), this is a convex–concave saddle-point problem, and the maximum and minimum can be interchanged.\\\\
+Let
+\[
+\rho=\beta\delta^2,\qquad Q=A^\top A+\beta I,
+\]
+so that
+\[
+\mathcal S(\delta)=
+\{s\ge0:Q-\rho\operatorname{Diag}(s_i^2)\succeq0\}.
+\]
+By definition, \(x\mapsto\mathcal G_s(x;\delta)\) is convex for every feasible \(s\).\\\\
+For fixed \(x\), write
+\[
+\theta_{s_i}(x_i)=1-(1-s_i|x_i|)_+^2.
+\]
+This is concave in \(s_i\ge0\). Consequently,
+\[
+s\longmapsto\mathcal G_s(x;\delta)
+\]
+is continuous and concave.\\\\
+Since \(\mathcal S(\delta)\) is compact and convex, minimax equality gives
+\[
+\max_{s\in\mathcal S(\delta)}\min_x\mathcal G_s(x;\delta)
+=
+\min_x\max_{s\in\mathcal S(\delta)}\mathcal G_s(x;\delta).
+\]
+Moreover,
+\[
+\mathcal G_s(x;\delta)\ge
+\|Ax-b\|^2+\beta\|x\|^2,
+\]
+so coercivity ensures attainment of the minimum. A saddle point therefore exists.
+\subsubsection{The resulting convex relaxation}
+Define
+\[
+\widehat{\mathcal G}(x;\delta)
+=\max_{s\in\mathcal S(\delta)}\mathcal G_s(x;\delta).
+\]
+Then
+\[
+\widehat{\mathcal G}(.;\delta)\le P^{**}(.;\delta)\le P(.;\delta).
+\]
+Because the Weighted Biconjugate Relaxations correspond to feasible threshold vectors,
+\[
+\min_x\widehat{\mathcal B}(x;\delta)\le \min_x\widehat{\mathcal G}(x;\delta)
+\le\min_xP(x;\delta).
+\]
+Thus optimizing over \(\mathcal S(\delta)\) gives a bound at least as strong as optimizing the weights.
+\section{Recursive BiConjugate Relaxation, RBCR}
+Consider
+\[
+P(x)=\|Ax-b\|_2^2+\sum_{i=1}^n r(x_i),\qquad r(t)=\beta \left|t\right|_2^2+\beta\delta^2\,\left|t\right|_0.
+\]
+Start with
+\[
+G_0(x)=\|Ax-b\|_2^2,
+\]
+\[
+G_1(x)=\big(G_{0}(.)+r(._1)\big)^{**}(x).
+\]
+The biconjugate is always taken jointly with respect to all \(n\) coordinates.\\\\
+Define recursively
+\[
+G_k(x)=\big(G_{k-1}(.)+r(._k)\big)^{**},
+\qquad k=1,\ldots,n.
+\]
+\(G_n\) obtained by successively adding and jointly biconjugating all \(n\) coordinate regularizers.\\\\
+This is the sequential joint convexification of the sparse ridge-regression objective.
+\section{Cyclic coordinate descent solutions}
+\[
+\qquad
+a_i=\|A_i\|_2^2
+\]
+\subsubsection{Efficient implementation using residual updates}
+Recomputing the partial residual \(r_i\) from scratch would be expensive. Instead, maintain the global residual
+\[
+e=b-Ax.
+\]
+Before updating coordinate \(i\),
+\[
+r_i=e+A_ix_i,
+\]
+so
+\[
+c_i=A_i^\top e+a_ix_i.
+\]
+After computing \(x_i^{\mathrm{new}}\), let
+\[
+\Delta_i=x_i^{\mathrm{new}}-x_i.
+\]
+Update the residual
+\[
+e\leftarrow e-A_i\Delta_i,
+\qquad
+x_i\leftarrow x_i^{\mathrm{new}}.
+\]
+This avoids recomputing \(Ax\) at every coordinate.
+\begin{algorithm}[H]
+        \caption{Cyclic Coordinate Descent Algorithm: CCDA}
+        \label{alg:ccd}
+        \begin{algorithmic}[1] % [1] adds line numbering
+	 \State Input: \(A,b,\beta,\delta\), and additional inputs, initial point \(x^{(0)}\), tolerance \(\epsilon\).
+	  \State Precompute \(a_i\) and additional precomputes for every coordinate.
+            \State Initialize \(x=x^{(0)}\) and \(e=b-Ax\).
+	\State For \(i=1,\ldots,n\), calculate \(c_i=A_i^\top e+a_ix_i\).
+	\State Compute \(x_i^{\mathrm{new}}\).
+	\State Update the residual.
+	\State After the full sweep, evaluate the optimality residual and repeat until convergence.
+        \end{algorithmic}
+    \end{algorithm}
+\subsection{BCR}
+\[
+x_i^{\mathrm{new}}=
+\begin{cases}0& \left|c_i\right|\leq \delta\beta,\\
+\operatorname{sign}(c_i)\ddfrac{\left|c_i\right| - \delta\beta}{ a_i} & \delta\beta <\left|c_i\right|\leq \delta(a_i+\beta),\\
+\ddfrac{c_i}{a_i+\beta} &\delta(a_i+\beta) \leq \left|c_i\right|.
+\end{cases}
+\]
+\subsection{WBCR}
+\subsubsection{Additional input}
+\[
+\begin{aligned}
+\sum_iw_i&=1,\;w_i\ge0.
+\end{aligned}
+\]
+\subsubsection{Additional precomputes}
+\[
+\begin{aligned}
+d_i&=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|_2^2,\\
+\kappa_{i,w}&=\beta+w_id_i,\\
+q_{i,w}&=\kappa_{i,w}-\beta=w_id_i,\\
+\tau_{i,w}&=\delta\sqrt{\frac{\beta}{\kappa_{i,w}}},\\
+\lambda_{i,w}&=\kappa_{i,w}\tau_{i,w},\\
+h_{i,w}&=a_i-q_{i,w}\ge0,\\
+T_{i,w}&=\lambda_{i,w}+h_{i,w}\tau_{i,w}=(a_i+\beta)\tau_{i,w}.
+\end{aligned}
+\]
+\subsubsection{Coordinate update}
+\[
+x_i^{\mathrm{new}}=
+\begin{cases}
+0,
+& |c_i|\le\lambda_{i,w},\\[5pt]
+\operatorname{sign}(c_i)
+\dfrac{|c_i|-\lambda_{i,w}}{h_{i,w}},
+&\lambda_{i,w}<|c_i|<T_{i,w},\quad h_{i,w}>0,\\[10pt]
+\dfrac{c_i}{a_i+\beta},
+&|c_i|\ge T_{i,w}.
+\end{cases}
+\]
+\subsubsection{Degenerate coordinates: \(h_{i,w}=0\)}
+ In floating-point arithmetic, very small positive \(h_{i,w}\) may require special care. It is preferable to evaluate the threshold comparisons before performing division by \(h_{i,w}\).
+\[
+x_i^{\mathrm{new}}=
+\begin{cases}
+0,&|c_i|<\lambda_{i,w},\\
+c_i/(a_i+\beta),&|c_i|>\lambda_{i,w},\\
+\in \left[
+0,\operatorname{sign}(c_i)\tau_{i,w}
+\right],&|c_i|=\lambda_{i,w}
+\end{cases}
+\]
+For a deterministic implementation, selecting \(t=0\) is valid.
+\subsubsection{Exact optimality residual}
+\[
+g=A^\top(Ax-b)=-A^\top e.
+\]
+\[
+R_i(x)=
+\begin{cases}
+\operatorname{sign}(g_i)(|g_i|-\lambda_{i,w})_+,
+&x_i=0,\\[4pt]
+g_i+\lambda_{i,w}\operatorname{sign}(x_i)-q_{i,w}x_i,
+&0<|x_i|<\tau_{i,w},\\[4pt]
+g_i+\beta x_i,
+&|x_i|\ge\tau_{i,w}.
+\end{cases}
+\]
+Then
+\[
+R(x)=0
+\iff
+x\in\arg\min\mathcal B_w.
+\]
+A practical stopping rule is
+\[
+\|R(x)\|_\infty
+\le
+\epsilon\max\{1,\|A^\top b\|_\infty\}.
+\]
+The equivalence is exact in arithmetic; a small nonzero residual is a numerical stationarity criterion rather than, by itself, a certified objective-gap bound.
+\subsubsection{Additional computational complexity}
+The projection quantities \(d_i\) require additional preprocessing, but they are independent of \(\delta\) and can be reused along the entire regularization path.\\\\
+For full-column-rank \(A\),
+\[
+d_i=\frac{1}{[(A^\top A)^{-1}]_{ii}}.
+\]
+In practice, these values should be computed using a matrix factorization rather than explicitly forming the inverse.
+\subsubsection{Warm starts along the \(\delta\)-path, \(\delta_R(w)<\delta<\delta_0(w)\)}
+For increasing \(\delta\), initialize CCD at \(x^R\) and use the preceding solution as the starting point for each subsequent value. Similarly, when tracing from large \(\delta\) toward zero, start at \(x=0\).
+\subsubsection{A useful acceleration: active-set CCD}
+Most coordinates may be zero, particularly for large \(\delta\).\\\\
+Define the active set
+\[
+S=\{i:x_i\ne0\}.
+\]
+An efficient implementation can alternate between restricted sweeps over \(S\) and full scans of the zero-coordinate optimality conditions.\\\\
+A zero coordinate needs to be reconsidered only if
+\[
+|A_i^\top e|>\lambda_{i,w}.
+\]
+This suggests a working-set implementation:
+\begin{enumerate}
+\item Optimize the current active coordinates.
+\item Check inactive coordinates for violations.
+\item Add violating coordinates to the working set.
+\item Repeat until the full optimality residual satisfies the tolerance.
+\end{enumerate}
+The resulting method is especially attractive for large, sparse regression problems.
+\section{Path following solutions}
+\subsection{BCR}
 Let $\beta>0$ and let us denote by $x^{\beta}(\delta)$ a solution for $(\mathbb{Q}^{\beta,\delta})$. The solution set with respect to $\delta$ is called the path and can be expressed as 
 \[
 	\textbf{PATH}^{\beta}:= \left\{x^{\beta}(\delta):\;\delta\geq 0\right\}.
 \] 
+When solutions are nonunique, this path selects one optimal solution at each \(\delta\); it does not enumerate every minimizer.\\\\
+The reason is that, for any fixed coordinate regimes and signs, the BCR optimality conditions are linear equalities and inequalities in \((x,\delta)\). Their feasible set is a polyhedron. There are finitely many regimes, so the complete solution graph is a finite union of polyhedra and admits a finite piecewise affine selection even when the matrix in the previous answer is singular.\\\\
+The full path has the form
+\[
+x_\beta(\delta)=
+\begin{cases}
+x^{\rm RIDGE},&0\le\delta\le\delta_{\rm RIDGE, BCR},\\
+a_k+\delta d_k,&\delta_k\le\delta\le\delta_{k+1},\\
+0,&\delta\ge\delta_{\rm 0, BCR},
+\end{cases}
+\]
+with suitable choices at shared endpoints.\\\\
+If \(A^\top b=0\), simply choose \(x_\beta(\delta)=0\) everywhere.\\\\
+To compute the intermediate segments:
+\begin{itemize}
+\item Fix a valid regime and solve its linear optimality equations for an affine branch.
+\item Continue until a regime inequality becomes an equality.
+\item Update the regimes and continue; handle singular systems and tied events through the polyhedral constraints.
+\end{itemize}
 \subsubsection{Computing a new solution on the path from a known one}
 Here we will consider that we have $(\mathbb{Q}^{\beta,\underline{\delta}})$, $\underline{\delta}>0$ and a corresponding solution $\underline{x}:=x^{\beta}(\underline{\delta})$.\\
 \\
@@ -388,31 +1080,101 @@ Let us define the following partition of the indices $i$, $i=1,..., n$.
 \right.
 \end{array} 
 \]
+\(\underline{\mathbb{K}}_1\), \(\underline{\mathbb{K}}_2\), \(\underline{\mathbb{K}}_4\), and \(\underline{\mathbb{K}}_5\)
+initialization is as follows:
+\begin{itemize}
+\item \(\underline{\mathbb{K}}_1\) contains indices than came from the previous \(\underline{\mathbb{K}}_0\).
+\item \(\underline{\mathbb{K}}_4\)contains indices than came from the previous \(\underline{\mathbb{K}}_3\).
+\end{itemize}
 Let $\tau\in\left\{-1, +1\right\}$ given and consider the following polyhedra
+\begin{landscape}
 \[
-\begin{array}{lrrrrll}
-(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_0\\
-(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_1\\
-(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&+\beta\underline{\theta}_it_i&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_2\\
-(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&+\beta\underline{\theta}_it_i&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_3\\
-(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{red}{u_i}&&&+\beta\underline{\theta}_it_i&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_4\\
-(A^TA\underline{M})_iu&&+\beta\underline{\theta}_i\textcolor{green}{s_i}&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_5\\
-(A^TA\underline{M})_iu&&+\beta\underline{\theta}_i\textcolor{green}{s_i}&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_6\\
-(A^TA\underline{M})_iu&&-\beta\underline{\theta}_i\textcolor{green}{s_i}&&+\beta\underline{\theta}_iw_i&=(A^Tb)_i&i\in\underline{\mathbb{K}}_7\\
-u_i&+\tau\gamma&&-\textcolor{green}{t_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_0\\
-u_i&+\tau\gamma&&-\textcolor{red}{t_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_1\\
-u_i&+\tau\gamma&&+\textcolor{red}{t_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_2\\
-u_i&+\tau\gamma&&+\textcolor{green}{t_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_3\\
-u_i&+\tau\gamma&&+\textcolor{green}{t_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_4\\
-&\tau\gamma&+s_i&&+\textcolor{red}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_5\\
-&\tau\gamma&+s_i&&+\textcolor{green}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_6\\
-&\tau\gamma&+s_i&&+\textcolor{green}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_7\\
-u_i&&&&&=0&i\in\underline{\mathbb{K}}_5\\
-u_i&&&&&=0&i\in\underline{\mathbb{K}}_6\\
-u_i&&&&&=0&i\in\underline{\mathbb{K}}_7\\
-&&&&&\\
-u\geq0&\gamma\geq0&s\geq0&t\geq0&w\geq0&.\\
+\begin{array}{l|l|l|l|l|l|l|l|l|l|l|l|l|l|ll}
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_0\\
+\hline
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_1\\
+\hline
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&+\beta\underline{\theta}_it_i&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_2\\
+\hline
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&&+\beta\underline{\theta}_it_i&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_3\\
+\hline
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{red}{u_i}&&&&&&&&&+\beta\underline{\theta}_it_i&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_4\\
+\hline
+(A^TA\underline{M})_iu&&+\beta\underline{\theta}_i\textcolor{green}{s_i}&&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_5\\
+\hline
+(A^TA\underline{M})_iu&&&+\beta\underline{\theta}_i\textcolor{green}{s_i}&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_6\\
+\hline
+(A^TA\underline{M})_iu&&&&-\beta\underline{\theta}_i\textcolor{green}{s_i}&&&&&&&&+\beta\underline{\theta}_iw_i&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_7\\
+\hline
+u_i&+\tau\gamma&&&&-\textcolor{green}{t_i}&&&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_0\\
+\hline
+u_i&+\tau\gamma&&&&&-\textcolor{orange}{t_i}&&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_1\\
+\hline
+u_i&+\tau\gamma&&&&&&+\textcolor{red}{t_i}&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_2\\
+\hline
+u_i&+\tau\gamma&&&&&&&+\textcolor{green}{t_i}&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_3\\
+\hline
+u_i&+\tau\gamma&&&&&&&&+\textcolor{green}{t_i}&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_4\\
+\hline
+&\tau\gamma&+s_i&&&&&&&&+\textcolor{orange}{w_i}&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_5\\
+\hline
+&\tau\gamma&&+s_i&&&&&&&&+\textcolor{green}{w_i}&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_6\\
+\hline
+&\tau\gamma&&&+s_i&&&&&&&&+\textcolor{green}{w_i}&&=\underline{\delta}&i\in\underline{\mathbb{K}}_7\\
+\hline
+&\gamma&&&&&&&&&&&&+\textcolor{green}{\mu}&=\Gamma_\tau&\\
+\hline
+u\geq0&\gamma\geq0&s\geq0&&&t\geq0&&&&&w\geq0&&&\mu\ge0.&&\\
 \end{array} 
+\]
+\end{landscape}
+\begin{landscape}
+\[
+\begin{array}{l|l|l|l|l|l|l|l|l|l|l|l|l|l|ll}
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_0\\
+\hline
+(A^TA\underline{M})_iu+\beta\underline{\theta}_i\textcolor{green}{u_i}&&&&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_1\\
+\hline
+(A^TA\underline{M})_iu&-\beta\underline{\theta}_i\tau\gamma&&&&&&&&&&&&&=(A^Tb)_i-\beta\underline{\theta}_i\underline{\delta}&i\in\underline{\mathbb{K}}_2\\
+\hline
+(A^TA\underline{M})_iu&-\beta\underline{\theta}_i\tau\gamma&&&&&&&&&&&&&=(A^Tb)_i-\beta\underline{\theta}_i\underline{\delta}&i\in\underline{\mathbb{K}}_3\\
+\hline
+(A^TA\underline{M})_iu&-\beta\underline{\theta}_i\tau\gamma&&&&&&&&&&&&&=(A^Tb)_i-\beta\underline{\theta}_i\underline{\delta}&i\in\underline{\mathbb{K}}_4\\
+\hline
+(A^TA\underline{M})_iu&&+\beta\underline{\theta}_i\textcolor{green}{s_i} &&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_5\\
+\hline
+(A^TA\underline{M})_iu&&&+\beta\underline{\theta}_i\textcolor{green}{s_i}&&&&&&&&&&&=(A^Tb)_i&i\in\underline{\mathbb{K}}_6\\
+\hline
+(A^TA\underline{M})_iu&-\beta\underline{\theta}_i\tau\gamma&&&-2\beta\underline{\theta}_i\textcolor{green}{s_i}&&&&&&&&&&=(A^Tb)_i-\beta\underline{\theta}_i\underline{\delta}&i\in\underline{\mathbb{K}}_7\\
+\hline
+u_i&+\tau\gamma&&&&-\textcolor{green}{t_i}&&&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_0\\
+\hline
+u_i&+\tau\gamma&&&&&-\textcolor{orange}{t_i}&&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_1\\
+\hline
+u_i&+\tau\gamma&&&&&&+\textcolor{red}{t_i}&&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_2\\
+\hline
+u_i&+\tau\gamma&&&&&&&+\textcolor{green}{t_i}&&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_3\\
+\hline
+u_i&+\tau\gamma&&&&&&&&+\textcolor{green}{t_i}&&&&&=\underline{\delta}&i\in\underline{\mathbb{K}}_4\\
+\hline
+-(A^TA\underline{M})_iu/(\beta\underline{\theta}_i)&\tau\gamma&&&&&&&&&+\textcolor{orange}{w_i}&&&&=\underline{\delta}-(A^Tb)_i/(\beta\underline{\theta}_i)&i\in\underline{\mathbb{K}}_5\\
+\hline
+-(A^TA\underline{M})_iu/(\beta\underline{\theta}_i)&\tau\gamma&&&&&&&&&&+\textcolor{green}{w_i}&&&=\underline{\delta}-(A^Tb)_i/(\beta\underline{\theta}_i)&i\in\underline{\mathbb{K}}_6\\
+\hline
+(A^TA\underline{M})_iu/(2\beta\underline{\theta}_i)&\tau\gamma/2&&&&&&&&&&&+\textcolor{green}{w_i}&&=\underline{\delta}/2-(A^Tb)_i/(2\beta\underline{\theta}_i)&i\in\underline{\mathbb{K}}_7\\
+\hline
+&\gamma&&&&&&&&&&&&+\textcolor{green}{\mu}&=\Gamma_\tau&\\
+\hline
+u\geq0&\gamma\geq0&s\geq0&&&t\geq0&&&&&w\geq0&&&\mu\ge0.&&\\
+\end{array} 
+\]
+\end{landscape}
+\[
+\Gamma_\tau=
+\begin{cases}
+\underline\delta,&\tau=1,\\
+\delta_{0,BCR}-\underline\delta,&\tau=-1.
+\end{cases}
 \]
 The polyhedra contains $u:=\left|\underline{x}\right|$, $\gamma:=0$, ... so is nonempty.
 \begin{thm} $x:=\underline{M}u$ satisfies $(\mathbb{Q}^{\beta,\underline{\delta}-\tau\gamma})$ optimality conditions.
@@ -450,7 +1212,8 @@ The polyhedra contains $u:=\left|\underline{x}\right|$, $\gamma:=0$, ... so is n
 Then apply polyhedra constraints on the previous expression.
 \end{proof}
 \subsubsection{Escaping point with $\gamma=0$ with simplex method.}
-Our goal is to maximize $\left|\delta -\underline{\delta}\right|=\left|-\tau\gamma\right|=\gamma$ while keeping the polyhedral constraints valid and  starting with green and red ones as basis.
+Our goal is to maximize $\left|\delta -\underline{\delta}\right|=\left|-\tau\gamma\right|=\gamma$ while keeping the polyhedral constraints valid and  starting with green and red ones as basis.\\\\
+With \(Z=K_5\cup K_6\cup K_7\), we already have \(u_Z=0\).
 \[
 \begin{array}{lrrrrll}
 \text{max}\;\gamma&&&&&&\\
@@ -471,23 +1234,30 @@ u_i&+\tau\gamma&&+\textcolor{green}{t_i}&&=\underline{\delta}&i\in\underline{\ma
 &\tau\gamma&+s_i&&+\textcolor{red}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_5\\
 &\tau\gamma&+s_i&&+\textcolor{green}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_6\\
 &\tau\gamma&+s_i&&+\textcolor{green}{w_i}&=\underline{\delta}&i\in\underline{\mathbb{K}}_7\\
-&&&&&\\
-u\geq0&\gamma\geq0&s\geq0&t\geq0&w\geq0&.\\
+&\gamma+\textcolor{green}{\mu}&&&&=\Gamma_\tau&\\
+u\geq0&\gamma\geq0&s\geq0&t\geq0&w\geq0&&\\
+\mu\ge0&&&&&&\\\\
 \end{array} 
 \]
-One can see that the constraint matrix is full rank, with $rank = 2n$.\\\\
+
+One can see that the constraint matrix is full rank with \(2n+1\) rows and  \(2n+2\) columns.\\\\
 
 \begin{algorithm}[H]
         \caption{Escaping $\gamma=0$ }
         \label{alg:gamma0}
         \begin{algorithmic}[1] % [1] adds line numbering
-	 \State Inputs $(\underline{\delta}, \underline{x})$.
-	  \State Perform Gauss-Jordan elimination with green and red as basis.
-            \State Apply one Simplex method change of basis step.
-	 \If {there is no row with a nonnegative value on the $\gamma$ column and  a 0 value on the right hand side}
+	 \State Inputs \((\underline{\delta}, \underline{x})\).
+	\If {\(\Gamma_\tau=0\)}
+	\State Return \((\underline{\delta}, \underline{x})\).
+	\EndIf
+	\State Build the regime LP and its proposed basis, with \(\gamma\) nonbasic.
+	  \State Perform Gauss-Jordan elimination with green and red as basis. Let  \(\mathcal J\) be rows with a strictly positive value on the $\gamma$ column and  a 0 value on the right hand side.
+            \State Perform one Simplex method change of basis step.
+	 \If {\(\gamma>0\)}
 	\State  We've found a point with $\gamma>0$, and it is simplex optimal.
 	\State $\bar{x}:=\underline{M}u$, and $\bar{\delta}:=\underline{\delta}-\tau\gamma$.
-	\Else
+	\Else 
+          \State Switch the coordinates recorded in \(\mathcal J\), simultaneously using the old sets.
 	\State  For each concerned row, do as follow, 
 		\[
 		\begin{array}{l}
@@ -497,7 +1267,7 @@ One can see that the constraint matrix is full rank, with $rank = 2n$.\\\\
 		\text{if}\;i\in\underline{\mathbb{K}}_5\Rightarrow\;\underline{\mathbb{K}}_5:=\underline{\mathbb{K}}_5\setminus\left\{i\right\},\;\underline{\mathbb{K}}_4:=\underline{\mathbb{K}}_4\cup\left\{i\right\}\\
 		\end{array} 
 		\]
-	\State and go to 1.
+	\State and go to 5.
 	\EndIf
 	\State Return $(\bar{\delta}, \bar{x})$.
         \end{algorithmic}
@@ -554,76 +1324,217 @@ for all $\delta\geq \delta^0:=\ddfrac{1}{\beta}\left\|A^Tb\right\|_{\infty}$.
     \end{algorithm}
 
 We also implemented a parallel version using both Algorithm~\ref{alg:full0} and Algorithm~\ref{alg:fullRidge}, with a critical common section.
-\subsection{Cyclic coordinate descent for solving $(\mathbb{Q}^{\beta,\delta})$}
-\begin{algorithm}[H]
-        \caption{A cyclic coordinate descent for $(\mathbb{Q}^{\beta,\delta})$}
-        \label{alg:cda}
-        \begin{algorithmic}[1] % [1] adds line numbering
-	  \State Precompute $z_j := \sum_{i}^{m}A_{i,j}^2 =\left\|A_{.,j}\right\|^2_2$
-            \State Initialize $\hat{x} := 0$, (or something else)
-	 \While{ not converged}
-		\For{$j=1, ..., n$}
-			\State Compute $\alpha_j := \sum_{i}^{m}A_{i,j}(b_i - \sum_{k\neq j} \hat{x}_k A_{i,k}),$
-			\State  and set 
-\[
-\hat{x}_j := 
-\left\{ \begin{array}{ll}
-0& \left|\alpha_j\right|\leq \delta\beta,\\
-\ddfrac{\alpha_j - \delta\beta\text{sign}(\alpha_j)}{ z_j} & \delta\beta <\left|\alpha_j\right|\leq \delta(\beta +z_j),\\
-\ddfrac{\alpha_j}{\beta + z_j} &\delta(\beta +z_j) \leq \left|\alpha_j\right|.
-\end{array}
-\right.
-\]
-           	 \EndFor
-	\EndWhile
-            \State \Return $\hat{x}$
-        \end{algorithmic}
-    \end{algorithm}
-\subsection{Interior point method}
-We will consider the convex quadratic form of $(\mathbb{Q}^{\beta,\delta})$, see Le Thi et al.
+\subsection{WBCR}
+For fixed weights \(w\), the optimal solution path of \(\mathcal B_w\) is piecewise affine in \(\delta\) when \(\beta>0\) is fixed, provided the minimizer is unique. If the minimizer is not unique, the solution set is piecewise polyhedral in \(\delta\), and a piecewise-affine optimal selection can be constructed.
 
+The reason is that the thresholds depend linearly on \(\delta\), while the Hessian within each active region is independent of \(\delta\).
+\subsubsection{Recall the weighted relaxation}
+Let
 \[
-	\left\{\begin{array}{ll}
-\min & \left\|Ax-b\right\|^2_2 + \beta\left\| s + \delta v\right\|_2^2 - 2\beta\delta^2 e^Tv\\
-		s.t.&\;-s_i\leq x_i\leq s_i,\;0\leq v_i, i=1,...n.
-		\end{array} \right.
-		\]
-Logarithmic barrier for the bounds
-\[
-\Phi(x, s, v) = -\sum_{i}^{n}log(s_i+x_i)-\sum_{i}^{n}log(s_i-x_i)-\sum_{i}^{n}log(v_i).
-\]
-\[
-\text{dom}\;\Phi = \left\{\left(\begin{array}{l}
-x\\
-s\\
-v\\
-\end{array}\right) : -s_i< x_i< s_i,\; 0<v_i,\; i=1,...n.
-		     \right\}.
-\]
-The central path consists of the unique minimizer $(x(t),s(t), v(t))$ of the convex function 
-\[
-\phi_t(x, s, v) =t\left[ \left\|Ax-b\right\|^2_2 + \beta\left\| s + \delta v\right\|_2^2 - 2\beta\delta^2 e^Tv\right] + \Phi(x, s, v).
+K=A^\top A,\qquad c=A^\top b,
 \]
 
-Newton method is used to minimize $\phi_t$, i.e, the search direction is computed as the exact solution to Newton system
+and
 \[
-H\left(\begin{array}{l}
-\Delta x\\
-\Delta s\\
-\Delta v\\
-\end{array}\right) = -g.
+d_i=\|(I-A_{-i}A_{-i}^\dagger)A_i\|^2,
+\qquad
+\kappa_i=\beta+w_i d_i.
 \]
-The Hessian 
+
+Define
 \[
-H =\nabla^2\phi_t(x, s, v),
+a_i=\sqrt{\beta\kappa_i},
+\qquad
+q_i=\kappa_i-\beta=w_i d_i.
 \]
-and the gradient 
+
+The threshold for coordinate \(i\) is
 \[
-g =\nabla\phi_t(x, s, v),
+\tau_i(\delta)=\delta\sqrt{\frac{\beta}{\kappa_i}}.
 \]
-at the current iterate $(x, s, v)$.\\
-...
-\subsection{Branch and bound method}
+
+The relaxation is
+\[
+\mathcal B_w(x;\delta)=\|Ax-b\|^2+
+\sum_{i=1}^n
+\begin{cases}
+2a_i\delta|x_i|-q_ix_i^2,
+&|x_i|\le\tau_i(\delta),\\[3pt]
+\beta x_i^2+\beta\delta^2,
+&|x_i|\ge\tau_i(\delta).
+\end{cases}
+\]
+
+\subsubsection{Fix an active region}
+Partition the coordinates into
+\[
+Z=\{i:x_i=0\},
+\]
+
+\[
+L=\{i:0<|x_i|<\tau_i(\delta)\},
+\]
+
+\[
+Q=\{i:|x_i|>\tau_i(\delta)\}.
+\]
+
+Let \(s_i=\operatorname{sign}(x_i)\) for \(i\in L\).
+
+Within this region, the optimality equations are
+\[
+\begin{cases}
+(Kx-c)_i-q_ix_i+a_i\delta s_i=0,
+&i\in L,\\
+(Kx-c)_i+\beta x_i=0,
+&i\in Q.
+\end{cases}
+\]
+
+With \(x_Z=0\), define \(S=L\cup Q\) and
+\[
+M_S=K_{SS}+
+\operatorname{diag}
+\left(
+-q_i\ (i\in L),\;
+\beta\ (i\in Q)
+\right).
+\]
+
+Also define \(v_S\) by
+\[
+(v_S)_i=
+\begin{cases}
+a_i s_i,&i\in L,\\
+0,&i\in Q.
+\end{cases}
+\]
+
+Then
+\[
+M_Sx_S=c_S-\delta v_S.
+\]
+
+If \(M_S\) is nonsingular,
+\[
+x_S(\delta)=M_S^{-1}c_S-\delta M_S^{-1}v_S.
+\]
+
+Thus the solution is affine in \(\delta\) as long as the active region remains unchanged.
+\subsubsection{Why the global path is piecewise affine}
+For fixed \(w\), all the matrices \(M_S\) are independent of \(\delta\).
+
+Moreover, the conditions defining each active region are linear inequalities in \(\delta\) after substituting:
+\begin{itemize}
+\item \(x_i(\delta)=0\) for zero coordinates.
+\item \(0<s_ix_i(\delta)<\tau_i(\delta)\) for inner coordinates.
+\item \(s_ix_i(\delta)>\tau_i(\delta)\) for outer coordinates.
+\item The zero-coordinate subgradient condition
+  \[
+  |(Kx(\delta)-c)_i|\le a_i\delta.
+  \]
+\end{itemize}
+Each active region therefore corresponds to an interval of \(\delta\)-values.
+
+Because \(\mathcal B_w\) is convex, a point satisfying these conditions is globally optimal.
+
+Consequently, under uniqueness, the path consists of finitely many affine segments:
+\[
+x^*(\delta)=p_k+\delta q_k,
+\qquad
+\delta\in[\delta_k,\delta_{k+1}].
+\]
+
+\subsubsection{Breakpoints}
+The path changes when one of the following events occurs:
+\begin{enumerate}
+\item A coordinate becomes zero or leaves zero.
+\item An inner coordinate reaches its threshold:
+   \[
+   |x_i(\delta)|=\delta\sqrt{\frac{\beta}{\kappa_i}}.
+   \]
+\item An outer coordinate enters the inner region.
+\item A coordinate changes sign.
+Because the solution is affine within each region, these events can be located by solving scalar linear equations.
+
+At a threshold, the regularizer is continuously differentiable, so crossing the threshold need not produce a kink in the solution path; it changes the governing linear system.
+\item An important qualification: uniqueness
+For \(w_i>0\), we have \(q_i=w_id_i\).
+
+The Hessian on an inner active region is
+\[
+2\left(K-\operatorname{diag}(q_i)\right)
+\]
+
+before including the positive quadratic terms for outer coordinates.
+
+The matrix is positive semidefinite by the convexity of the construction, but it need not be positive definite.
+
+If \(A\) has full column rank, however, the inner-region Hessian is positive definite whenever \(n>1\) and all weights satisfy \(w_i<1\). More generally, positive definiteness of the relevant active-region matrices guarantees uniqueness of the corresponding affine solution.
+
+For \(n=1\) and \(w_1=1\), the inner-region objective may be affine rather than strictly convex, so minimizers can form an interval at a breakpoint.
+\item If the weights are optimized as \(\delta\) varies
+There is a crucial distinction between
+\[
+x_w^*(\delta)\in\arg\min_x\mathcal B_w(x;\delta)
+\]
+
+for fixed \(w\), and
+\[
+(x^*(\delta),w^*(\delta))
+\in
+\arg\max_{w\in\Delta_n}\min_x\mathcal B_w(x;\delta),
+\]
+
+where
+\[
+\Delta_n=\{w\ge0:\sum_iw_i=1\}.
+\]
+
+The first has the piecewise-affine structure derived above.
+
+The second does not generally have a piecewise-affine solution path, because
+\[
+\kappa_i(w)=\beta+w_id_i
+\]
+
+and
+\[
+a_i(w)=\sqrt{\beta(\beta+w_id_i)}
+\]
+
+vary nonlinearly with the weights.
+
+If \(w^*(\delta)\) changes continuously, the resulting optimal path need not be piecewise affine.
+\item Implication for your algorithm
+For fixed \(w\), you can construct a homotopy algorithm analogous to the LASSO regularization path:
+1. Start at a sufficiently large \(\delta\), where \(x^*(\delta)=0\).
+2. Identify the first coordinate that enters the solution.
+3. Solve the linear system for the current active region.
+4. Compute the next breakpoint analytically.
+5. Update the active sets and continue toward \(\delta=0\).
+In fact, the zero solution is optimal whenever
+\[
+\boxed{
+\delta\ge
+\max_i\frac{|(A^\top b)_i|}{\sqrt{\beta\kappa_i}}.
+}
+\]
+
+At \(\delta=0\), the relaxation reduces to ridge regression:
+\[
+\mathcal B_w(x;0)=\|Ax-b\|^2+\beta\|x\|^2,
+\]
+
+so
+\[
+\boxed{
+x^*(0)=(A^\top A+\beta I)^{-1}A^\top b.
+}
+\]
+Conclusion: For fixed \(\beta\) and fixed \(w\), the \(\mathcal B_w\) minimizer follows a continuous, piecewise-affine path in \(\delta\) when it is unique. This makes an exact homotopy/path-following algorithm possible, with breakpoints determined by zero crossings and coordinate-dependent thresholds.
+\end{enumerate}
+\section{Branch and bound method}
 Let us consider a branch $LFZ$ with the partition 
 \[
 (A^{L}, A^{F}, A^{Z}):=A,
@@ -679,6 +1590,5 @@ of Applied Statistics  (2007).
 
 \bibitem{Kim2007}
 Kim, S.J., Koh, K., Lustig, M., Boyd, S. \& Gorinevsky. D.: \textit{An Interior-Point Method for Large-Scale l1-Regularized Least Squares.} IEEE Journal on Selected Topics in Signal Processing (2007), 1(4):606-617.
-
 \end{thebibliography}
 \end{document} % This is the end of the document

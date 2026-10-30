@@ -1,0 +1,653 @@
+% Codex handoff, implementation specification. Compile twice with pdflatex.
+% Pair with BCRKSI_WBCRKSI_mathematics.tex. Standalone document.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage{array,longtable}
+\newcommand{\sgn}{\operatorname{sign}}
+\setlength{\emergencystretch}{3em}
+\title{BCRKSI and WBCRKSI\\C++20/Eigen implementation and algorithm handoff}
+\author{Project specification for Mamadou THIAO}
+\date{29 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Implement one common path engine with BCRKSI and WBCRKSI coefficient
+adapters. Interchangeable algorithms use C++20 concepts, templates and
+composition; no CRTP, virtual strategy hierarchy or duplicated solver loop.
+This handoff is intended for Codex inside the existing solver repository.
+The companion mathematical file supplies formulas and proofs. This file
+specifies contracts, state, preprocessing, parallel search, path queries,
+validation, and incremental integration. Code fragments are interface designs,
+not a claim that the repository already contains these APIs.
+\end{abstract}
+\tableofcontents
+
+\section{Instructions for Codex in the existing repository}
+Read \texttt{BCRKSI\_WBCRKSI\_mathematics.tex} first. Inspect the existing
+repository, its \texttt{AGENTS.md} instructions, build targets, Eigen usage,
+solver conventions, error handling and tests before editing. Reuse existing
+least-squares, factorization, coordinate-descent and LP/QP facilities where
+correct. Preserve existing public APIs; adapt the names below to repository
+conventions. The known historical project path was
+\texttt{C:\textbackslash Projects\textbackslash cpp\textbackslash wassdecision\textbackslash solvers\textbackslash l0l2};
+verify the actual checkout rather than assume that path is mounted.
+Do not create a parallel unrelated solver project if the repository already
+has a suitable library target. These documents authorize a design handoff,
+not a claim that any local repository has already been changed.
+
+\paragraph{Names and invariants.}
+Use BCRKSI and WBCRKSI for algorithm identifiers. Weights are \(\omega\),
+never the slack \(w\). Use \(\xi\) for the curve parameter, \(\delta\) for the
+regularization threshold, \(\gamma\) for LP progress, and \(\varepsilon\) for
+an optional fixed extra ridge. No weight optimization along a run is included.
+All accepted points must satisfy the chosen model's optimality conditions.
+
+\section{Common engine and static strategy composition}
+The model provides coefficients, not a separate continuation loop.
+\begin{center}
+\begin{tabular}{c|cc}
+ & BCRKSI & WBCRKSI\\\hline
+\(q_i\)&0&\(\omega_i d_i\)\\
+\(\kappa_i\)&\(\beta\)&\(\beta+q_i\)\\
+\(a_i\)&\(\beta\)&\(\sqrt{\beta\kappa_i}\)\\
+\(h_i\)&1&\(\sqrt{\beta/\kappa_i}\)
+\end{tabular}
+\end{center}
+Default extra ridge is zero; a positive value adds to stationarity and the
+reduced diagonal, not to the WBCRKSI construction coefficients.
+
+\subsection{Model contract}
+The following example uses double precision and dynamic Eigen vectors.
+Supporting a different scalar can be a later template generalization.
+\begin{small}\begin{verbatim}
+#include <Eigen/Core>
+#include <concepts>
+#include <utility>
+
+using Vector = Eigen::VectorXd;
+using Matrix = Eigen::MatrixXd;
+
+struct ModelCoefficients {
+    double beta{};
+    Vector q, kappa, a, h;
+};
+
+struct ProblemCache;  // c, curvature data, operator/Gram access
+struct BCRKSIModel {
+    ModelCoefficients coefficients(const ProblemCache&) const;
+};
+struct WBCRKSIModel {
+    Vector omega;
+    ModelCoefficients coefficients(const ProblemCache&) const;
+};
+
+template<class M>
+concept PathModel = requires(const M& m, const ProblemCache& cache) {
+    { m.coefficients(cache) } -> std::same_as<ModelCoefficients>;
+};
+
+template<PathModel Model, class Strategies>
+class PathSolver {
+public:
+    PathSolver(Model model, Strategies strategies);
+    // solve(problem, options) is constrained on the selected policies.
+private:
+    Model model_;
+    Strategies strategies_;
+};
+\end{verbatim}\end{small}
+Define complete concepts for actual strategy signatures when the surrounding
+result types are introduced. Do not use unconstrained \texttt{class Strategies}
+as the final production contract: require all components needed by the selected
+algorithm. Concepts check syntactic contracts, not mathematical completeness.
+
+\subsection{Strategy boundaries}
+\begin{longtable}{p{.27\textwidth}p{.29\textwidth}p{.32\textwidth}}
+Concept/policy&Responsibility&Example implementations\\\hline
+\texttt{PathModel}&Produce validated common coefficients&BCRKSIModel, WBCRKSIModel\\
+\texttt{LinearOperator}&Products with \(A\), \(A^\top\)&Dense, sparse adapters\\
+\texttt{GramProvider}&Access \(Q\) blocks/products&Cached dense, on-demand\\
+\texttt{EndpointInitializer}&Zero/ridge initialization&ZeroStart, RidgeStart\\
+\texttt{FactorizationPolicy}&Solve, update, rank and residual&LU/QR, rank-revealing COD\\
+\texttt{BasisPreprocessor}&Independent rows and exact-anchor basis&Inherited repair, rank-aware rebuild\\
+\texttt{RegimeSolver}&Regime LP/direction solve&Internal simplex, external LP adapter\\
+\texttt{DirectionStrategy}&Optional outgoing-direction method&LP homotopy, LARS-like QP\\
+\texttt{AssignmentSearch}&Candidate graph/enumeration&Blocker fast phase, DFS, exhaustive\\
+\texttt{CandidateSelector}&Ordering and ties&Index, random, one-step look-ahead\\
+\texttt{SearchExecutor}&Schedule independent candidates&Serial, parallel workers\\
+\texttt{RelocationStrategy}&Destination plus outgoing certificate&Disabled, local-face, exhaustive, hybrid\\
+\texttt{NumericalPolicy}&Scaled tolerances and refresh policy&Default/scaled custom policy\\
+\texttt{PathParameterizer}&Assign canonical \(\xi\) coordinates&Unit relocation duration, custom duration\\
+\end{longtable}
+Use types for substantially different algorithms; use values for beta,
+epsilon, tolerances, worker count, seed, stopping mode and work budgets.
+Avoid templating trivial booleans unnecessarily. A top-level application may
+use a factory or \texttt{std::variant} to dispatch a finite set of compiled
+solver types at runtime without introducing virtual strategy inheritance.
+
+\begin{small}\begin{verbatim}
+template<class LA, class LP, class Search, class Select,
+         class Execute, class Relocate, class Numeric>
+struct SolverStrategies {
+    LA linearAlgebra;
+    LP regimeSolver;
+    Search assignmentSearch;
+    Select candidateSelector;
+    Execute searchExecutor;
+    Relocate relocation;
+    Numeric numerical;
+};
+\end{verbatim}\end{small}
+Keep the interfaces narrow and owned state explicit. Shared mathematical
+values and result types must not depend on the particular strategy type.
+
+\section{Configuration and result semantics}
+\begin{small}\begin{verbatim}
+enum class StartPoint { Zero, Ridge };
+enum class StopMode { FirstPositive, RegimeOptimal };
+enum class ProgressPolicy { Fast, Hybrid, CertifiedFullCell };
+enum class ParallelSelection { FirstValidated, OrderedDeterministic };
+
+struct PathOptions {
+    StartPoint start = StartPoint::Zero;
+    StopMode stop = StopMode::FirstPositive;
+    ProgressPolicy progress = ProgressPolicy::Hybrid;
+    double extraRidge = 0.0;
+    unsigned workers = 1;
+    ParallelSelection selection = ParallelSelection::OrderedDeterministic;
+    // Scaled tolerances, budgets, seed, and tracing options follow.
+};
+\end{verbatim}\end{small}
+Relocation availability is supplied by a strategy. A disabled implementation
+is available for either model; baseline BCRKSI uses it, WBCRKSI can enable
+local or complete relocation. Extra ridge, when positive, makes relocation
+unnecessary mathematically but does not excuse numerical checks.
+Parallel exhaustive execution is selected by the executor strategy and
+configured by worker count and selection policy.
+
+\subsection{Separate statuses}
+Use distinct statuses, with diagnostic evidence:
+\begin{itemize}
+\item \texttt{PositiveContinuation}: a validated feasible positive endpoint;
+not necessarily a regime optimum in early-stop mode.
+\item \texttt{RegimeOptimal}: a validated optimum, including its gamma value.
+\item \texttt{RegimeBlocked}: certified optimal gamma zero, or certified
+infeasibility of the normalized direction problem.
+\item \texttt{TargetReached}: no remaining parameter distance. This alone
+need not connect a WBCRKSI endpoint relocation to the chosen plateau point.
+\item \texttt{NoOutgoingDirectionAtAnchor}: all local assignments conclusively
+exhausted; not equivalent to absence of any outgoing representative.
+\item \texttt{RelocationRequired}: a partial path needs a representative change
+and relocation is disabled or not yet run.
+\item \texttt{SearchInconclusive}, \texttt{WorkLimit}, \texttt{Cancelled},
+\texttt{NumericalFailure}, \texttt{InvalidInput}: never convert these to
+mathematical infeasibility.
+\item Final \texttt{CompletePath}, \texttt{PartialPath}, or numerical-failure
+status, with parameter coverage and terminal representative recorded.
+\end{itemize}
+A relocation result includes a destination, its optimality certificate,
+a positive outgoing direction or endpoint in a certified regime, and metadata
+stating whether failure was exhaustive or heuristic. Strategy capability
+metadata can state that a search is designed to be complete; actual result
+metadata must state whether it finished without a budget or numerical failure.
+
+\subsection{Recommended initial configurations}
+\begin{longtable}{p{.28\textwidth}p{.59\textwidth}}
+Configuration&Policy\\\hline
+BCRKSI baseline&Zero extra ridge, disabled relocation, tracked local exhaustive
+fallback, serial execution first.\\
+WBCRKSI baseline&Zero extra ridge, optional hybrid relocation, rank-aware
+singular solves; complete fallback can be enabled explicitly.\\
+Perturbed comparison&Fixed positive extra ridge for either model; no relocation
+required mathematically, but keep search tracking and numerical safeguards.\\
+Parallel comparison&Same model and stopping/search budgets; change only the
+executor and result-selection policy.\\
+LARS-like comparison&Same model, validation and path storage; substitute the
+directional-QP strategy and retain singular/unbounded-result handling.\\
+\end{longtable}
+A disabled or budget-limited relocation configuration is valid, but may yield
+a partial WBCRKSI path. Benchmark reports must state that distinction.
+
+\section{Persistent numerical and search state}
+\begin{longtable}{p{.25\textwidth}p{.63\textwidth}}
+State&Contents and lifetime\\\hline
+Problem cache&\(A,b,c\), optional \(Q\), \(d_i\), model coefficients, input identity;
+immutable during a solve.\\
+Anchor&\(x,\delta,\tau,\Gamma_\tau\), signs, residual/correlation, boundary pairs;
+frozen during local search.\\
+Regime state&Assignment key, active/zero variable maps, LP scaling, row maps,
+known anchor lift, signed/unsigned convention.\\
+Basis state&Basic/nonbasic indices, row permutation, independent-row mapping,
+factorization and update log, rank certificate, condition estimate.\\
+Dictionary&Pre-pivot gamma column, RHS, basic-variable identities, blocker list,
+ratio candidates, pivot outcome.\\
+Search node&Assignment, parent, untried blockers, conclusively tried choices,
+checkpoint or reversible update record.\\
+Local ledger&Encountered, pending, conclusively blocked and successful states;
+reset when the anchor changes.\\
+Global ledger&Canonical cells certified exhausted at their directional
+parameter extreme; survives anchor changes only in full-cell mode.\\
+Output&Segments, certificates, model/configuration metadata, work counters,
+termination reason and parameter coverage.\\
+\end{longtable}
+Never confuse a singular fast update with a solved blocked assignment.
+Store primal variable identities, not just row numbers, because elimination
+and row reduction change their interpretation.
+
+\section{Endpoint setup and coefficient computation}
+Validate dimensions, finite data, \(\beta>0\), \(\varepsilon\ge0\), and for
+WBCRKSI nonnegative normalized fixed weights. Reject invalid weights or
+normalize only under an explicit documented option. Do not silently change
+weights in continuation.
+
+Compute \(c=A^\top b\). If it is exactly zero, the zero path is a mathematical
+shortcut; in floating point, use a scale-aware near-zero decision and report
+its tolerance rather than treating all tiny problems as exactly zero.
+For WBCRKSI compute residual projection norms \(d_i\) by rank-aware least
+squares. When full column rank is certified, \(d_i=1/(Q^{-1})_{ii}\) can be
+computed by factor solves; avoid explicitly forming an inverse solely for
+these values. Do not use that formula in the rank-deficient case.
+Cache the curvatures and \(q_i,\kappa_i,a_i,h_i\).
+
+At ridge, solve \((Q+(\beta+\varepsilon)I)x=c\) with a suitable positive-definite
+solver or equivalent least-squares formulation. Compute the support with a
+scaled threshold and verify residuals. If a proper principal block is needed,
+do not use the matching principal block of the inverse as its inverse.
+At zero, construct local slack blocks explicitly; no dense full elimination
+is needed. If the two endpoint parameters coincide, handle a possible
+fixed-parameter connection between distinct ridge and zero endpoints.
+
+\section{Regime assembly and basis preprocessing}
+Implement one coefficient-driven assembler from the mathematical file.
+Use \(u_Z\equiv0\) elimination. With signs frozen at an anchor and signed
+stationarity rows, the common system is
+\[
+ Ez+a_\gamma\gamma=b,\qquad z\ge0,
+ \quad\dim(E)=(2n+1)\times(2n+1).
+\]
+The full LP matrix is \([E\ a_\gamma]\). Store all scaling/permutation maps.
+
+\subsection{Preprocessing algorithm}
+\begin{enumerate}
+\item Construct and validate the exact-anchor lift \(z^0\). It must satisfy
+all regime equalities and nonnegativity within the numerical policy.
+\item Reuse the inherited basis when its updated matrix remains nonsingular
+and represents the anchor. Use residual checks, not history alone.
+\item For rank deficiency, identify independent equality rows of the
+\emph{full} matrix, not just \(E\), and check discarded equations including
+RHS consistency. Map certificates back to original rows.
+\item Let \(P=\{j:z_j^0>0\}\). A basic representation of this exact point exists
+only if its positive-support columns are independent. If independent, complete
+with zero-variable columns, preferring compatible previous basic columns.
+\item If positive-support columns are dependent, do not move the anchor by
+support reduction. Use the direction formulation or a general regime LP
+whose accepted output is connected to the unchanged anchor.
+\end{enumerate}
+Internal auxiliary-solver iterates are not recorded path points. A general
+LP solver may find another vertex internally; the engine only accepts a
+validated positive endpoint and connects it to the fixed anchor within that
+same convex regime. No accepted zero-gamma relocation is introduced implicitly.
+
+\subsection{Direction feasibility and full optimization}
+For positive progress from a singular/nonvertex anchor solve
+\[
+ Ed=-a_\gamma,\qquad d_j\ge0\quad(z_j^0=0).
+\]
+A nullspace parametrization \(d=d_p+Nv\) can reduce the auxiliary LP.
+Its solver can have an independent basis and Phase I; it does not assume
+the primal anchor is a vertex. A feasible normalized direction gives an
+endpoint by the ratio bound on nonnegative variables.
+For \texttt{RegimeOptimal}, solve the actual bounded regime LP, rather than
+claiming a single feasible direction maximizes gamma. If its output has
+positive gamma, the straight connecting segment from the original anchor
+is optimal by convexity. Validate this in the original equations.
+
+\section{Fast simplex, updates and solver backends}
+For a valid prescribed nonsingular basis, compute
+\(z_B=h-d\gamma\). Record strict zero-RHS blockers before pivoting; ratio-test
+on all positive \(d_j\), including \(\mu\). The pivot with gamma entering is
+already a regime optimum because there is exactly one nonbasic variable.
+Save the pre-pivot representation; gamma is basic after the pivot and its
+identity column is not a blocker test.
+
+Use the signed rank-one switch formulas from the mathematical document,
+including \(h_i\) scaling in threshold gamma coefficients. Be consistent about
+whether the updated matrix is the reduced active \(H\), fixed-size \(S\),
+or full basis: their update vectors are different. Never apply a formula
+for one representation to another.
+An unstable update triggers a fresh factorization. It does not conclusively
+mark the assignment blocked. After a general LP solve with gamma basic, use
+a saved valid pre-pivot dictionary when available; otherwise bypass blocker
+acceleration and enumerate remaining assignments.
+
+Eigen is linear algebra, not an LP solver. Supply either an internal
+rank-aware primal/dual simplex with Phase I and anti-cycling pivoting, or an
+external backend adapter hidden behind a concept. Dependency selection belongs
+to repository integration; do not assume an LP package is installed. Both
+backends must return comparable primal residuals, termination statuses and
+optimality/infeasibility evidence. Independent LP-solver strategies can differ
+in available warm starts; absence of a warm start must affect performance,
+not correctness.
+
+\section{Assignment search, tracking and backtracking}
+At a fixed anchor encode one bit per coordinate in \(K_1\cup K_2\) and one
+per coordinate in \(K_4\cup K_5\). Preserve coordinate-to-bit maps. The key
+also belongs to a specific anchor, model, weights, direction, epsilon and
+representation version; do not reuse local outcomes across anchors.
+There are \(2^{r_b}\) assignments. Use a dynamic bit representation or an
+overflow-checked iterator; never compute \texttt{1ULL << r} for unbounded r.
+
+\subsection{Search algorithm}
+\begin{enumerate}
+\item Solve the current assignment, validate output, and record a conclusive
+result only if the solver actually proved it.
+\item If blocked and a valid blocker list is available, try the simultaneous
+full switch as the fast path. Test its rank and feasibility.
+\item On repetition, failed acceleration, or singular proposed basis, restore
+a saved node and explore untried current individual blockers. Recompute
+child blockers; restore parent blockers on backtracking.
+\item Priorities can distinguish zero-start \(K_5\to K_4\) from ridge-start
+\(K_1\to K_2\). They order work; they are not convergence proofs.
+\item Complete the search by all unvisited assignments, including singular
+ones through a general solve. If an unresolved numerical failure remains,
+return inconclusive rather than exhaustive mathematical failure.
+\end{enumerate}
+Candidate strategies include fixed index, seeded random, and frozen one-step
+look-ahead. A look-ahead restores the same parent for each candidate; do not
+accumulate its trial updates. Comparing blocker count is heuristic, not a
+strictly decreasing potential. Track explored alternatives regardless of
+selection rule.
+
+\section{Optional parallel exhaustive search}
+Keep warm-started fast switching and initial correctness development serial.
+Parallelize independent exhaustive candidate evaluation, including global
+relocation cells if enabled by the executor.
+
+\subsection{Worker ownership}
+Share immutable problem/model/anchor data. Each worker owns its LP assembly,
+independent-row maps, basis, factorization, solver workspace and update log.
+Never concurrently mutate one Eigen matrix/factorization. Schedule distinct
+candidate keys using an atomic iterator, locked queue, or deterministic chunks.
+A candidate state is pending until its result is finalized. Cancelled or
+numerically unresolved candidates are not marked conclusively blocked.
+
+\subsection{Result selection}
+\begin{itemize}
+\item \texttt{FirstValidated}: accept the first successful result that passes
+central validation, then request cooperative cancellation. Different runs may
+select different valid paths when solutions are nonunique.
+\item \texttt{OrderedDeterministic}: assign a stable candidate order. Buffer
+out-of-order results. Accept the earliest successful candidate only after all
+earlier ones are conclusively resolved. A lower unresolved failure prevents
+claiming the same serial result; apply a documented failure policy.
+\end{itemize}
+Cancellation is advisory: workers finish/interrupt safely, outstanding tasks
+are joined, and committed results remain coherent. Do not change process-wide
+Eigen thread settings concurrently inside workers; configure linear-algebra
+threading once before launching workers to avoid oversubscription. A serial
+executor must implement the same candidate/result contract.
+\texttt{RegimeOptimal} means optimal within the selected assignment. Maximizing
+gamma across every assignment is a different, explicitly requested search mode.
+
+\section{Relocation strategies with concepts}
+Relocation is an accepted fixed-delta movement, not basis preprocessing.
+Require a successful strategy to return both an optimal destination and a
+positive outgoing certificate. A random minimizer alone is insufficient.
+\begin{small}\begin{verbatim}
+struct RelocationContext;
+struct RelocationResult;
+
+template<class Strategy>
+concept RelocationStrategy =
+    requires(Strategy& s, const RelocationContext& context) {
+        { s.findOutgoingRepresentative(context) }
+            -> std::same_as<RelocationResult>;
+    };
+
+struct DisabledRelocation;
+struct LocalFaceSearch;
+struct ExhaustiveRegimeSearch;
+
+template<RelocationStrategy Local, RelocationStrategy Fallback>
+struct HybridRelocation {
+    Local local;
+    Fallback fallback;
+    RelocationResult findOutgoingRepresentative(
+        const RelocationContext& context);
+};
+\end{verbatim}\end{small}
+Disabled returns a partial-path status, not a numerical error. Local search
+uses cached faces/nullspaces and warm starts; absence of success is
+\texttt{Inconclusive}. Exhaustive canonical-cell search can certify exhaustion
+if all LP decisions are conclusive and no budget intervenes. At an interior
+admissible parameter, mathematical outgoing-representative existence makes
+complete exhaustion a signal to recheck modeling/numerical assumptions.
+
+\subsection{Two-point relocation LP}
+For a canonical cell \(\mathcal C\) test two independent copies:
+\[
+ (x^0,\underline\delta)\in\mathcal C,\quad
+ (x^1,\underline\delta-\tau\gamma)\in\mathcal C,\quad
+ 0\le\gamma\le\Gamma_\tau,
+\]
+maximizing gamma. Global candidates may change signs and boundary membership;
+local anchor bit maps are not enough. A positive result certifies a relocation
+from the anchor to \(x^0\) at fixed delta and an outgoing segment to \(x^1\).
+At coincident endpoint parameters, positive gamma is unavailable but a final
+connection between optimal endpoint representatives may still be needed.
+Use a separate terminal-connection routine.
+
+\subsection{Avoiding unnecessary exponential work}
+Try local faces first; cache global candidate results with their exact section
+parameter. Store global exhaustion only when a cell's true directional delta
+extreme has been reached. A failed cell-section test at one delta does not
+mean the cell is globally exhausted. Completeness is optional and potentially
+exponential; support budgets with honest partial statuses.
+
+\section{Path data, parameter xi, and queries}
+Store computational segments first; assign canonical increasing ridge-to-zero
+xi after reversing zero-start traversal if necessary.
+\begin{small}\begin{verbatim}
+enum class SegmentKind { Parameter, Relocation };
+struct PathSegment {
+    SegmentKind kind;
+    double xiBegin{}, xiEnd{};
+    double deltaBegin{}, deltaEnd{};
+    Vector xBegin, xEnd;
+    // Regime/certificate identifiers and diagnostics as needed.
+};
+struct PathMetadata {
+    double beta{}, extraRidge{}, deltaRidge{}, deltaZero{};
+    Vector omega;  // empty or explicit convention for BCRKSI
+    bool complete{};
+    // Model tag, tolerances, backend, seed, and statuses.
+};
+\end{verbatim}\end{small}
+A common segment interpolator uses \(t=(\xi-\xi_k)/(\xi_{k+1}-\xi_k)\).
+Parameter segments have \(\Delta\xi=|\Delta\delta|\) in canonical orientation.
+Relocations have equal delta endpoints and positive duration supplied by a
+policy, default one. Do not emit a zero-length relocation for identical points.
+Set \(\xi_R=\delta_R\) and
+\(\xi_0=\delta_0+\sum_j\ell_j\); represent both plateaus analytically,
+including the unbounded zero tail rather than storing an infinite endpoint.
+When \(c=0\), represent \(x=0\), \(\delta=\xi\) directly.
+
+Provide two query interfaces:
+\begin{enumerate}
+\item \texttt{evaluateXi(xi)} returns a unique interpolated pair \((x,\delta)\),
+with domain/coverage checks for partial paths.
+\item \texttt{evaluateDelta(delta, choice)} locates a parameter segment or
+relocation interval. At a relocation it must select a representative explicitly
+(left endpoint, right endpoint, or requested location), or return the interval
+of xi values rather than pretend the inverse is unique.
+\end{enumerate}
+Lookup is \(O(\log N+n)\) with ordered segment indices. Do not interpolate across
+a missing parameter range, disconnected selected branches, or a failure status.
+Use stable local interpolation instead of subtracting nearly equal global
+intercepts when segment lengths are tiny. Preserve continuity at shared
+endpoints and distinguish a partial path from a complete selection.
+
+\section{Numerical policy and independent validation}
+Use absolute-plus-relative tolerances with distinct roles: rank, feasibility,
+stationarity, event grouping, positive progress and parameter coverage.
+Defaults must be documented and configurable; no universal absolute number is
+suitable for every scaled problem. Do not normalize columns without also
+transforming the model penalties and thresholds correctly.
+
+At each accepted point compute the model KKT residual using the original
+operator, not merely transformed rows. With \(g=A^\top(Ax-b)\), use
+\[
+ r_i=\begin{cases}
+ g_i+(\beta+\varepsilon)x_i,&|x_i|\text{ is large},\\
+ g_i+(\varepsilon-q_i)x_i+a_i\delta\sgn(x_i),&|x_i|\text{ is small},\\
+ \max\{|g_i|-a_i\delta,0\},&x_i=0.
+ \end{cases}
+\]
+At a near threshold, evaluate compatible conditions with a scale-aware rule;
+do not classify tolerances independently in inconsistent ways. Validate LP
+primal residuals, nonnegativity, bounds, finite numbers and outgoing step.
+For segments, a valid common regime certificate plus affine constraints gives
+an exact mathematical guarantee; in floating point check endpoints and useful
+interior samples as diagnostics. A relocation requires both endpoints to be
+optimal at the same delta; convexity supplies intermediate optimality.
+
+A small update denominator, high condition estimate, or growing residual
+triggers fresh factorization. A small gamma triggers numerical re-evaluation,
+not automatic mathematical blockage. Numerical uncertainty must prevent
+claims of complete exhaustive failure. With \(\varepsilon>0\), very small
+curvature can still cause ill-conditioning; record it rather than assuming
+strong convexity is numerically decisive.
+
+\section{Full solver pseudocode}
+\begin{enumerate}
+\item Validate input. Build immutable problem/model caches. Initialize the
+chosen endpoint and its exact feasible lift. Handle the zero-data shortcut.
+\item Freeze the current anchor. Initialize local search and reusable numerical
+state. If no parameter distance remains, check the terminal representative
+and perform the configured terminal connection if needed.
+\item Ask the assignment-search strategy for a candidate. Assemble/update its
+regime, preprocess rank without accepted relocation, and solve under the
+selected stopping mode. Validate every candidate in original coordinates.
+\item On a positive endpoint, record the straight parameter segment from the
+fixed anchor. Advance the anchor, recenter, refresh regimes/signs/bound and
+restart local search. An early-stop endpoint need not be a breakpoint.
+\item On a conclusive zero result, use saved pre-pivot blockers for fast switching
+where available; otherwise explore backtracking/exhaustive candidates. A
+singular basis is routed to a general solve, not excluded.
+\item On complete local exhaustion, call the relocation strategy. Validate its
+destination and outgoing certificate. Record accepted relocation and parameter
+segments. If disabled, inconclusive, limited, or numerically unresolved, return
+a corresponding partial status with the valid path built so far.
+\item Repeat until the target and chosen endpoint are connected. Finalize
+canonical xi coordinates and plateaus. Return path and diagnostics.
+\end{enumerate}
+Every strategy call should receive cancellation/work-budget context. No
+unbounded retry loop may ignore a repeated state or numerical failure.
+
+\section{Stopping modes and global progress policies}
+\texttt{FirstPositive} minimizes local latency; \texttt{RegimeOptimal} solves
+the current assignment. These are distinct from \texttt{CertifiedFullCell}:
+the latter optimizes a canonical global cell with symmetric zero bounds to
+its directional delta extreme and maintains a global exhausted-cell ledger.
+The local one-sided zero representation may cover only part of that cell.
+Do not mark the full cell exhausted from such a partial solve.
+
+Under exact complete full-cell solving with relocation enabled, at most
+\(5^n\) positive parameter segments and \(5^n+1\) relocations are needed
+(the extra one is for the terminal plateau representative). This is a
+conservative theoretical bound, not a practical performance promise.
+It does not bound simplex iterations, candidate LPs across repeated anchor
+searches, or a heuristic early-stop run. Hybrid mode must explicitly promote
+to certified progress when claiming that bound. Budgeted runs can return
+partial paths and do not claim this completeness guarantee.
+
+\section{Optional LARS-like comparison strategy}
+Implement the directional QP from the mathematical document behind a separate
+\texttt{DirectionStrategy} concept, sharing coefficient caches, event detection,
+path storage and validation. Eigen does not itself solve constrained QPs;
+provide a backend or an internal active-set strategy. Include nonunique and
+unbounded-result handling at zero extra ridge. A WBCRKSI jump can make the
+normalized directional QP unbounded below; route to the same relocation
+policy rather than forcing an arbitrary finite direction.
+Do not merge this experimental strategy into the validated regime LP path
+until scalar/diagonal/coupled/rank-deficient certificate tests pass.
+
+\section{Meaningful tests and comparisons}
+\begin{enumerate}
+\item Scalar BCRKSI: analytic ridge/small/zero branches; verify both directions.
+\item Scalar WBCRKSI with \(A=b=\beta=\omega=1\): ridge \(1/2\), zero, and
+relocation interval at \(\delta=1/\sqrt2\). Disabled relocation returns a
+partial path or required terminal connection, not false completion.
+\item The same scalar with positive epsilon: continuous narrow transition,
+ridge value \(1/(2+\varepsilon)\), transition boundaries
+\(\sqrt2/(2+\varepsilon)\) and \(1/\sqrt2\).
+\item Diagonal/orthogonal problems: compare coordinate analytic solutions and
+force tied events with equal correlations.
+\item Coupled full-rank problems: compare path evaluations against an independent
+convex optimizer at sampled delta values; include threshold touch-and-return.
+\item Rank-deficient, duplicate/opposite and distinct-dependent columns: verify
+singular regimes are solved, not misclassified as infeasible.
+\item Exact-anchor nonvertex case: ensure preprocessing does not relocate and
+direction feasibility uses its own auxiliary state.
+\item Randomized transition sequences: compare updated factorizations/dictionaries
+with fresh assembly and rank-aware solves; verify correct signs and mappings.
+\item Serial versus parallel: match certificates and objective values; ordered
+mode matches serial candidate selection under conclusive results. Test
+cancellation, unresolved lower-order results and no duplicated candidate solves.
+\item Warm versus cold starts, zero versus ridge traversal, epsilon zero versus
+positive, and relocation enabled versus disabled: compare validity and coverage.
+\item Cross-model identity: WBCRKSI with \(\omega_i d_i=0\) for every coordinate
+must agree with BCRKSI coefficients and mathematical solutions.
+\item Path queries: xi continuity, inverse-delta ambiguity at relocations, plateaus,
+partial coverage, singleton endpoints and zero-data handling.
+\end{enumerate}
+For unperturbed WBCRKSI, minimizers may have different \(Ax\): compare objective
+and independent KKT residuals, not mandatory coefficient or fitted-value equality.
+For BCRKSI fitted values agree mathematically at fixed delta, but nonunique
+coefficients still need not match. With positive epsilon the minimizer is unique.
+Measure factorization count, update/refactorization count, LP pivots, tested
+assignments, blockers, relocations, coverage, time and peak memory separately.
+Performance comparisons require matched stopping and completeness policies.
+
+\section{Incremental repository integration plan}
+\begin{enumerate}
+\item Inspect existing code and document the intended integration points and
+available LP/QP backends. Add shared types and concepts with compile-time checks.
+\item Implement the common coefficient model, objective/KKT validator and
+endpoint initialization. Verify cross-model identity and scalar cases.
+\item Implement fresh serial regime assembly and a robust rank-aware LP/direction
+backend before adding update optimizations. Add fixed-anchor exhaustive search.
+\item Add blocker acceleration, saved pre-pivot state, visited ledgers and
+backtracking. Then add incremental factor updates with cold-solve comparisons.
+\item Implement xi path storage, event handling, both stopping modes, and partial
+statuses. Integrate the complete/heuristic relocation strategies separately.
+\item Add parallel exhaustive execution with deterministic and fast selection,
+after serial correctness. Validate thread safety and cancellation.
+\item Add optional extra ridge and LARS-like strategy comparisons, or expose
+extra ridge earlier if it helps establish reliable reference cases. Both models
+must remain selectable without duplicated engine logic.
+\item Benchmark and document known limits. Do not claim a proof or full-path
+completion when the configured fallback or numerical resolution is incomplete.
+\end{enumerate}
+Use the repository's build/test tooling; proposed modules might include
+\texttt{model}, \texttt{regime}, \texttt{basis}, \texttt{lp}, \texttt{search},
+\texttt{relocation}, \texttt{path}, and \texttt{validation}. This list is an
+architectural map, not a required new folder tree.
+
+\section{Short prompt for the next Codex session}
+\begin{quote}
+Read both attached BCRKSI/WBCRKSI specification files and the latest manuscript.
+Inspect this repository and its instructions. Implement one C++20/Eigen
+continuation engine with concept-constrained static strategy composition,
+no CRTP or virtual strategy hierarchy. Start with serial mathematical
+correctness and independent validation. Preserve the fixed anchor during local
+search/preprocessing. Support rank-aware singular solves, tracked exhaustive
+fallback, both stopping modes, optional fixed extra ridge, optional WBCRKSI
+relocation, xi path storage and later parallel exhaustive execution. Reuse
+existing code. Distinguish complete, partial, inconclusive and numerical-failure
+results. Report discrepancies with these specifications before silently changing
+the mathematics.
+\end{quote}
+\end{document}

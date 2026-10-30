@@ -1,0 +1,262 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{OTR and WBCR in a common curvature framework\\Mathematical results and algorithms}
+\author{Codex project handoff for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+The common curvature parameter is now \(\kappa\), including zero components.
+WBCR is a restricted domain of optimized threshold relaxation (OTR). We
+derive the exact correspondence, a first-version OTR vertex polytope valid
+for rank-deficient designs, boundary-safe contraction with an explicit
+approximation bound, coordinate minimization and saddle certificates.
+This supplement accompanies the direct-q and saddle handoffs; it supersedes
+any global assumption that q must be nonnegative in the shared model.
+\end{abstract}
+\tableofcontents
+\section{Common model and exact OTR correspondence}
+Fix \(\beta>0\), \(\delta>0\), \(\rho=\beta\delta^2\),
+\(Q=A^\top A\), \(H=Q+\beta I\succ0\), and \(c=A^\top b\).
+The original objective is
+\[
+ P(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2+\rho\|x\|_0.
+\]
+Define
+\[
+ \mathcal K=\{\kappa\ge0:H-\diag(\kappa)\succeq0\},\qquad
+ q=\kappa-\beta\mathbf1.
+\]
+The shared objective is
+\[
+ F_\kappa(x;\delta)=\|Ax-b\|^2+\sum_i R_{\kappa_i}(x_i),
+\]
+where, for \(k>0\),
+\[
+ R_k(t)=\begin{cases}
+ 2\sqrt{\rho k}|t|+(\beta-k)t^2,&|t|\le\sqrt{\rho/k},\\
+ \beta t^2+\rho,&|t|\ge\sqrt{\rho/k},
+ \end{cases}
+ \qquad R_0(t)=\beta t^2.
+\]
+Do not evaluate an infinite threshold numerically to implement \(R_0\).
+For the manuscript's OTR function
+\[
+ \mathcal G_s(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2
+ +\rho\sum_i[1-(1-s_i|x_i|)_+^2],
+\]
+the bijection
+\[
+ \boxed{\kappa_i=\rho s_i^2,\qquad s_i=\sqrt{\kappa_i/\rho}}
+\]
+gives \(\mathcal G_s=F_\kappa\), including zero components.
+The manuscript domain
+\(\mathcal S(\delta)=\{s\ge0:H-\rho\diag(s_i^2)\succeq0\}\)
+maps exactly to \(\mathcal K\). Thus its page-16 value is
+\[
+ V_{\rm OTR}(\delta)=\max_{\kappa\in\mathcal K}\min_x F_\kappa(x;\delta).
+\]
+The notation \(V_{\rm OTR}\) distinguishes it from the original sparse
+optimal value as a function of \(\rho\).
+At \(\delta=0\), solve ridge directly; the s correspondence is not used.
+
+\section{Domain hierarchy and convexity}
+WBCR uses
+\[
+ \mathcal K_{\rm WBCR}=\mathcal K\cap\{\kappa\ge\beta\mathbf1\}
+ =\beta\mathbf1+\mathcal Q_A,
+\quad\mathcal Q_A=\{q\ge0:Q-\diag(q)\succeq0\}.
+\]
+BCR is the single choice \(\kappa=\beta\mathbf1\). Full OTR permits
+\(-\beta\le q_i<0\). The shared model must allow those values.
+
+\begin{proposition}
+The set \(\mathcal K\) is compact, convex and downward closed. Put
+\(\eta_i=1/(H^{-1})_{ii}\); then \(0\le\kappa_i\le\eta_i\).
+For feasible \(\kappa\), \(F_\kappa\) is continuous, convex and coercive
+in x, and
+\[
+ \|Ax-b\|^2+\beta\|x\|^2\le F_\kappa(x)\le P^{**}(x)\le P(x).
+\]
+For fixed x it is concave and coordinatewise nondecreasing in \(\kappa\).
+\end{proposition}
+\begin{proof}
+Minimizing \(z^\top Hz\) with \(z_i=1\) gives \(\eta_i\). Hence
+\(H-\eta_ie_ie_i^\top\succeq0\), and feasibility implies
+\(\kappa_i\le\eta_i\). Closedness, convexity and compactness follow.
+Write
+\[
+ F_\kappa(x)=\|b\|^2-2c^\top x
+ +x^\top(H-\diag(\kappa))x+\sum_i\varphi_{\kappa_i,\rho}(x_i),
+\]
+where \(\varphi_{k,\rho}\) is the scalar biconjugate of
+\(kt^2+\rho\mathbf1_{t\ne0}\), with \(\varphi_{0,\rho}=0\).
+This proves convexity. The additional penalty beyond ridge is
+\(\rho[1-(1-\sqrt{k/\rho}|t|)_+^2]\), which is nonnegative,
+nondecreasing and concave in k. Its derivative for positive k is given
+below. Direct scalar comparison gives \(F_\kappa\le P\); the convex
+minorant property gives \(F_\kappa\le P^{**}\).
+\end{proof}
+Unlike the WBCR restricted family, an arbitrary OTR parameter need not
+dominate BCR pointwise. Its optimized value does, because its domain contains
+the BCR parameter. The exact gap is
+\[
+ P(x)-F_\kappa(x)
+ =\sum_{i:x_i\ne0}(\sqrt\rho-\sqrt{\kappa_i}|x_i|)_+^2.
+\]
+A positive coordinate with \(\kappa_i=0\) contributes \(\rho\).
+At a relaxation minimizer, zero gap certifies original global optimality.
+
+\section{Saddle equality and derivative boundaries}
+On any compact convex subdomain \(\mathcal D\subseteq\mathcal K\),
+\[
+ v_{\mathcal D}=\max_{\kappa\in\mathcal D}\min_xF_\kappa(x)
+ =\min_x\max_{\kappa\in\mathcal D}F_\kappa(x).
+\]
+All inner minimizers lie in \(\|x\|\le\|b\|/\sqrt\beta\), so continuous
+convex-concave minimax applies on a common compact ball.
+For \(k=\kappa_i>0\),
+\[
+ G_i(x,\kappa)=\begin{cases}
+ \sqrt\rho\,|x_i|/\sqrt{k}-x_i^2,&|x_i|\le\sqrt{\rho/k},\\
+ 0,&|x_i|\ge\sqrt{\rho/k}.
+ \end{cases}
+\]
+At \(k=0,x_i\ne0\), the right derivative is infinite. At \(x_i=0\)
+the parameter contribution is identically zero. Therefore ordinary bounded
+supergradient arguments cannot be applied to the full closed domain without
+boundary analysis. The s derivative is finite,
+\(2\rho|x_i|(1-s_i|x_i|)_+\), but s-domain projection is a different
+strategy; a polytope in s is not the same as a polytope in \(\kappa\).
+
+\section{First-version OTR polytope}
+Let \(E=\diag(\eta)\), and define
+\[
+ \Lambda_H=\lambda_{\max}(E^{1/2}H^{-1}E^{1/2}),\qquad
+ r_H=\eta/\Lambda_H.
+\]
+All vertices \(0,\eta_ie_i,r_H\) belong to \(\mathcal K\).
+Indeed \(H-tE\succeq0\) iff \(t\Lambda_H\le1\).
+The matrix defining \(\Lambda_H\) is positive definite with unit diagonal,
+so \(1\le\Lambda_H<n\) for \(n>1\). Hence r extends beyond the
+downward simplex generated by the coordinate vertices. This construction
+is valid even if A is rank deficient, since H is positive definite.
+
+If \(v^1,\ldots,v^N\) are the feasible vertices of our WBCR q-polytope,
+set
+\[
+ \mathcal C=\operatorname{conv}\bigl(
+ \{0,\eta_1e_1,\ldots,\eta_ne_n,r_H\}
+ \cup\{\beta\mathbf1+v^j:1\le j\le N\}\bigr).
+\]
+Include \(v=0\) so that \(\beta\mathbf1\in\mathcal C\).
+Then
+\[
+ \beta\mathbf1+\mathcal C_{\rm WBCR}\subseteq\mathcal C\subseteq\mathcal K.
+\]
+Writing its vertices as W, use \(\kappa=W\lambda\), \(\lambda\in\Delta_M\).
+For orthogonal columns, \(r_H=\diag(H)\), yielding \(F_{r_H}=P^{**}\).
+The exact closed polytope contains that parameter; a contraction below can
+lose that exactness at positive contraction size.
+
+\section{Boundary-safe contraction and its approximation error}
+Use \(\zeta\in(0,1)\) for domain contraction, not the optional extra-ridge
+parameter \(\varepsilon\). Let \(\kappa^B=\beta\mathbf1\), and define
+\[
+ \mathcal C_\zeta=(1-\zeta)\mathcal C+\zeta\kappa^B.
+\]
+It lies in \(\mathcal C\), is feasible, and has
+\(\kappa_i\ge\zeta\beta>0\). Its vertices are
+\(W_\zeta^{:j}=(1-\zeta)W^{:j}+\zeta\kappa^B\).
+It generally no longer contains every WBCR-polytope parameter. Do not
+claim the uncontracted inclusion hierarchy for the contracted solve.
+
+\begin{proposition}[Controlled contraction loss]
+Let \(\ell(\kappa)=\min_xF_\kappa(x)\),
+\(v_C=\max_{\mathcal C}\ell\), \(v_\zeta=\max_{\mathcal C_\zeta}\ell\),
+and \(\ell_B=\ell(\kappa^B)\). Then
+\[
+ 0\le v_C-v_\zeta\le\zeta(v_C-\ell_B)\le\zeta\|b\|^2.
+\]
+\end{proposition}
+\begin{proof}
+The value \(\ell\) is concave. Contracting an optimizer \(\kappa^*\)
+gives \(\ell((1-\zeta)\kappa^*+\zeta\kappa^B)
+\ge(1-\zeta)v_C+\zeta\ell_B\). Inclusion gives the other inequality.
+Finally \(0\le\ell_B\le v_C\le\|b\|^2\).
+\end{proof}
+Thus contraction has a quantified error for the chosen polytope, not for
+the entire \(\mathcal K\). If a solver brackets v-zeta by L and U, then
+\(v_C\le U+\zeta\|b\|^2\). Evaluate or retain WBCR candidates
+separately if preserving their achieved lower bound is desired.
+
+\section{Common CCD coordinate solve}
+Fix other coordinates and let
+\[
+ z_i=c_i-\sum_{j\ne i}Q_{ij}x_j,\quad K_i=Q_{ii}+\beta,
+ \quad D_i=K_i-\kappa_i\ge0.
+\]
+For \(\kappa_i=0\), the exact update is \(x_i=z_i/K_i\).
+Otherwise let \(T_i=\sqrt{\rho/\kappa_i}\),
+\(\lambda_i=\sqrt{\rho\kappa_i}\), \(r=|z_i|\). If \(D_i>0\),
+the optimal magnitude is zero for \(r\le\lambda_i\),
+\((r-\lambda_i)/D_i\) for \(\lambda_i<r<K_iT_i\), and
+\(r/K_i\) for \(r\ge K_iT_i\); restore the sign of z.
+If \(D_i=0\), equality \(r=\lambda_i\) gives an aligned flat interval
+\([0,T_i]\); below it choose zero and above it choose z divided by K.
+For \(\delta=0\), use ridge directly. Keep KKT residual checks, residual
+cache refresh and tie policies from the CCD handoff.
+
+\section{Version-one outer algorithm and certificates}
+For fixed \(\zeta>0\), use projected supergradient ascent on
+\(f(\lambda)=\ell(W_\zeta\lambda)\):
+\begin{enumerate}
+\item Initialize simplex coefficients and solve the current inner model
+using the selected strategy, with warm starts and requested accuracy.
+\item Compute G and \(g=W_\zeta^\top G\), then
+\(\lambda^{k+1}=\Pi_{\Delta_M}(\lambda^k+\eta_kg^k)\).
+\item Retain certified lower bounds, domain-specific upper bounds and
+actual parameter/point provenance. Stop on a valid gap or a reported budget.
+\end{enumerate}
+Exact inner supergradients and projections with
+\(\sum\eta_k=\infty\), \(\sum\eta_k^2<\infty\) yield convergence
+of best values on the fixed contracted polytope. For inexact inner solves,
+\(\sum\eta_k\epsilon_k<\infty\) is a sufficient error condition.
+Changing \(\zeta\) changes the domain and requires an explicit staged
+restart or a separate convergence argument.
+
+For any positive reference \(\kappa\) and any inner point x,
+\[
+ v_{\mathcal D}\le F_\kappa(x)
+ +\sigma_{\mathcal D}(G(x,\kappa))-G(x,\kappa)^\top\kappa.
+\]
+This follows from the concave parameter tangent and minimax; x need not be
+an exact inner minimizer. For a vertex hull its support is the maximum vertex
+score. Evaluate support over \(\mathcal C_\zeta\), \(\mathcal C\) or
+\(\mathcal K\) according to the requested certificate scope. A finite
+positive reference can bound a domain that includes zero-curvature vertices.
+For full OTR, the safe box bound
+\(\sigma_{\mathcal K}(G)\le\sum_i\eta_i\max(G_i,0)\) avoids an SDP,
+although it may be loose. A certified support SDP can strengthen it.
+An approximate inner primal value is not a lower bound. A feasible support
+maximizer gives only a lower estimate of support, not an upper certificate.
+
+\section{Continuation limitations and remaining work}
+At positive \(\kappa\), the existing regime formulas apply with
+\(q_i=\kappa_i-\beta\), \(a_i=\sqrt{\beta\kappa_i}\), and
+\(h_i=\sqrt{\beta/\kappa_i}\), with rank-aware LP solves still required.
+At zero curvature these coefficients can be infinite or zero; never use
+those values blindly in the regime LP or zero-endpoint formulas. Exact
+zero-curvature path support requires a dedicated regime representation.
+Version-one contracted paths avoid this boundary but keep the existing
+relocation/completeness caveats. The domain contraction is not an added
+ridge penalty and does not by itself ensure unique minimizers or nonsingular
+bases. Full-domain solver strategies remain extensions through the same
+concepts. No general equality between optimized OTR and \(P^{**}\) is asserted.
+\end{document}

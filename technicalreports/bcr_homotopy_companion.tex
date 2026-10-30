@@ -1,0 +1,573 @@
+% Companion to leastsquares(20261027-160429).tex, 27 October 2026.
+% Compile directly: pdflatex bcr_homotopy_companion.tex (twice).
+% To include in the joined manuscript, insert before its \end{document}:
+%   \input{bcr_homotopy_companion.tex}
+% No changes to the manuscript preamble are needed (amsmath, amsfonts,
+% algorithm and algpseudocode are already loaded there).
+\ifdefined\chapter
+\else
+  \documentclass[11pt]{article}
+  \usepackage[a4paper,margin=25mm]{geometry}
+  \usepackage{amsmath,amsfonts}
+  \newcommand{\bcrcompanionstandalone}{1}
+\fi
+\ifdefined\bcrcompanionstandalone
+  \newtheorem{bcrresult}{Proposition}[section]
+  \newenvironment{bcrproof}{\par\noindent\textit{Proof.} }{\hfill\(\square\)\par}
+  \begin{document}
+  \title{BCR homotopy continuation: basis inheritance, individual switches,
+  and efficient dictionary updates\\\large Companion to the joined least-squares manuscript}
+  \author{Technical companion for Mamadou THIAO}
+  \date{27 October 2026}
+  \maketitle
+  \tableofcontents
+\else
+  \newtheorem{bcrresult}{Proposition}[section]
+  \newenvironment{bcrproof}{\par\noindent\textit{Proof.} }{\hfill\(\square\)\par}
+\fi
+
+\begingroup
+\emergencystretch=2em
+\section{Scope and relation to the joined manuscript}
+\label{bcrc:scope}
+This file accompanies \texttt{leastsquares(20261027-160429).tex}.
+It supplies proofs and algorithms for the BCR path-following section of that
+manuscript, using its partition and sign conventions. It concerns the original
+separable BCR problem \(\mathbb Q^{\beta,\delta}\), not the weighted relaxation
+\(\mathcal B_w\) or the sequential joint convexification \(G_n\).
+It may be compiled separately for checking, but is intended to be read with,
+or included in, the joined manuscript.
+
+The established algorithm below uses \emph{individual current blocking
+switches}, with updated blocking tests after each switch. It does not assert
+that a simultaneous batch of blockers preserves nonsingularity. Nor does it
+assert termination, a bound of two attempts, or a linear bound in the number
+of boundary coordinates. Those questions are reserved for subsequent work.
+
+\section{Notation, optimality conditions, and endpoint parameters}
+Fix \(\beta>0\), and write
+\[
+ Q=A^\top A,\qquad c=A^\top b,\qquad g(x)=Qx-c.
+\]
+The BCR objective in the joined manuscript is
+\[
+ F_\delta(x)=\|Ax-b\|^2+
+ \sum_{i=1}^n r_\delta(x_i),\qquad
+ r_\delta(t)=\begin{cases}
+ 2\beta\delta|t|,&|t|\le\delta,\\
+ \beta t^2+\beta\delta^2,&|t|\ge\delta.
+ \end{cases}
+\]
+It is convex. Its necessary and sufficient optimality conditions are
+\begin{equation}\label{bcrc:kkt}
+\begin{cases}
+ g_i(x)=-\beta x_i,&|x_i|\ge\delta,\ x_i\ne0,\\
+ g_i(x)=-\beta\delta\operatorname{sign}(x_i),&0<|x_i|\le\delta,\\
+ |g_i(x)|\le\beta\delta,&x_i=0.
+\end{cases}
+\end{equation}
+At a positive threshold the first two conditions coincide; at \(\delta=0\)
+they give ridge optimality, including the zero-coordinate condition.
+
+Define
+\[
+ x^R=(Q+\beta I)^{-1}c,\qquad
+ \delta_0=\delta_{0,BCR}=\frac{\|c\|_\infty}{\beta},\qquad
+ \delta_R=\min_{i:x_i^R\ne0}|x_i^R|\quad(x^R\ne0).
+\]
+\begin{bcrresult}[Endpoint plateaus]\label{bcrc:endpoints}
+Zero is optimal exactly when \(\delta\ge\delta_0\).
+The ridge solution is BCR-optimal for \(0\le\delta\le\delta_R\).
+If \(c=0\), the selected path can be taken identically zero.
+\end{bcrresult}
+\begin{bcrproof}
+At zero, \eqref{bcrc:kkt} is \(|c_i|\le\beta\delta\) for every coordinate.
+For ridge, \(g(x^R)=-\beta x^R\); every nonzero coordinate lies in the large
+regime when \(\delta\le\delta_R\), and every zero coordinate has zero correlation.
+If \(c=0\), the objective is minimized at zero for every parameter.
+\end{bcrproof}
+
+\section{Fixed-anchor regime LP and its basis}
+Take an optimal anchor \((\underline x,\underline\delta)\) with
+\(\underline\delta>0\). Write \(K_k=\underline{\mathbb K}_k\) to shorten the
+notation. The partition is the one in the joined manuscript:
+\[
+\begin{array}{c|l}
+K_0&|\underline x_i|>\underline\delta\\
+K_1\mathbin{\dot\cup}K_2&|\underline x_i|=\underline\delta\\
+K_3&0<|\underline x_i|<\underline\delta\\
+K_4\mathbin{\dot\cup}K_5&\underline x_i=0,\ |g_i(\underline x)|=\beta\underline\delta\\
+K_6&\underline x_i=0,\ 0<|g_i(\underline x)|<\beta\underline\delta\\
+K_7&\underline x_i=0,\ g_i(\underline x)=0.
+\end{array}
+\]
+Set \(\theta_i=\operatorname{sign}(\underline x_i)\) for nonzero coordinates,
+\(\theta_i=-\operatorname{sign}(g_i(\underline x))\) for zero coordinates with
+nonzero correlation, and \(\theta_i=1\) otherwise. Let
+\[
+ M=\underline M=\operatorname{diag}(\theta),\quad C=MQM,\quad \widetilde c=Mc,
+\]
+\[
+ J=\bigcup_{k=0}^4K_k,\quad Z=K_5\cup K_6\cup K_7,
+\]
+\[
+ R=K_0\cup K_1,\quad L=K_2\cup K_3\cup K_4.
+\]
+Throughout a fixed-anchor rectification loop, signs are fixed, and
+\(u_Z\equiv0\) is \emph{eliminated}, not merely initialized as nonbasic.
+
+For \(\tau\in\{1,-1\}\), let
+\[
+ \delta=\underline\delta-\tau\gamma,\qquad
+ \Gamma_\tau=\begin{cases}
+ \underline\delta,&\tau=1,\\
+ \delta_0-\underline\delta,&\tau=-1.
+ \end{cases}
+\]
+Increasing continuation assumes \(\underline\delta\le\delta_0\).
+The signed regime LP is
+\begin{equation}\label{bcrc:lp}
+\begin{aligned}
+\max\quad&\gamma\\
+\text{subject to}\quad
+ (Cu)_i+\beta u_i&=\widetilde c_i &&i\in R,\\
+ (Cu)_i+\beta(u_i+t_i)&=\widetilde c_i &&i\in L,\\
+ (Cu)_i+\beta s_i&=\widetilde c_i &&i\in K_5\cup K_6,\\
+ (Cu)_i-\beta s_i+\beta w_i&=\widetilde c_i &&i\in K_7,\\
+ u_i-t_i+\tau\gamma&=\underline\delta &&i\in R,\\
+ u_i+t_i+\tau\gamma&=\underline\delta &&i\in L,\\
+ s_i+w_i+\tau\gamma&=\underline\delta &&i\in Z,\\
+ \gamma+\mu&=\Gamma_\tau,\\
+ u_J,t_J,s_Z,w_Z,\gamma,\mu&\ge0,\qquad u_Z\equiv0.
+\end{aligned}
+\end{equation}
+There are \(2n+1\) equality rows and \(2n+2\) variables. This is a count,
+not an unconditional full-row-rank assertion.
+The one-sided zero-correlation representation on \(K_5,K_6\) is deliberately
+that of the joined manuscript; it can cause additional, harmless breakpoints
+when a correlation reaches zero.
+
+\begin{bcrresult}[Feasibility and BCR correctness]\label{bcrc:correct}
+If \(\Gamma_\tau\ge0\), the anchor has a nonnegative lift at \(\gamma=0\).
+Every feasible point of \eqref{bcrc:lp} gives a BCR minimizer
+\(x=Mu\) at \(\delta=\underline\delta-\tau\gamma\).
+\end{bcrresult}
+\begin{bcrproof}
+At the anchor use \(u_J=|\underline x_J|\),
+\(t_R=u_R-\underline\delta\), \(t_L=\underline\delta-u_L\), and
+\(s_i=|g_i(\underline x)|/\beta\), \(w_i=\underline\delta-s_i\) on
+\(K_5\cup K_6\). On \(K_7\), use
+\(s_i=w_i=\underline\delta/2\). Finally \(\mu=\Gamma_\tau\).
+The anchor optimality conditions verify the equalities.
+For a general feasible point, the bound implies \(\delta\ge0\).
+On \(R\), \(u_i=\delta+t_i\ge\delta\) and signed stationarity is
+\((Cu-\widetilde c)_i=-\beta u_i\).
+On \(L\), \(0\le u_i\le\delta\) and signed correlation is
+\(-\beta\delta\). On \(K_5\cup K_6\), \(0\le s_i\le\delta\), so
+\(|g_i|\le\beta\delta\). On \(K_7\),
+\(|g_i|=\beta|s_i-w_i|\le\beta(s_i+w_i)=\beta\delta\).
+These are \eqref{bcrc:kkt}.
+\end{bcrproof}
+
+\begin{bcrresult}[Prescribed coordinate basis]\label{bcrc:basis}
+Select all variables except \(\gamma\) as basic. This basis is nonsingular
+if and only if
+\begin{equation}\label{bcrc:H}
+ H=C_{JJ}+\beta\operatorname{diag}(\mathbf1_R)
+\end{equation}
+is positive definite, equivalently if \(A_L\) has full column rank.
+When nonsingular, its solution at \(\gamma=0\) is the feasible anchor lift.
+\end{bcrresult}
+\begin{bcrproof}
+Eliminating threshold slacks leaves
+\begin{equation}\label{bcrc:reduced}
+ Hu_J=\widetilde c_J-\beta\delta\mathbf1_L.
+\end{equation}
+All zero-coordinate slacks and \(\mu\) are then uniquely determined by
+invertible local blocks. Further,
+\[
+ z^\top Hz=\|A_JM_Jz\|^2+\beta\|z_R\|^2.
+\]
+Thus \(H\succeq0\), and its kernel is trivial exactly when \(A_L\) has
+full column rank. Anchor feasibility gives the last assertion.
+\end{bcrproof}
+
+\subsection{Basis inheritance and boundary assignments}
+Along a preceding nonsingular segment, retain its coordinate basis and
+recenter at the breakpoint. Newly reached boundaries inherit
+\[
+ K_0^{\rm old}\to K_1,\quad K_3^{\rm old}\to K_2,\quad
+ K_3^{\rm old}\to K_4,\quad K_6^{\rm old}\to K_5.
+\]
+These merely relabel the same regimes at their endpoints: the matrix and
+basic columns remain unchanged. Existing boundary assignments are retained
+initially. Sign-convention changes or a change of zero-correlation
+representation must be handled as additional explicit basis transformations.
+
+The anchor values force all green variables into any basis representing
+that lift. The red variables are \(t_{K_1\cup K_2},u_{K_4},w_{K_5}\), all zero.
+When inherited, their becoming zero creates degeneracy, not singularity.
+An arbitrary optimal point need not possess this prescribed basis: inheritance
+is an algorithmic invariant, not a consequence of optimality alone.
+
+\section{One simplex pivot and the blocking test}
+Let \(B\) be the nonsingular basis excluding \(\gamma\). Its canonical equations
+are
+\begin{equation}\label{bcrc:dictionary}
+ z_B+d\gamma=h,\qquad h\ge0.
+\end{equation}
+The bound row is \(\mu+\gamma=\Gamma_\tau\), so its direction coefficient is one.
+Assume \(\Gamma_\tau>0\).
+\begin{bcrresult}[Exact ratio test]\label{bcrc:ratio}
+The optimal value of the regime LP is
+\[
+ \alpha=\min_{j:d_j>0}\frac{h_j}{d_j}.
+\]
+One simplex pivot with \(\gamma\) entering reaches this value.
+Furthermore, \(\alpha=0\) if and only if
+\(\mathcal J=\{j:h_j=0,d_j>0\}\) is nonempty.
+\end{bcrresult}
+\begin{bcrproof}
+Every equality solution is uniquely parameterized by \(\gamma\).
+Nonnegativity imposes precisely \(0\le\gamma\le\alpha\).
+The bound row makes \(\alpha\) finite. A minimizing row can leave the basis
+because its coefficient is positive. The zero-step characterization follows
+from \(h\ge0\).
+\end{bcrproof}
+The blockers are recorded \emph{before} the pivot, using basic-variable
+identities, not original row numbers. Only boundary rows can block at a
+positive-parameter, positive-remaining-distance anchor.
+For a leaving row \(r\), pivoting gives
+\[
+ \gamma+\frac{z_r}{d_r}=\frac{h_r}{d_r},\qquad
+ z_j-\frac{d_j}{d_r}z_r=h_j-\frac{d_j}{d_r}h_r\quad(j\ne r).
+\]
+If \(h_r=0\), the point is unchanged, although the basis changes.
+Retain the pre-pivot dictionary for subsequent rectification updates.
+
+\section{Nonsingularity under individual current blocking switches}
+All results in this section keep the anchor, signs, and other assignments
+fixed. Assume \(\underline\delta>0\) and an old nonsingular coordinate basis.
+The proofs use the signed matrix \(C\) throughout.
+
+\begin{bcrresult}[Restriction and diagonal addition]\label{bcrc:safe}
+An individual \(K_4\to K_5\) or \(K_2\to K_1\) switch preserves
+nonsingularity, whether or not it is blocking.
+\end{bcrresult}
+\begin{bcrproof}
+For \(K_4\to K_5\), the new reduced matrix is the principal restriction of
+\(H\succ0\) obtained by deleting coordinate \(i\), hence is positive definite.
+The new zero-coordinate block for \((s_i,w_i)\) is
+\(\left(\begin{smallmatrix}\beta&0\\1&1\end{smallmatrix}\right)\),
+which is invertible. For \(K_2\to K_1\), the new reduced matrix is
+\(H+\beta e_ie_i^\top\succ0\). All threshold slacks are uniquely determined.
+\end{bcrproof}
+
+\begin{bcrresult}[Adding a strictly blocking zero coordinate]\label{bcrc:add}
+An individual \(K_5\to K_4\) switch preserves nonsingularity if the old
+\(w_i\)-row has zero RHS and strictly positive \(\gamma\)-coefficient.
+\end{bcrresult}
+\begin{bcrproof}
+The enlarged reduced matrix is
+\[
+ H^+=\begin{pmatrix}H&v\\v^\top&q\end{pmatrix}\succeq0,
+ \quad v=C_{J i},\quad q=C_{ii}.
+\]
+Its Schur complement is \(h_i=q-v^\top H^{-1}v\ge0\).
+If it vanishes, set \(a=H^{-1}v\). The quadratic-form identity gives
+\[
+ A_i\theta_i=A_JM_Ja,\qquad a_R=0.
+\]
+Consequently \(\widetilde c_i=a^\top\widetilde c_J\) and
+\(C_{iJ}=a^\top C_{JJ}\). From \eqref{bcrc:reduced} and \(a_R=0\),
+\[
+ s_i=\frac{\widetilde c_i-C_{iJ}u_J}{\beta}
+     =\delta\,a^\top\mathbf1_L.
+\]
+At the anchor \(s_i=\underline\delta>0\), hence
+\(a^\top\mathbf1_L=1\). Thus \(w_i=\delta-s_i\equiv0\) on the old affine
+line, contradicting its strictly positive blocking coefficient.
+Therefore \(h_i>0\), so \(H^+\succ0\); the new \(t_i\) is uniquely determined.
+The same proof covers an empty old \(J\) with the usual empty-matrix convention.
+\end{bcrproof}
+
+\begin{bcrresult}[Removing a ridge term at a strict blocker]\label{bcrc:subtract}
+An individual \(K_1\to K_2\) switch preserves nonsingularity if its old
+\(t_i\)-row has zero RHS and strictly positive \(\gamma\)-coefficient.
+\end{bcrresult}
+\begin{bcrproof}
+The new reduced matrix is \(H^+=H-\beta e_ie_i^\top\succeq0\).
+Suppose \(H^+a=0\) with \(a\ne0\). Then
+\[
+ A_JM_Ja=0,\quad a_{R\setminus\{i\}}=0,\quad
+ a^\top\widetilde c_J=0,\quad a_i\ne0.
+\]
+The last assertion follows from \(H\succ0\). Multiplying the old equations
+\eqref{bcrc:reduced} by \(a^\top\) gives
+\[
+ a_i u_i+\delta\sum_{j\in L}a_j=0.
+\]
+At the anchor \(u_i=\underline\delta>0\), so
+\(a_i+\sum_{j\in L}a_j=0\). The old equations therefore force
+\(a_i(u_i-\delta)=0\) for every point on their affine line.
+Thus \(t_i\equiv0\), contradicting strict blocking. Hence \(H^+\succ0\).
+\end{bcrproof}
+
+\begin{bcrresult}[Sequential invariant]\label{bcrc:sequential}
+Starting with a feasible nonsingular coordinate basis, any finite sequence
+of individual switches selected by the \emph{current} strict-blocking test
+preserves feasibility at the anchor and nonsingularity.
+\end{bcrresult}
+\begin{bcrproof}
+The two regime descriptions coincide at each switched boundary, so the
+anchor remains feasible. Propositions~\ref{bcrc:safe}--\ref{bcrc:subtract}
+apply after each switch; induction gives the claim.
+\end{bcrproof}
+The coefficients must be updated after every switch. This proposition does
+not cover sequential execution of a frozen batch of original blockers.
+
+\subsection{Isolated sign rectification}
+For one fixed coordinate, eliminate all other active coordinates. Whenever
+the small-regime effective curvature \(h_i>0\), write its effective equations as
+\[
+ \begin{array}{c|c}
+ K_1&(h_i+\beta)u_i=k(\gamma)\\
+ K_2&h_i u_i+\beta\delta=k(\gamma)\\
+ K_4&h_i u_i+\beta\delta=k(\gamma)\\
+ K_5&u_i=0,\ s_i=k(\gamma)/\beta.
+ \end{array}
+\]
+For \(K_1,K_2\), the boundary slacks satisfy
+\[
+ t_i^{(K_2)}=-\frac{h_i+\beta}{h_i}t_i^{(K_1)}.
+\]
+For \(K_4,K_5\),
+\[
+ u_i^{(K_4)}=-\frac{\beta}{h_i}w_i^{(K_5)}.
+\]
+These follow by solving the displayed scalar equations. Since both sides
+vanish at the shared anchor, the same negative multipliers relate their
+canonical \(\gamma\)-coefficients. Thus an isolated strictly blocking
+coefficient is rectified. The strict-blocking proofs above exclude the
+singular \(h_i=0\) destination in the two potentially singular switch directions.
+Other rows can change through coupling, so this does not prove termination.
+
+\section{Efficient Gauss--Jordan and simplex updates}
+\subsection{Two coordinate blocks}
+Use one coordinate position for each index and set
+\[
+ p_i=\begin{cases}u_i&i\in J,\\s_i&i\in Z,\end{cases}
+ \qquad q_i=\begin{cases}t_i&i\in J,\\w_i&i\in Z.\end{cases}
+\]
+After signing stationarity rows, the equations are
+\[
+ Fp+Gq=\widetilde c,\qquad
+ p+Dq+\tau\mathbf1\gamma=\underline\delta\mathbf1,
+ \qquad \gamma+\mu=\Gamma_\tau.
+\]
+Here \(D_{ii}=-1\) on \(R\), \(+1\) otherwise;
+\(G_{ii}=\beta\) on \(L\cup K_7\), zero otherwise.
+An active column \(j\in J\) of \(F\) is \(C_{:,j}+\beta e_j\);
+a zero column is \(\beta e_j\) on \(K_5,K_6\), and \(-\beta e_j\) on \(K_7\).
+All unspecified entries of \(G,D\) vanish.
+Eliminate \(q\):
+\begin{equation}\label{bcrc:S}
+ Sp+a\gamma=b,\quad
+ S=F-GD^{-1},\quad a=-\tau GD^{-1}\mathbf1,\quad
+ b=\widetilde c-\underline\delta GD^{-1}\mathbf1.
+\end{equation}
+The basis is nonsingular exactly when \(S\) is nonsingular.
+This fixed \(n\)-coordinate representation avoids resizing an inverse when
+\(K_4\leftrightarrow K_5\) changes \(J\).
+
+\subsection{Rank-one switch updates}
+For a switch at index \(i\), write
+\[
+ S^+=S+v e_i^\top,\qquad a^+=a+\eta e_i,\qquad b^+=b+\xi e_i.
+\]
+The update data in this \emph{signed} representation are
+\[
+\begin{array}{c|c|c|c}
+\text{switch}&v&\eta&\xi\\ \hline
+K_1\to K_2&-\beta e_i&-\tau\beta&-\underline\delta\beta\\
+K_2\to K_1&\beta e_i&\tau\beta&\underline\delta\beta\\
+K_5\to K_4&C_{:,i}-\beta e_i&-\tau\beta&-\underline\delta\beta\\
+K_4\to K_5&\beta e_i-C_{:,i}&\tau\beta&\underline\delta\beta
+\end{array}
+\]
+The labels \(p_i,q_i\) change as part of a \(K_4/K_5\) switch.
+
+\begin{bcrresult}[Dictionary rectification]\label{bcrc:update}
+Retain \(T=S^{-1}\), \(d_p=Ta\), and \(h_p=Tb\). Define
+\[
+ k=Tv,\qquad \ell=Te_i,\qquad \rho=1+k_i.
+\]
+If \(\rho\ne0\), the updated quantities are
+\[
+\begin{aligned}
+ T^+&=T-\frac{k e_i^\top T}{\rho},\\
+ d_p^+&=d_p+\eta\ell-k\frac{(d_p)_i+\eta\ell_i}{\rho},\\
+ h_p^+&=h_p+\xi\ell-k\frac{(h_p)_i+\xi\ell_i}{\rho}.
+\end{aligned}
+\]
+Moreover \(\rho\ne0\) is equivalent to nonsingularity of \(S^+\).
+\end{bcrresult}
+\begin{bcrproof}
+Premultiplication by \(T\) gives the matrix \(I+ke_i^\top\).
+Its pivot in row \(i\) is \(\rho\). Normalize that row and eliminate its column
+from other rows. Equivalently,
+\((I+ke_i^\top)^{-1}=I-ke_i^\top/\rho\).
+Applying this identity to the two right-hand sides proves the formulas;
+\(\det S^+=\det S\,\rho\).
+\end{bcrproof}
+Recover the other canonical rows by
+\[
+ h_q=D^{-1}(\underline\delta\mathbf1-h_p),\qquad
+ d_q=D^{-1}(\tau\mathbf1-d_p),\qquad
+ h_\mu=\Gamma_\tau,\ d_\mu=1.
+\]
+Thus the complete dictionary for the ratio test is available without a new
+full elimination. One switch update costs \(O(n^2)\) with a stored inverse;
+the single-column simplex pivot and ratio test cost \(O(n)\).
+In floating-point code, factorization updates and occasional refactorization
+are preferable to indefinite accumulation of inverse updates.
+
+\subsection{Recenter at an accepted breakpoint}
+If \(p=h_p-d_p\gamma\) and the accepted step is \(\alpha>0\), set
+\[
+ \underline\delta^+=\underline\delta-\tau\alpha,\qquad
+ h_p^+=h_p-d_p\alpha,\qquad \eta_0=\gamma-\alpha.
+\]
+Before changing regimes, \(p=h_p^+-d_p\eta_0\); the same coefficient matrix
+and transformation apply. The remaining-distance bound changes to
+\(\Gamma_\tau^+=\Gamma_\tau-\alpha\).
+After this recentering, update signs and regime descriptions to those of the
+new anchor. A change at a zero correlation is an invertible local slack
+representation change and must also be applied to the stored dictionary.
+Reusing the old labels without such a transformation is not sufficient.
+
+\section{Endpoint initialization without unnecessary elimination}
+\subsection{Zero endpoint, decreasing continuation}
+For \(c\ne0\), initialize \(\underline x=0\),
+\(\underline\delta=\delta_0\), \(\tau=1\), and
+\[
+ K_5=\{i:|c_i|=\beta\delta_0\},\quad
+ K_6=\{i:0<|c_i|<\beta\delta_0\},\quad K_7=\{i:c_i=0\}.
+\]
+All other sets are empty. Use the anchor lift in
+Proposition~\ref{bcrc:correct}. Here \(J\) is empty, so the basis is a collection
+of invertible local slack blocks plus the \(\mu\) pivot. The initial dictionary
+is explicitly computable in \(O(n)\) once \(c\) is known; no dense full
+Gauss--Jordan elimination is necessary.
+
+\subsection{Ridge endpoint, increasing continuation}
+For \(x^R\ne0\), take \(\underline x=x^R\),
+\(\underline\delta=\delta_R\), \(\tau=-1\). Put
+\[
+ K_0=\{i:|x_i^R|>\delta_R\},\quad
+ K_1=\{i:|x_i^R|=\delta_R\},\quad K_7=\{i:x_i^R=0\}.
+\]
+The remaining sets are empty. On \(J=\operatorname{supp}(x^R)\),
+\[
+ H=M_JQ_{JJ}M_J+\beta I\succ0.
+\]
+Thus the prescribed basis is nonsingular. Reuse the ridge factorization when
+possible. If \(J\) is the full index set, multiplication by \(M\) transfers
+solves with \(Q+\beta I\) directly to solves with \(H\). For a proper subset,
+a factorization of the principal block must be extracted by valid factor
+updates or computed separately; a principal block of the inverse is not in
+general the inverse of the principal block.
+
+\section{Algorithms with explicit proved invariants}
+The priority below is a selection policy, not a termination theorem. Fix a
+deterministic tie rule, for example the smallest coordinate index within a
+priority class. All blocking coefficients are recomputed after every switch.
+
+\subsection{Algorithm 1: one continuation step}\label{bcrc:algstep}
+\begin{enumerate}
+\item Input an optimal anchor, direction \(\tau\), and an inherited feasible
+nonsingular coordinate basis.
+\item Compute \(\Gamma_\tau\). If it is zero, return the anchor with endpoint status.
+\item Build or reuse the pre-pivot canonical dictionary with \(\gamma\) nonbasic.
+\item Record \(\mathcal J=\{j:h_j=0,d_j>0\}\), with basic-variable identities.
+Compute \(\alpha=\min_{d_j>0}h_j/d_j\) and choose a minimizing leaving row.
+\item Save the pre-pivot dictionary. Perform the simplex pivot with \(\gamma\)
+entering. If \(\alpha>0\), return the endpoint
+\((Mu(\alpha),\underline\delta-\tau\alpha)\), affine segment, and reusable state.
+\item Otherwise, select one blocker from the saved \(\mathcal J\), prioritizing
+\(K_5\to K_4\) and \(K_1\to K_2\) over the reverse directions. Resolve ties
+by a fixed deterministic rule.
+\item Restore the saved pre-pivot representation; apply the single switch.
+Update the transformation by Proposition~\ref{bcrc:update}, recover the slack
+rows, and retain \(\gamma\) as the sole nonbasic variable. Return to step 4.
+\end{enumerate}
+
+\subsection{Algorithm 2: path construction, conditional on inner progress}
+\label{bcrc:algpath}
+\begin{enumerate}
+\item Input \(A,b,\beta>0\) and a choice of zero or ridge start.
+Compute \(c\) and \(\delta_0\). If \(c=0\), return the zero path.
+\item Initialize the chosen endpoint, partition, signs, bound and basis
+as above. Include its known plateau in the path representation.
+\item Until the target parameter (zero or \(\delta_0\)) is reached, apply
+Algorithm~\ref{bcrc:algstep} and store its accepted segment and endpoint.
+\item Recenter the saved dictionary at that endpoint. Refresh signs,
+zero-correlation representation, partition, and bound. Inherit boundary
+assignments and transform the reusable basis state accordingly. Return to step 3.
+\item Include the final plateau and return the list of affine segments.
+\end{enumerate}
+
+\begin{bcrresult}[Conditional algorithmic correctness]
+Every finite iteration of Algorithm~\ref{bcrc:algstep} is well defined in exact
+arithmetic under its initial assumptions. Every accepted segment consists of
+BCR minimizers. If Algorithm~\ref{bcrc:algpath} reaches its target after finitely
+many accepted segments and compatible representation updates, its output is
+a piecewise affine selection of BCR minimizers over the full parameter domain.
+\end{bcrresult}
+\begin{bcrproof}
+Endpoint or inherited initialization gives a feasible nonsingular basis.
+If \(\alpha=0\), strict blockers exist by Proposition~\ref{bcrc:ratio}.
+With a positive anchor parameter and positive remaining distance, their
+zero-valued variables are precisely boundary variables. The chosen individual
+switch preserves nonsingularity and anchor feasibility by
+Proposition~\ref{bcrc:sequential}. Thus each subsequent finite iteration is
+well defined. If \(\alpha>0\), all points on the feasible dictionary segment
+satisfy BCR optimality by Proposition~\ref{bcrc:correct}.
+Concatenation and the endpoint plateaus prove the final conditional assertion.
+\end{bcrproof}
+
+\section{Statements reserved for subsequent proofs}
+\label{bcrc:open}
+The following are intentionally not claimed as established results.
+\begin{enumerate}
+ \item Finite termination of sequential current-blocker rectification for
+ every admissible anchor, and prevention of revisiting an assignment.
+ \item A worst-case bound on the number of rectifications or on accepted
+ path segments for this specific algorithm. In particular, the original
+ bound of two eliminations and two pivots is not used here.
+ \item Nonsingularity and progress for simultaneous batches of original
+ blockers. Distinct slack columns do not by themselves establish this.
+ \item A complete implementation-level treatment of all sign changes,
+ tied events, endpoint degeneracies, and changes of zero-correlation
+ representation while preserving the reusable state.
+ \item Numerical error bounds and a practical refactorization policy.
+\end{enumerate}
+At a fixed anchor there are at most \(2^r\) assignments, where
+\(r=|K_1|+|K_2|+|K_4|+|K_5|\) at initialization. This counts distinct regimes,
+not iterations of a rule that may revisit them. An exhaustive unvisited-regime
+fallback gives a finite search only with suitable handling of singular regimes
+and a separate existence argument for positive continuation.
+
+\paragraph{Established cost accounting.}
+If \(N\) individual rectifications are executed, inverse-based updates cost
+\(O(Nn^2)\) after initialization; ratio tests and individual one-column simplex
+pivots cost \(O(Nn)\). This is conditional cost accounting, not a bound on \(N\).
+At zero, initial dictionary construction is local. At ridge, the dominant
+initial work can reuse the ridge solve. Explicit formation of dense \(Q\)
+requires \(O(n^2)\) storage and may be avoided through appropriate matrix
+products in a sparse implementation.
+
+\endgroup
+\ifdefined\bcrcompanionstandalone
+ \end{document}
+\fi

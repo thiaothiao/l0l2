@@ -1,0 +1,355 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\sgn}{\operatorname{sign}}
+\setlength{\emergencystretch}{3em}
+\title{WBCRKSI matrix-admissible curvature migration\\C++20/Eigen algorithms and implementation specification}
+\author{Codex project handoff for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Implement the direct curvature-vector model from
+\texttt{WBCRKSI\_q\_mathematics.tex} in the existing project.
+This is a migration specification, not a claim that the repository has already
+been modified. Preserve the common BCRKSI/WBCRKSI engine, static polymorphism
+through C++20 concepts, Eigen integration, incremental basis updates and
+parallel exhaustive-search option. The new domain is a matrix inequality,
+not a simplex. The earlier two 29 October handoffs remain the baseline
+for unchanged continuation details.
+\end{abstract}
+\tableofcontents
+\section{Codex entry instructions and acceptance scope}
+Read the mathematical companion and the existing
+\texttt{BCRKSI\_WBCRKSI\_implementation.tex}. Inspect repository instructions,
+build targets, solver interfaces, tests and Eigen conventions before editing.
+Adapt names below to the existing code instead of starting an unrelated
+project. This task supplies handoff documents; the actual repository must be
+available in the subsequent Codex session to apply and test the migration.
+
+Implement in this order:
+\begin{enumerate}
+\item Introduce validated direct \(q\) model construction and retain a
+legacy simplex-weight adapter.
+\item Route objective evaluation, coordinate descent, endpoint formulas,
+regime LP assembly and reduced matrices through cached \(q\) coefficients.
+\item Preserve fixed-model continuation and test it against legacy results.
+\item Add original-objective gaps and certificate metadata.
+\item Add optional curvature-selection strategies independently of the
+fixed-model solver; do not require an SDP dependency for basic WBCRKSI.
+\end{enumerate}
+Do not normalize \(q\), divide it by its sum, or reconstruct weights by
+dividing by \(d_i\). The canonical input is \(q\), with
+\(q\ge0\) and \(A^\top A-\operatorname{Diag}(q)\succeq0\).
+
+\section{Model data and coefficient migration}
+Cache
+\[
+ Q=A^\top A,\quad c=A^\top b,\quad
+ \kappa=\beta\mathbf1+q,\quad
+ a_i=\sqrt{\beta\kappa_i},\quad h_i=\sqrt{\beta/\kappa_i}.
+\]
+\begin{longtable}{p{.27\textwidth}p{.62\textwidth}}
+Old assumption&Required replacement\\\hline
+\(q_i=\omega_i d_i\) mandatory&Accept a direct vector \(q\); compute \(d\) only for optional adapters/diagnostics.\\
+Weights sum to one&Validate matrix feasibility, with no sum constraint.\\
+Simplex projection&Use a matrix-domain projection strategy or another certified feasible selection strategy.\\
+Serialized weights identify model&Store \(q\), model version, dimensions and data identity.\\
+Changing weights treated as continuation&Start a new model state; old factorizations are only untrusted warm starts.\\
+\end{longtable}
+BCRKSI supplies a zero vector through the same interface. Optional extra
+ridge \(\varepsilon\) remains independent: it changes stationarity but
+not \(\kappa,a,h\), and certificates must identify the perturbed target.
+
+\begin{small}\begin{verbatim}
+struct CurvatureData {
+  Eigen::VectorXd q, kappa, a, h;
+  std::uint64_t model_version;
+  // Include beta, epsilon and a data identity in the real model.
+};
+
+template<class S>
+concept CurvatureSelector = requires(S s, SelectionContext const& ctx) {
+  { s.select(ctx) } -> std::same_as<SelectionResult>;
+};
+
+template<class V>
+concept CurvatureValidator = requires(V v, ValidationInput const& in) {
+  { v.validate(in) } -> std::same_as<ValidationResult>;
+};
+
+template<class P>
+concept CurvatureProjector = requires(P p, ProjectionInput const& in) {
+  { p.project(in) } -> std::same_as<ProjectionResult>;
+};
+\end{verbatim}\end{small}
+These are interface sketches; define the named context/result types using
+repository conventions. Use templates and composition, no CRTP or virtual
+strategy hierarchy. Apply the same approach to factorization, LP solving,
+switch selection, relocation and numerical policies as in the earlier handoff.
+
+\section{Feasibility validation and numerical status}
+\begin{enumerate}
+\item Check dimensions, finite entries, \(\beta>0\), \(\varepsilon\ge0\)
+and nonnegative components of \(q\).
+\item Form the symmetric residual \(S=Q-\operatorname{Diag}(q)\).
+For a dense implementation, use Eigen's self-adjoint eigensolver for
+the PSD check. A failed unpivoted LLT is not proof of infeasibility:
+the domain includes singular PSD matrices.
+\item Use scale-aware thresholds based on \(\|Q\|\), dimension and scalar
+precision. Return feasible-within-tolerance, infeasible or indeterminate;
+keep the minimum eigenvalue estimate and tolerance in diagnostics.
+\item Distinguish numerical feasibility from mathematically certified
+feasibility. Exact lower-bound claims require a certified domain point and
+certified inner lower bound. Do not label tolerance acceptance as a proof.
+\end{enumerate}
+Do not silently clip negative eigenvalues of \(S\): doing so generally
+changes off-diagonal entries and therefore changes the data matrix.
+Do not assume the box \(0\le q_i\le d_i\) suffices.
+If a repair strategy modifies \(q\), return the actual repaired vector,
+revalidate it, and report the modification to the caller.
+Radial contraction \(tq\), \(0\le t\le1\), preserves feasibility when
+\(q\) was feasible; it does not necessarily repair an arbitrary infeasible
+direction for rank-deficient \(Q\). Zero is a valid explicit fallback.
+
+For large sparse problems, an alternative validator may use structured
+factorizations or certified bounds. A smallest-eigenvalue estimate without
+an error bound is a heuristic diagnostic, not a rigorous PSD certificate.
+Avoid introducing dense Gram construction if the existing project deliberately
+uses matrix-free operators; expose that tradeoff through the strategy API.
+
+\section{Fixed-model numerical kernels}
+\subsection{Objective and optimality residuals}
+Use the mathematical piecewise penalty directly, with threshold \(h_i\delta\).
+For stable contact-gap evaluation compute
+\[
+ D(x)=\sum_{i:x_i\ne0}
+ (\sqrt\rho-\sqrt{\kappa_i}|x_i|)_+^2.
+\]
+On exact arithmetic, \(P(x)=\mathcal B_q(x)+D(x)\).
+Keep zero detection policy explicit: an approximate-zero coordinate is not
+an exact zero for the discontinuous original objective.
+Check the three optimality branches from the mathematical companion.
+Record primal residual, stationarity residual and branch tolerances separately.
+
+\subsection{Cyclic coordinate descent: required migration}
+Keep the existing CCD entry point and add direct-q model construction;
+legacy weights call the adapter. The CCD kernel consumes cached \(q,\kappa,a,h\),
+not \(\omega,d\). No simplex-specific check belongs inside the sweep.
+For coordinate \(i\), compute
+\[
+ z_i=c_i-\sum_{j\ne i}Q_{ij}x_j,\quad
+ T=h_i\delta,\quad \lambda=a_i\delta,\quad
+ D=Q_{ii}+\varepsilon-q_i,\quad K=Q_{ii}+\beta+\varepsilon.
+\]
+The mathematical companion proves the following exact update. For \(T=0\),
+return \(z_i/K\). For \(T>0,D>0\), return zero if
+\(|z_i|\le\lambda\), return
+\(\sgn(z_i)(|z_i|-\lambda)/D\) if
+\(\lambda<|z_i|<KT\), and return \(z_i/K\) otherwise.
+For \(D=0\), return zero if \(|z_i|<\lambda\), return \(z_i/K\)
+if \(|z_i|>\lambda\); equality gives the flat interval
+\(\{\sgn(z_i)v:0\le v\le T\}\).
+
+\paragraph{Flat intervals and conditioning.}
+Expose a static tie policy. A useful default is closest-to-current: project
+\(\sgn(z_i)x_i\) onto \([0,T]\), then restore the sign. Other policies
+can choose zero (sparsity preference), the threshold endpoint, or the midpoint.
+These are choices among scalar minimizers, not promises about the sparsest
+full-model minimizer or a relative-interior full solution.
+Do not collapse a merely small positive \(D\) to an exactly flat branch
+without recording an approximation. If \(D\) is negative beyond tolerance,
+reject the model or report a validation failure. For near-zero curvature or
+ambiguous comparisons, evaluate the true scalar objective on zero, both
+threshold endpoints, admissible small-branch stationary candidates and
+large-branch candidates, preferably in extended precision. Retain the old
+coordinate as a candidate to guard against numerical objective increase.
+Compute only candidates lying in their stated intervals.
+
+\paragraph{Residual maintenance and a sweep.}
+Two equivalent cache choices are:
+\[
+ r_b=b-Ax:\quad z_i=A_i^\top r_b+Q_{ii}x_i,
+ \qquad r_b\leftarrow r_b-A_i\Delta x_i;
+\]
+\[
+ g=Qx-c:\quad z_i=Q_{ii}x_i-g_i,
+ \qquad g\leftarrow g+Q_{:i}\Delta x_i.
+\]
+Choose one as the maintained state. Matrix-residual sweeps cost roughly
+\(O(mn)\) dense or proportional to nonzeros of \(A\); Gram-cache sweeps
+cost \(O(n^2)\) dense and require storing the Gram matrix. Gram construction
+is a separate setup cost. Recompute the cache periodically when drift tests
+justify it. A sequential cyclic sweep uses the latest coordinate values;
+naively parallelizing coordinate writes changes the algorithm.
+
+\begin{small}\begin{verbatim}
+for (auto i : cyclic_order) {
+  auto z = cache.partial_correlation(i, x[i]);
+  auto update = scalar_solver.solve(model.coordinate(i), z, x[i], tie);
+  if (!update.valid) return numerical_failure;
+  auto dx = update.value - x[i];
+  x[i] = update.value;
+  cache.apply_coordinate_change(i, dx);
+}
+\end{verbatim}\end{small}
+Implement the scalar solver, tie policy, cache and stopping rule as independent
+concept-constrained strategies; reuse the common model and avoid a second
+copy of the WBCR objective implementation.
+
+\paragraph{Stopping and result contract.}
+After a sweep, evaluate a global KKT residual. On nonzero large coordinates
+use \(|g_i+(\beta+\varepsilon)x_i|\); on nonzero small coordinates use
+\(|g_i+(\varepsilon-q_i)x_i+a_i\delta\sgn(x_i)|\); on zeros use
+\((|g_i|-a_i\delta)_+\). Use branch tolerances consistently and do not
+interpret a small coordinate as an exact zero when evaluating \(P\).
+Stop using absolute/relative KKT thresholds with a sweep cap and stagnation
+status; small objective decrease alone is insufficient. Return the primal
+value, KKT residual, sweep count, status, tie policy and model version.
+An unconverged CCD value is an upper bound on the relaxation minimum,
+not a lower bound on the original optimum. Obtain a separate certified dual
+bound/error correction before reporting an original-problem certificate.
+Warm starts require refreshed residuals and a valid model version.
+If used inside outer-q optimization, enforce its inner accuracy policy;
+fixed coarse CCD accuracy does not imply exact-supergradient convergence.
+
+\paragraph{CCD-specific tests.}
+Verify scalar minima against an independent one-dimensional reference on
+both signs, zero correlation, both threshold equalities, \(\delta=0\),
+\(D=0\), tiny positive \(D\) and optional extra ridge. For
+\(A=I,\beta=\rho=1,q_i=1\), take \(|z_i|=\sqrt2\): every aligned
+value between zero and \(1/\sqrt2\) is a scalar minimizer. Test all tie
+policies on that flat interval. Check residual caches against fresh products,
+objective nonincrease, final KKT residuals and agreement with independent
+convex solves on coupled fixtures. Include legacy-vector and \(q=0\)
+regressions. These tests must run in the repository implementation session;
+they are not claimed to have run as part of this document edit.
+
+\subsection{Endpoints, LP and basis reuse}
+Use the same zero/ridge endpoints, regime partition, signs, LP equations,
+progress bounds and \(\xi\)-parameterization as the mathematical companion.
+Maintain \(u_Z=0\) elimination. There are \(2n+1\) equations and
+\(2n+2\) variables; do not infer rank from the counts.
+The reduced matrix is
+\[
+ H=C_{JJ}+\varepsilon I+\beta\operatorname{Diag}(\mathbf1_R)
+       -\operatorname{Diag}(q_i\mathbf1_L).
+\]
+Use cached factorization solves and rank-one updates for individual switches.
+Apply downdates only after a positive-definiteness test. A singular reduced
+matrix requires the existing rank-aware LP/nullspace fallback.
+Initial full elimination is followed by incremental rectifications and simplex
+pivots. Rebuild when update residuals or conditioning justify it, not after
+every switch. Keep row transformations for both RHS and the progress column.
+
+\section{Continuation control and search state}
+\begin{enumerate}
+\item Initialize from zero or ridge with validated model data.
+\item Solve the current regime, either first positive progress or full solve.
+For the nonsingular prescribed basis, record blockers from
+\(z_B+d\gamma=h\), using \(h_j=0,d_j>0\), before the pivot.
+\item Try the full-blocker switch heuristic; check rank and repeats.
+Fall back to individual switching with tracking/backtracking and then
+exhaustive remaining assignments. Do not discard singular assignments.
+\item Accept a parameter segment only after feasibility/optimality checks.
+Record endpoints, regimes, support changes, factorization diagnostics and
+the actual model identifier.
+\item At fixed-anchor failure, invoke the optional relocation strategy.
+Require a same-threshold optimal representative and outgoing certificate.
+Disabled relocation may return an explicitly partial path.
+\end{enumerate}
+Visited keys include the boundary assignment and fixed model identity.
+Keep pending, attempted, solved, singular-needing-fallback and failed statuses
+distinct. Exhaustive search can run in parallel with immutable shared model
+data and worker-local LP/factorization/dictionary state. Support deterministic
+ordered selection and fast-first selection. Do not share mutable Eigen solver
+objects between workers. Complete-search status requires completion of all
+necessary tasks, not merely termination of one worker.
+
+\section{Optional outer curvature selection}
+Provide these independent strategies:
+\begin{enumerate}
+\item Fixed direct vector: validate and solve.
+\item Legacy simplex adapter: validate \(\omega\), compute \(q_i=\omega_i d_i\),
+then use the direct model. Preserve old results.
+\item Orthogonal-design maximal curvature: verify the structural assumption
+and use \(q_i=Q_{ii}\). Approximate orthogonality is not an exact certificate.
+\item Projected supergradient selector: maximize \(\ell(q)=\min_x\mathcal B_q\)
+using an injected matrix-domain projection backend.
+\end{enumerate}
+For the last strategy use the derivative \(G\) from the mathematical file
+and project \(q+\eta G\) onto
+\(\{q\ge0:Q-\operatorname{Diag}(q)\succeq0\}\).
+Projection is a convex quadratic SDP; Eigen alone does not supply that solver.
+Make the dependency optional and report unsupported strategy explicitly if
+no backend exists. Simplex projection and componentwise clipping are incorrect
+substitutes. Exact-solve convergence conditions and inexact-error limitations
+are stated in the mathematical companion.
+
+Each outer update creates a new model version. Recompute thresholds and
+endpoints, recheck the warm-start KKT conditions and rebuild dependent regime
+state. Reuse numerical information only after checking validity.
+Do not mix segments from different \(q\) values into a single claimed
+fixed-model optimal path. Original-problem lower-bound samples may come
+from different \(q\)'s if every sample is individually valid.
+
+\section{Original-problem bounds and stored results}
+Store separate quantities for the relaxation primal value, a certified
+relaxation lower bound, original feasible objective, and optimality gap.
+If \(\mathrm{LB}\le\min P\le\mathrm{UB}\), report
+\(\mathrm{UB}-\mathrm{LB}\). Restricted ridge refits of discovered supports
+give affine upper candidates \(C_I+\rho|I|\). Refit with the original
+\(\beta\), not a silently perturbed ridge coefficient.
+Concavify certified lower samples in \(\rho=\beta\delta^2\), not in
+\(\delta\). Sort parameters, take the maximum lower bound at duplicate
+parameters, and build the upper convex-hull boundary. Restrict interpolation
+to its sampled interval. Store source certificates and rounding policy;
+conservative rounding is needed for rigorous floating-point claims.
+
+\begin{sloppypar}
+Suggested result fields include \texttt{model\_version}, \texttt{q},
+\texttt{beta}, \texttt{epsilon}, \texttt{delta}, \texttt{rho},
+\texttt{validation\_status}, \texttt{path\_completeness},
+\texttt{relaxation\_primal}, \texttt{certified\_lower\_bound},
+\texttt{original\_upper\_bound}, and \texttt{certificate\_status}.
+Include \(\xi\) segment type and fixed-threshold relocation endpoints.
+\end{sloppypar}
+
+\section{Meaningful migration tests}
+\begin{enumerate}
+\item Regression: every legacy admissible weight vector yields the same
+coefficients, objective, endpoint and LP data through the adapter.
+\item BCR identity: direct \(q=0\) agrees with BCRKSI.
+\item Orthogonal analytic fixture: use \(A=I_2\), \(\beta=\rho=1\),
+\(q=(1,1)\). This is feasible although its corresponding weights sum to two.
+Verify the scalar biconjugate formula, branch joins and exact optimum.
+\item Coupled infeasibility: for
+\(Q=\left[\begin{smallmatrix}1&1/2\\1/2&1\end{smallmatrix}\right]\),
+\(d=(3/4,3/4)\), the vector \(q=d\) satisfies the coordinate bounds but
+is infeasible (residual eigenvalues \(3/4,-1/4\)).
+\item Rank deficiency: \(A=[1\ 1]\) forces \(q=0\); reject positive
+components. Include zero columns and the all-zero data case.
+\item Zero coordinate curvature: verify flat small-branch handling for
+the orthogonal maximal-curvature case, including deterministic tie handling.
+\item Continuation: compare accepted points against an independent convex
+solve at sampled thresholds. Include singular assignments and relocation.
+\item Certificates: test the exact contact-gap identity, ensure approximate
+inner primal values are not marked as lower bounds, and validate lower-hull
+interpolation against small-support enumeration.
+\item Model changes: assert cache invalidation and prevent mixed-model paths.
+If outer optimization is enabled, validate all projected vectors and compare
+small instances against an independent SDP-capable reference.
+\end{enumerate}
+Run repository-required checks and targeted tests. Do not claim that these
+tests were executed merely because this document specifies them.
+
+\section{Completion report expected from the implementation session}
+Report changed APIs/files, backward compatibility, the feasibility backend,
+available selection strategies, tests actually executed and remaining
+limitations. Clearly distinguish fixed-\(q\) support from an implemented
+outer SDP optimizer and numerical diagnostics from rigorous certificates.
+No claim of full path completeness is justified by a local relocation
+heuristic alone.
+\end{document}

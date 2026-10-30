@@ -1,0 +1,214 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{Branch and bound with BCR, WBCR and OTR bounds\\Mathematical and algorithmic handoff}
+\author{Project specification for Mamadou THIAO}
+\date{30 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+This document develops Section 0.9 of the manuscript and the uploaded
+experimental branch-and-bound implementation. It specifies selected-coordinate
+semantics, exact node reduction, intercept elimination, curvature relaxations,
+valid bounds, branching and stopping. The companion implementation document
+records corrections to the inspected headers. Earlier CCD, WBCRKSI and OTR
+handoffs remain applicable to the individual relaxation solvers.
+\end{abstract}
+\tableofcontents
+\section{Target and support tree}
+Fix \(\beta>0\), \(\rho=\beta\delta^2\ge0\). The target is
+\[
+ P(x,\alpha)=\|Ax+\alpha\mathbf1-b\|^2+\beta\|x\|^2+\rho\|x\|_0.
+\]
+Use \(\alpha=0\) when no intercept is fitted. A node partitions indices
+into undecided L, selected F and excluded Z. Its exact branch restricts
+\(x_Z=0\), \(x_i\ne0\) for i in F. The closed paid-support node problem
+drops those nonzero restrictions but retains their cost:
+\[
+ W_N=\min_{x_L,x_F,\alpha}\{
+ \|A_Lx_L+A_Fx_F+\alpha\mathbf1-b\|^2
+ +\beta(\|x_L\|^2+\|x_F\|^2)+\rho\|x_L\|_0+\rho|F|\}.
+\]
+This is attained and lower-bounds the infimum on the exact branch. Charging
+\(\rho|F|\) is unconditional even if a selected coefficient becomes zero.
+The actual original objective of any reconstructed vector is a global upper
+bound, whether or not it belongs to that node's exact nonzero branch.
+
+\section{Centering and elimination of selected variables}
+If fitting an intercept, let \(P_c=I-\mathbf1\mathbf1^\top/m\),
+\(\bar A=P_cA\), \(\bar b=P_cb\). Otherwise use \(\bar A=A,\bar b=b\).
+Minimization over alpha is exact, with reconstruction
+\(\alpha=\operatorname{mean}(b)-\operatorname{mean}(A)^\top x\).
+Center once globally and use the centered columns consistently at all nodes.
+
+Let \(B=\bar A_F\), \(T=\bar A_L\), \(y=x_L\), and
+\[
+ G_F=B^\top B+\beta I,\qquad R_F=I-BG_F^{-1}B^\top.
+\]
+For F empty, \(R_F=I\). The selected minimizer is
+\[
+ x_F(y)=G_F^{-1}B^\top(\bar b-Ty).
+\]
+Substitution gives
+\[
+ W_N=\min_y\{C_N+y^\top H_Ny-2c_N^\top y+\rho\|y\|_0\},
+\]
+\[
+ H_N=T^\top R_FT+\beta I,\quad c_N=T^\top R_F\bar b,
+ \quad C_N=\bar b^\top R_F\bar b+\rho|F|.
+\]
+\begin{proposition}
+Both \(R_F\) and \(H_N\) are positive definite. The reduction is exact
+for the closed paid-support node problem.
+\end{proposition}
+\begin{proof}
+The selected subproblem is strictly convex, giving the displayed minimizer
+and Schur complement by completing the square. Also
+\(R_F=(I+BB^\top/\beta)^{-1}\succ0\), and adding \(\beta I\)
+to \(T^\top R_FT\succeq0\) gives \(H_N\succ0\).
+\end{proof}
+An existing least-squares API can use equivalent data
+\(\widetilde A=R_F^{1/2}T\), \(\widetilde b=R_F^{1/2}\bar b\),
+with intercept disabled and additive offset \(\rho|F|\). Forming a dense
+sample-space square root is not required: an alternative backend can use
+the quadratic triple \((H_N,c_N,C_N)\). Backend adapters must preserve
+constants, especially in dual bounds.
+
+\section{A common node curvature relaxation}
+Define
+\[
+ \mathcal K_N=\{\kappa\ge0:H_N-\diag(\kappa)\succeq0\}.
+\]
+Let \(\varphi_{k,\rho}(t)=2\sqrt{k\rho}|t|\) below
+\(\sqrt{\rho/k}\), and \(kt^2+\rho\) above, for k positive;
+define \(\varphi_{0,\rho}=0\). Set
+\[
+ F_{N,\kappa}(y)=C_N-2c_N^\top y
+ +y^\top(H_N-\diag(\kappa))y+\sum_{i\in L}\varphi_{\kappa_i,\rho}(y_i).
+\]
+It is convex and is a pointwise lower bound on the reduced sparse objective.
+The cases are:
+\begin{center}
+\begin{tabular}{c|c}
+Bound family&Curvature domain\\\hline
+BCR&\(\kappa=\beta\mathbf1\)\\
+WBCR&\(\kappa\in\mathcal K_N,\ \kappa\ge\beta\mathbf1\)\\
+OTR&\(\kappa\in\mathcal K_N\)
+\end{tabular}
+\end{center}
+For each family, a certified inner lower bound is a valid node lower bound.
+Outer optimization need not be finished before a bound can be used. The
+best achieved certified bound can be returned at any time. It is not valid
+to prune using a relaxation primal value or an upper bound on the saddle value.
+
+\paragraph{Polytope strategy.}
+For OTR construct \(\eta_i=1/(H_N^{-1})_{ii}\), coordinate vertices
+\(\eta_ie_i\), and a balanced radial vertex
+\[
+ r=\eta/\lambda_{\max}(\diag(\sqrt\eta)H_N^{-1}\diag(\sqrt\eta)).
+\]
+Include \(\beta\mathbf1\) and any validated shifted WBCR vertices.
+Optimize over their hull, optionally contracted toward \(\beta\mathbf1\)
+to avoid zero-curvature derivative issues. The OTR handoff specifies the
+contraction and its error bound. Parent parameters must be revalidated after
+node reduction; do not presume feasibility transfers to H-N.
+
+\paragraph{Fixed thresholds.}
+For s nonzero on the remaining coordinates, its maximal convex threshold is
+\[
+ \delta_{\max,N}(s)=
+ [\beta\lambda_{\max}(\diag(s)H_N^{-1}\diag(s))]^{-1/2}.
+\]
+For s zero it is infinite. This is a feasibility test for a chosen node
+threshold model, not a license to change the original target delta at a node.
+
+\section{BCR dual lower bound and normalization}
+In an unreduced centered formulation, write each unknown-coordinate penalty
+as \(r(t)=2\beta\delta|t|\) below delta, and
+\(\beta t^2+\rho\) above. Its conjugate satisfies
+\[
+ r^*(2v)=\max(v^2/\beta-\rho,0).
+\]
+For selected coordinates use \(r_F(t)=\beta t^2+\rho\) and
+\(r_F^*(2v)=v^2/\beta-\rho\). Excluded coordinates are fixed to zero.
+A residual-derived dual point is feasible, with zero residual mean when
+an intercept is free. Summing Fenchel gaps, including the intercept loss
+gap, gives E and the dual value \(D=P_{\rm relax}-E\).
+The inspected BCR helper uses \(E/P_{\rm relax}\) for positive primal
+values. Therefore the multiplicative reconstruction is valid only with
+that same primal and normalization. The weighted implementation uses
+\(E/\max(1,|P_{\rm relax}|)\), requiring a different reconstruction.
+Expose primal, absolute gap and dual directly instead of inferring them
+from a model-dependent relative number.
+
+\section{Incumbents, branching and inherited bounds}
+Generate candidates from reconstructed relaxation points and support ridge
+refits. If thresholding coefficients, actually set them to zero before
+evaluating P, rather than merely excluding them from the cardinality count.
+For a chosen support I, solve its ridge problem with the original beta and
+reconstruct the intercept. Any such full vector is a valid global candidate.
+
+Let U be the best original-objective upper bound and l-N a valid node lower
+bound. Prune if \(l_N\ge U\). Otherwise either refine the bound or choose
+any i in L and create both children:
+\[
+ (L\setminus\{i\},F,Z\cup\{i\}),\qquad
+ (L\setminus\{i\},F\cup\{i\},Z).
+\]
+The exact zero/nonzero branches cover the parent. Inherit a valid parent
+lower bound in each child; after evaluating a child replace it by the maximum
+of inherited and new certified bounds. Keep both children even when bounds tie.
+An unresolved node may not be discarded merely because no relaxed coefficient
+lies strictly between zero and the relaxation threshold. Use a fallback choice
+from L, or retain the node for refinement.
+
+When L is empty, the paid-support ridge problem is solved directly and its
+value is a lower bound for the exact branch. Its reconstructed vector has
+original value at most that paid value, so incumbent update followed by
+bound comparison resolves the leaf, including selected zeros.
+
+\section{Global bookkeeping, stopping and finite search}
+Maintain the active frontier, including any currently processed or suspended
+node. With incumbent U and frontier lower bounds, a global lower bound is
+\[
+ L_{\rm global}=\min\{U,\min_{N\text{ unresolved}}l_N\}.
+\]
+If no nodes remain, set it to U. Test
+\[
+ U-L_{\rm global}\le\epsilon_{\rm abs}
+ +\epsilon_{\rm rel}\max(1,|U|,|L_{\rm global}|).
+\]
+This handles zero objectives without division by zero. Exact pruning keeps
+the mathematical optimum; tolerance-based early stopping gives only the
+reported tolerance guarantee. Retain any unresolved node on numerical
+failure or budget exhaustion, and include it in the reported lower bound.
+
+Without repeated refinements, the binary support tree has at most
+\(2^{n+1}-1\) nodes and depth n. This is a combinatorial bound, not a
+polynomial runtime claim. Termination requires finite inner work or a
+fallback branching policy. With sound bounds, complete branching and valid
+incumbents, exhaustive resolution yields a global optimum. Floating-point
+PSD acceptance and dual estimates alone do not establish a rigorous proof;
+certified and numerical modes must be distinguished.
+
+\section{Algorithm summary}
+\begin{enumerate}
+\item Center if needed; initialize an actual zero-vector incumbent and its
+intercept/objective. Insert the unrestricted root with a safe lower bound.
+\item Pop a node while preserving equal-bound nodes. Prune by its bound if
+possible; otherwise reduce it and invoke a selected bound strategy.
+\item Update the incumbent from valid full candidates. Strengthen its node
+lower bound only with valid lower-bound evidence.
+\item Prune, resolve a leaf, or branch into both children. On a solver
+failure use a safe inherited bound and fallback branching, or retain the node.
+\item Check the global scoped gap, budget and frontier. Return solution,
+upper/lower bounds, termination reason and certificate status.
+\end{enumerate}
+The companion implementation handoff identifies concrete corrections and
+concept-based extension contracts for the existing project.
+\end{document}
