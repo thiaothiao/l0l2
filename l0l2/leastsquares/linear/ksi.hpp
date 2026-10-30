@@ -21,4 +21,16 @@ namespace l0l2::linearmodel::leastsquares
     template <std::floating_point Scalar,
               class Strategies = PathStrategies<Scalar>>
     using WBCRKSI = BCRNEW<Scalar, WBCRKSIModel<Scalar>, Strategies>;
+
+    /** @brief Canonical direct-q WBCRKSI path; legacy weights remain an
+     * adapter.
+     * @tparam Scalar Floating-point coefficient type.
+     * @tparam Strategies Static continuation backend composition.
+     * @tparam Validator Static matrix-domain validation policy.
+     */
+    template <std::floating_point Scalar,
+              class Strategies = PathStrategies<Scalar>,
+              class Validator = DenseCurvatureValidator<Scalar>>
+    using WBCRKSIQ =
+        BCRNEW<Scalar, WBCRKSIQModel<Scalar, Validator>, Strategies>;
 } // namespace l0l2::linearmodel::leastsquares

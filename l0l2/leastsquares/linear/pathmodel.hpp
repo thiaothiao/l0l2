@@ -2,22 +2,12 @@
  * @brief Coefficient adapters and static policies for BCRKSI/WBCRKSI paths.
  */
 #pragma once
+#include <l0l2/leastsquares/curvature.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <stop_token>
 
 namespace l0l2::linearmodel::leastsquares
 {
-    /** @brief Fixed construction coefficients, independent of extra ridge.
-     * @tparam Scalar Floating-point coefficient type.
-     */
-    template <std::floating_point Scalar> struct PathCoefficients
-    {
-        Vector<Scalar> q;     ///< Inner negative curvature.
-        Vector<Scalar> kappa; ///< beta plus inner curvature.
-        Vector<Scalar> a;     ///< Linear threshold coefficient.
-        Vector<Scalar> h;     ///< Coordinate threshold scale.
-    };
-
     /** @brief Original separable BCR coefficient adapter.
      * @tparam Scalar Floating-point coefficient type.
      */
@@ -29,14 +19,13 @@ namespace l0l2::linearmodel::leastsquares
          * @param beta Positive construction ridge coefficient.
          * @return Common fixed coefficient vectors.
          */
-        PathCoefficients<Scalar>
-        coefficients(const Matrix<Scalar> &data,
-                     [[maybe_unused]] const Vector<Scalar> &targets,
-                     Scalar beta) const
+        PathCoefficients<Scalar> coefficients(const Matrix<Scalar> &data,
+                                              const Vector<Scalar> &targets,
+                                              Scalar beta) const
         {
             const Index n = data.cols();
-            return {Vector<Scalar>::Zero(n), Vector<Scalar>::Constant(n, beta),
-                    Vector<Scalar>::Constant(n, beta), Vector<Scalar>::Ones(n)};
+            return makeCurvatureCoefficients(
+                data, targets, Vector<Scalar>(Vector<Scalar>::Zero(n)), beta);
         }
     };
 
@@ -62,7 +51,33 @@ namespace l0l2::linearmodel::leastsquares
             using Impl = WeightedBCRImplementation<Scalar>;
             Impl impl(typename Impl::Param(omega, Scalar(1), beta));
             impl.prepare(data, targets);
-            return {impl.q, impl.kappa, impl.threshold, impl.tau};
+            return impl.coefficients;
+        }
+    };
+
+    /** @brief Direct matrix-admissible q adapter; no simplex restriction.
+     * @tparam Scalar Floating-point coefficient type.
+     * @tparam Validator Static matrix-domain validation strategy.
+     */
+    template <std::floating_point Scalar,
+              class Validator = DenseCurvatureValidator<Scalar>>
+        requires CurvatureValidator<Validator, Scalar>
+    struct WBCRKSIQModel
+    {
+        Vector<Scalar> q;    ///< Actual fixed curvature, never normalized.
+        Validator validator; ///< Numerical or externally certified
+                             ///< matrix-domain validator.
+        /** @brief Validate direct q and produce common coefficients.
+         * @param data Design used for model geometry.
+         * @param targets Corresponding targets.
+         * @param beta Construction ridge, separate from extra ridge.
+         * @return Fixed coefficients, model identity and domain diagnostics.
+         */
+        PathCoefficients<Scalar> coefficients(const Matrix<Scalar> &data,
+                                              const Vector<Scalar> &targets,
+                                              Scalar beta) const
+        {
+            return makeCurvatureCoefficients(data, targets, q, beta, validator);
         }
     };
 

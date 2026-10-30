@@ -12,4 +12,6 @@
 #include <l0l2/leastsquares/linear/solver.hpp>
 #include <l0l2/leastsquares/linear/bcrnew.hpp>
 #include <l0l2/leastsquares/linear/ksi.hpp>
+#include <l0l2/leastsquares/curvaturebounds.hpp>
+#include <l0l2/leastsquares/curvatureselection.hpp>
 #include <l0l2/leastsquares/utils.hpp>

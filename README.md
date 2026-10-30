@@ -39,6 +39,11 @@ exhaustive boundary search. See [BCRNEW usage and status semantics](l0l2/leastsq
 share that engine, adding fixed-weight coefficients, optional extra ridge,
 explicit relocation, canonical xi queries and static solver backend policies.
 
+[`WBCRKSIQ<Scalar>` and direct-q CCD](l0l2/leastsquares/linear/ksi_q.md)
+accept any numerically matrix-admissible diagonal curvature vector, with
+shared objective/contact-gap diagnostics, explicit certificate metadata and
+optional independent curvature-selection policies. Legacy weight APIs remain.
+
 Additional Python solvers use the same `f` (float) and `d` (double) suffixes:
 
 | Solver | Double-precision class | Parameters |

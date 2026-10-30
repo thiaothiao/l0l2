@@ -129,6 +129,11 @@ namespace l0l2::linearmodel::leastsquares
                 false; ///< True for an accepted fixed-delta connection.
             Scalar xiBegin = 0; ///< Canonical ridge-to-zero xi start.
             Scalar xiEnd = 0;   ///< Canonical ridge-to-zero xi end.
+            std::optional<CurvatureEvaluation<Scalar>>
+                beginEvaluation; ///< Start objectives and numerical gap
+                                 ///< estimates.
+            std::optional<CurvatureEvaluation<Scalar>>
+                endEvaluation; ///< End objectives and numerical gap estimates.
             // Linear interpolation between the two owned endpoints.
         };
         /** @brief Accepted path, last solution and search diagnostics. */
@@ -172,7 +177,14 @@ namespace l0l2::linearmodel::leastsquares
             Scalar extraRidge =
                 0; ///< Fixed extra ridge used throughout this solve.
             PathCoefficients<Scalar>
-                coefficients;     ///< Fixed coefficient metadata.
+                coefficients; ///< Fixed coefficient metadata.
+            std::uint64_t modelVersion =
+                0; ///< Fixed q/beta/extra-ridge identity.
+            std::uint64_t dataIdentity = 0; ///< Design/target identity; never
+                                            ///< shared across changed models.
+            std::optional<CurvatureEvaluation<Scalar>>
+                evaluation; ///< Last point's original/relaxation values and
+                            ///< nonrigorous gap estimates.
             Vector<Scalar> omega; ///< Fixed simplex weights, empty for the
                                   ///< unweighted model.
 
@@ -510,6 +522,9 @@ namespace l0l2::linearmodel::leastsquares
             result.beta = m_Param.beta;
             result.extraRidge = m_Param.extraRidge;
             result.coefficients = coefficients;
+            result.modelVersion = curvatureIdentity(coefficients.modelVersion,
+                                                    m_Param.extraRidge);
+            result.dataIdentity = coefficients.dataIdentity;
             if constexpr (requires { m_Model.omega; })
                 result.omega = m_Model.omega;
             State state;
@@ -609,12 +624,29 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 result.fullPath = (m_Param.delta < 0 || zeroDelta == 0) &&
                                   result.status == Status::Complete;
+                result.evaluation = evaluateCurvature(
+                    data, targets, coefficients, result.solution, m_Param.beta,
+                    m_Param.extraRidge, m_Param.withIntercept);
+                for (auto &segment : result.segments)
+                {
+                    segment.beginEvaluation = evaluateCurvature(
+                        data, targets, coefficients, segment.begin,
+                        m_Param.beta, m_Param.extraRidge,
+                        m_Param.withIntercept);
+                    segment.endEvaluation = evaluateCurvature(
+                        data, targets, coefficients, segment.end, m_Param.beta,
+                        m_Param.extraRidge, m_Param.withIntercept);
+                }
                 result.curve = result.segments;
                 if (tau == 1)
                 {
                     std::reverse(result.curve.begin(), result.curve.end());
                     for (auto &segment : result.curve)
+                    {
                         std::swap(segment.begin, segment.end);
+                        std::swap(segment.beginEvaluation,
+                                  segment.endEvaluation);
+                    }
                 }
                 Scalar xi = result.curve.empty()
                                 ? ridgeDelta
