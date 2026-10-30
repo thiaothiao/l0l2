@@ -145,4 +145,8 @@ All least-squares solver families, continuation/path queries, OTR optimization,
 and detailed branch-and-bound results are described in the
 [Python solver guide](python/solvers.md).
 
+Optional Cppcheck analysis and native line/branch coverage are configured through
+CMake and a dedicated CI workflow. See the [quality tooling guide](tools/quality.md)
+for commands, reports, configurable gates and template-coverage limits.
+
 Benchmarks details: WIP

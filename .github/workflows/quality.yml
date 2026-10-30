@@ -1,0 +1,68 @@
+name: Static analysis and native coverage
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  cppcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install analysis dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cppcheck ninja-build libeigen3-dev
+          python -m pip install cmake pybind11 numpy
+      - name: Configure actual test, example and binding translation units
+        run: >-
+          cmake -S . -B build-analysis -G Ninja
+          -DL0L2_ENABLE_CPPCHECK=ON -DL0L2_USE_OPENMP=OFF
+          -DL0L2_BUILD_PYTHON=ON -DL0L2_BUILD_EXAMPLES=ON
+      - name: Test quality-report failure handling
+        run: python tests/test_quality_tools.py
+      - name: Analyze
+        run: cmake --build build-analysis --target cppcheck
+      - name: Upload complete analyzer reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cppcheck-reports
+          retention-days: 14
+          path: |
+            build-analysis/cppcheck/*.xml
+            build-analysis/cppcheck/*.txt
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install GCC coverage dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes g++ ninja-build libeigen3-dev
+          python -m pip install cmake pybind11 numpy 'gcovr>=8.3,<9'
+      - name: Configure instrumented tests and Python extension
+        run: >-
+          cmake -S . -B build-coverage -G Ninja
+          -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Debug
+          -DL0L2_ENABLE_COVERAGE=ON -DL0L2_USE_OPENMP=OFF
+          -DL0L2_BUILD_PYTHON=ON -DL0L2_BUILD_EXAMPLES=OFF
+      - name: Build instrumented code, test, and report native coverage
+        run: cmake --build build-coverage --target coverage --parallel 1
+      - name: Upload HTML, Cobertura XML and native coverage summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-coverage
+          retention-days: 14
+          path: build-coverage/coverage/

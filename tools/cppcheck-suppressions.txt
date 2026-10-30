@@ -1,0 +1,5 @@
+# Standard-library headers are modeled by Cppcheck, not searched as compiler built-ins.
+missingIncludeSystem
+# Report project diagnostics rather than findings inside third-party template libraries.
+*:*/Eigen/*
+*:*/pybind11/*
