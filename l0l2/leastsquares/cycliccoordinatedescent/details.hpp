@@ -84,6 +84,18 @@ namespace l0l2
                 CyclicCoordinateDescentImplementationLike ImplementationType>
             class CyclicCoordinateDescentDetails
             {
+              public:
+                /** @brief Run the existing state-aware engine through a composition-friendly entry point.
+                 * @param param Original implementation controls.
+                 * @param data Finite design matrix.
+                 * @param targets Finite response vector.
+                 * @param states Coordinate restrictions supported by the concrete implementation.
+                 * @return Actual primal point with implementation-specific numerical diagnostics.
+                 */
+                static Solution<typename ImplementationType::Scalar> fitStates(const typename ImplementationType::Param& param,
+                    const Matrix<typename ImplementationType::Scalar>& data,const Vector<typename ImplementationType::Scalar>& targets,
+                    const CoordinateStates& states)
+                {return CyclicCoordinateDescentDetails(param).fit(data,targets,states);}
               protected:
                 /** @brief Concrete numerical implementation type. */
                 using Implementation = ImplementationType;

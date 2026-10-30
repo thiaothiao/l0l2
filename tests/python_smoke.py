@@ -94,6 +94,22 @@ for suffix in ("f", "d"):
         centered_design = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=dtype, order='F')
         truth = np.array([2, -1], dtype=dtype)
         target = centered_design @ truth + 3
+        bb_param_type = getattr(linearmodel, 'SimpleBranchAndBoundParam' + suffix)
+        bb_solver_type = getattr(linearmodel, 'SimpleBranchAndBound' + suffix)
+        bb_controls = param_type(delta=0.6, beta=0.7, tolerance=tolerance)
+        bb = bb_solver_type(bb_param_type(bb_controls, localEpsilon=1.0))
+        sparse_result = bb.fit(a, b)
+        sparse_expected = np.where(b * b / 1.7 > 0.7 * 0.6**2, b / 1.7, 0)
+        np.testing.assert_allclose(sparse_result.x, sparse_expected, atol=2e-4)
+        sparse_objective = (np.sum((a @ sparse_result.x - b)**2)
+                            + 0.7 * np.sum(sparse_result.x**2)
+                            + 0.7 * 0.6**2 * np.count_nonzero(sparse_result.x))
+        np.testing.assert_allclose(bb.objectiveValue(a, b, sparse_result), sparse_objective, atol=2e-4)
+        initial_bb = bb_solver_type(bb_param_type(
+            param_type(delta=0.6, beta=0.7, hasIntercept=True), maximumNumberOfIterations=0))
+        initial_result = initial_bb.fit(centered_design, target)
+        np.testing.assert_array_equal(initial_result.x, np.zeros(2))
+        np.testing.assert_allclose(initial_result.intercept, 3, atol=2e-4)
         intercept_models = (
             weighted_type(weighted_param(np.array([0.4, 0.6], dtype=dtype), delta=0.6,
                                          beta=0.7, hasIntercept=True, tolerance=tolerance)),

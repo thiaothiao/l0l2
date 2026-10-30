@@ -133,4 +133,7 @@ OTR curvature optimization is available through `OTROptimizer`, with CCD and
 continuation inner adapters. See [the OTR guide](l0l2/leastsquares/otr.md) for
 bound scopes, contraction controls and current boundary capabilities.
 
+The corrected BCR/WBCR/OTR branch-and-bound engine and its numerical/strict
+reliability modes are described in the [branch-and-bound guide](l0l2/leastsquares/branchandbound/branchandbound.md).
+
 Benchmarks details: WIP

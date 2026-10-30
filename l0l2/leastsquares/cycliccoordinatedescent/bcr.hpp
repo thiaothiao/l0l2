@@ -29,6 +29,14 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using typename Base::Scalar;
 
+                /** @brief State-aware paid-support objective and numerical Fenchel evidence. */
+                struct Certificate
+                {
+                    Scalar primal=0; ///< Convex node objective, including every selected-coordinate cost.
+                    Scalar absoluteGap=0; ///< Unnormalized numerical Fenchel gap.
+                    Scalar numericalDualEstimate=0; ///< Primal minus gap; not a rigorous rounded certificate.
+                };
+
                 /** @brief Immutable solver parameters; see the constructor for supported ranges. */
                 struct Param final
                 {
@@ -174,6 +182,16 @@ namespace l0l2
                                   const CoordinateStates &coordinateStates,
                                   const Solution<Scalar> &solution) const;
 
+                /** @brief Evaluate the same node objective used by the Fenchel certificate.
+                 * @param matData Design matrix.
+                 * @param vectData Targets.
+                 * @param coordinateStates Paid-support restrictions, or empty for an unrestricted model.
+                 * @param solution Primal point respecting excluded coordinates.
+                 * @return Explicit primal, absolute gap and numerical dual estimate.
+                 */
+                Certificate computeCertificate(const Matrix<Scalar>& matData,const Vector<Scalar>& vectData,
+                    const CoordinateStates& coordinateStates,const Solution<Scalar>& solution) const;
+
                 /** @brief Owned immutable implementation parameters. */
                 const Param param;
             };
@@ -181,6 +199,16 @@ namespace l0l2
             template <std::floating_point ScalarType>
             BCRImplementation<ScalarType>::Scalar
             BCRImplementation<ScalarType>::computeDualityGap(
+                const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
+                const CoordinateStates &coordinateStates, const Solution<Scalar> &solution) const
+            {
+                const auto result=computeCertificate(matData,vectData,coordinateStates,solution);
+                return detail::relativeGap(result.primal,result.absoluteGap);
+            }
+
+            template <std::floating_point ScalarType>
+            typename BCRImplementation<ScalarType>::Certificate
+            BCRImplementation<ScalarType>::computeCertificate(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
                 const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
@@ -221,7 +249,8 @@ namespace l0l2
                     primal += penalty;
                     gap += std::max(Scalar(0), penalty + conjugate + Scalar(2) * gradient[j] * x);
                 }
-                return detail::relativeGap(primal, gap);
+                if(!std::isfinite(primal) || !std::isfinite(gap)) throw std::runtime_error("nonfinite BCR certificate");
+                return {primal,gap,primal-gap};
             }
 
             /** @brief Cyclic coordinate descent for the convex BCR penalty.

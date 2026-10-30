@@ -367,16 +367,18 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Cache Worker-owned residual policy.
      * @tparam Stop Global KKT stopping policy.
      * @tparam Validator Static matrix-domain validation policy.
+     * @tparam KappaValidation Canonical curvature-domain validation policy.
      */
     template <std::floating_point Scalar, class Tie = ClosestCurvatureTie,
               class Solver = ExactCurvatureScalarSolver<Scalar>,
               class Cache = CurvatureResidualCache<Scalar>,
               class Stop = CurvatureKKTStopping,
-              class Validator = DenseCurvatureValidator<Scalar>>
+              class Validator = DenseCurvatureValidator<Scalar>,
+              class KappaValidation = DenseKappaValidator<Scalar>>
         requires CurvatureScalarSolver<Solver, Tie, Scalar> &&
                  CurvatureCache<Cache, Scalar> &&
                  CurvatureStopping<Stop, Scalar> &&
-                 CurvatureValidator<Validator, Scalar>
+                 CurvatureValidator<Validator, Scalar> && KappaValidator<KappaValidation, Scalar>
     class DirectQWeightedBCRRegressor
     {
       public:
@@ -446,14 +448,15 @@ namespace l0l2::linearmodel::leastsquares
          * @param cache Fresh worker-cache prototype.
          * @param stop Global KKT stopping policy.
          * @param validator Static matrix-domain validation policy.
+         * @param kappaValidator Canonical curvature-domain validation policy.
          */
         explicit DirectQWeightedBCRRegressor(Param param, Tie tie = {},
                                              Solver solver = {},
                                              Cache cache = {}, Stop stop = {},
-                                             Validator validator = {})
+                                             Validator validator = {}, KappaValidation kappaValidator = {})
             : m_Param(std::move(param)), m_Tie(std::move(tie)),
               m_Solver(std::move(solver)), m_Cache(std::move(cache)),
-              m_Stop(std::move(stop)), m_Validator(std::move(validator))
+              m_Stop(std::move(stop)), m_Validator(std::move(validator)), m_KappaValidator(std::move(kappaValidator))
         {
             detail::validateRidgeBeta(m_Param.beta);
             if (!std::isfinite(m_Param.delta) || m_Param.delta < 0 ||
@@ -487,7 +490,7 @@ namespace l0l2::linearmodel::leastsquares
                 b.array() -= targets.mean();
             }
             if(m_Param.kappa.size() && m_Param.q.size()) throw std::invalid_argument("choose canonical kappa or direct q, not both");
-            const auto coefficients = m_Param.kappa.size()?makeKappaCoefficients(A,b,m_Param.kappa,m_Param.beta):makeCurvatureCoefficients(
+            const auto coefficients = m_Param.kappa.size()?makeKappaCoefficients(A,b,m_Param.kappa,m_Param.beta,m_KappaValidator):makeCurvatureCoefficients(
                 A, b, m_Param.q, m_Param.beta, m_Validator);
             const auto version = curvatureIdentity(coefficients.modelVersion,
                                                    m_Param.extraRidge);
@@ -648,5 +651,6 @@ namespace l0l2::linearmodel::leastsquares
         Cache m_Cache;         ///< Fresh worker-cache prototype.
         Stop m_Stop;           ///< Global KKT rule.
         Validator m_Validator; ///< Matrix-domain validation policy.
+        KappaValidation m_KappaValidator; ///< Canonical-domain validation policy.
     };
 } // namespace l0l2::linearmodel::leastsquares
