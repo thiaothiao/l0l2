@@ -1,0 +1,75 @@
+\contentsline {section}{\numberline {0.1}Linear least squares}{2}{}%
+\contentsline {section}{\numberline {0.2}Sparsifying linear least squares}{2}{}%
+\contentsline {section}{\numberline {0.3}Biconjugate Relaxation $(\mathbb {Q}^{\beta ,\delta })$}{2}{}%
+\contentsline {subsection}{\numberline {0.3.1}Optimality conditions for $(\mathbb {Q}^{\beta ,\delta })$}{3}{}%
+\contentsline {subsubsection}{Optimality condition for $(\mathbb {Q}^{\beta ,\delta })$}{3}{}%
+\contentsline {subsection}{\numberline {0.3.2}Parameter \(\delta \) regimes}{3}{}%
+\contentsline {paragraph}{Proof:}{3}{}%
+\contentsline {subsubsection}{What happens as \(\delta \) increases?}{4}{}%
+\contentsline {subsubsection}{Links with Lasso}{4}{}%
+\contentsline {paragraph}{Proof:}{5}{}%
+\contentsline {subsubsection}{From Ridge to Lasso. How navigate $(\mathbb {Q}^{\beta ,\delta })$}{5}{}%
+\contentsline {subsubsection}{Mixing roles: $(\mathbb {Q}^{\beta ,\delta } )$ vs $(\text {ELASTICNET}^{\beta ^{\prime },\gamma })$}{6}{}%
+\contentsline {paragraph}{Proof:}{7}{}%
+\contentsline {subsection}{\numberline {0.3.3}Dual of $(\mathbb {Q}^{\beta ,\delta })$}{7}{}%
+\contentsline {subsubsection}{Optimality condition for $(\mathbb {D}^{\beta ,\delta })$}{7}{}%
+\contentsline {subsubsection}{Finding a dual feasible from a primal feasible}{8}{}%
+\contentsline {subsubsection}{Duality gap}{8}{}%
+\contentsline {section}{\numberline {0.4}Weighted Biconjugate Relaxation}{8}{}%
+\contentsline {subsection}{\numberline {0.4.1}Proposed construction}{9}{}%
+\contentsline {subsection}{\numberline {0.4.2}Closed form of each full joint biconjugate}{9}{}%
+\contentsline {subsection}{\numberline {0.4.3}Sum of the biconjugates}{10}{}%
+\contentsline {subsection}{\numberline {0.4.4}Comparison with BCR relaxation}{10}{}%
+\contentsline {subsubsection}{When is the improvement strict?}{11}{}%
+\contentsline {subsection}{\numberline {0.4.5}Computational consequences}{11}{}%
+\contentsline {subsection}{\numberline {0.4.6}Optimality conditions for \(\min _x\mathcal B_w(x;\delta )\)}{12}{}%
+\contentsline {subsection}{\numberline {0.4.7}Parameter \(\delta \) regimes}{13}{}%
+\contentsline {subsubsection}{What happens as \(\delta \) increases?}{13}{}%
+\contentsline {subsubsection}{Effect of the weights}{13}{}%
+\contentsline {subsection}{\numberline {0.4.8}Optimal weights}{14}{}%
+\contentsline {subsubsection}{Optimizing the distribution of the quadratic loss}{14}{}%
+\contentsline {subsubsection}{Convexity with respect to \(x\)}{15}{}%
+\contentsline {subsubsection}{Concavity with respect to \(w\)}{15}{}%
+\contentsline {subsubsection}{Apply the minimax theorem}{16}{}%
+\contentsline {subsubsection}{Saddle-point characterization}{17}{}%
+\contentsline {subsubsection}{The resulting convex relaxation}{17}{}%
+\contentsline {section}{\numberline {0.5}Optimized Threshold Relaxation}{17}{}%
+\contentsline {paragraph}{Proof:}{18}{}%
+\contentsline {subsubsection}{Optimized Threshold Relaxation}{18}{}%
+\contentsline {subsubsection}{The resulting convex relaxation}{19}{}%
+\contentsline {section}{\numberline {0.6}Recursive Biconjugate Relaxation}{19}{}%
+\contentsline {section}{\numberline {0.7}Cyclic coordinate descent solutions}{20}{}%
+\contentsline {subsubsection}{Efficient implementation using residual updates}{20}{}%
+\contentsline {subsection}{\numberline {0.7.1}Coordinate update for Weighted Biconjugate Relaxation}{21}{}%
+\contentsline {subsubsection}{Additional input}{21}{}%
+\contentsline {subsubsection}{Additional precomputes}{21}{}%
+\contentsline {subsubsection}{Coordinate update}{21}{}%
+\contentsline {subsubsection}{Degenerate coordinates: \(h_{i,w}=0\)}{21}{}%
+\contentsline {subsubsection}{Exact optimality residual}{21}{}%
+\contentsline {subsubsection}{Additional computational complexity}{22}{}%
+\contentsline {subsubsection}{Warm starts along the \(\delta \)-path, \(\delta _R(w)<\delta <\delta _0(w)\)}{22}{}%
+\contentsline {subsubsection}{A useful acceleration: active-set CCD}{22}{}%
+\contentsline {subsection}{\numberline {0.7.2}Coordinate update for $(\mathbb {Q}^{\beta ,\delta })$}{23}{}%
+\contentsline {section}{\numberline {0.8}MinMax solutions}{23}{}%
+\contentsline {subsection}{\numberline {0.8.1}Weighted Biconjugate Relaxation \(\mathcal B_w\)}{23}{}%
+\contentsline {subsubsection}{Explicit optimization of the weights}{23}{}%
+\contentsline {subsubsection}{An alternating algorithm}{24}{}%
+\contentsline {subsubsection}{Global certificate for the saddle problem}{25}{}%
+\contentsline {subsection}{\numberline {0.8.2}Optimized Threshold Relaxation \(\mathcal G_s(x;\delta )\)}{25}{}%
+\contentsline {subsubsection}{An iterative method}{25}{}%
+\contentsline {section}{\numberline {0.9}Interior point method}{26}{}%
+\contentsline {section}{\numberline {0.10}Path following solutions}{27}{}%
+\contentsline {subsection}{\numberline {0.10.1}Homotopy for solving $(\mathbb {Q}^{\beta ,\delta })$}{27}{}%
+\contentsline {subsubsection}{Computing a new solution on the path from a known one}{27}{}%
+\contentsline {paragraph}{Proof:}{29}{}%
+\contentsline {subsubsection}{Escaping point with $\gamma =0$ with simplex method.}{29}{}%
+\contentsline {paragraph}{Proof:}{30}{}%
+\contentsline {subsubsection}{Entire path direct solutions}{30}{}%
+\contentsline {subsection}{\numberline {0.10.2}Piecewise affine optimal solution path for \(\mathcal B_w\)}{31}{}%
+\contentsline {subsubsection}{Recall the weighted relaxation}{31}{}%
+\contentsline {subsubsection}{Fix an active region}{32}{}%
+\contentsline {subsubsection}{Why the global path is piecewise affine}{33}{}%
+\contentsline {subsubsection}{Breakpoints}{33}{}%
+\contentsline {section}{\numberline {0.11}Branch and bound method}{35}{}%
+\contentsline {section}{\numberline {0.12}Sparse Principal Component}{35}{}%
+\contentsline {section}{\numberline {0.13}Appendix}{37}{}%

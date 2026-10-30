@@ -1,0 +1,41 @@
+# Changelog
+
+Changes pending a release are recorded under Unreleased. The library's
+existing version remains 0.1.0; no release date is inferred here.
+
+## Unreleased
+
+### Added
+
+- Debug assertions for simplex pivot selection, BCR regime transitions and
+  coordinate-descent worker dimensions, preserving runtime error handling.
+
+- BCRNEW fixed-anchor continuation with rank-aware regime solves, serial and
+  optional parallel boundary searches, explicit exhausted-search status,
+  stopping modes, computed-path interpolation and targeted delta queries.
+- BCRKSI, WBCRKSI and direct-q WBCRKSIQ continuation, weighted/direct-q
+  coordinate descent, curvature validation/selection and residual/gap diagnostics.
+- OTR relaxation and outer optimization, branch-and-bound bounds and detailed
+  search results, and SPCA relaxation/loading policies.
+- Float/double Python bindings across solver families, path queries,
+  diagnostics, OTR, branch-and-bound and SPCA.
+- Solver comparison tests against coordinate descent and exhaustive support
+  searches, including weighted/direct-q equivalences and sparse weight cases.
+- Optional Cppcheck and GCC/gcovr coverage targets, configurable gates,
+  HTML/XML reports, and dedicated CI jobs.
+- Solver documentation index, source-inventory coverage validation, optional
+  default-build Doxygen generation, and retained CI documentation artifacts.
+
+### Changed
+
+- Doxygen validation checks rendered method, parameter and return contracts
+  and verifies all supported solver/binding source files are included. The
+  supplied archival PCA adapter remains explicitly excluded because its
+  legacy implementation dependency is absent.
+
+### Fixed
+
+- MSVC native test targets enable `/bigobj` for template-heavy Debug builds.
+
+- Branch-and-bound residual verification uses precision-dependent tolerances
+  for float and double solvers.

@@ -5,6 +5,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(L0L2_BUILD_EXAMPLES "Build C++ examples" ON)
 option(L0L2_BUILD_PYTHON "Build the Python extension" ON)
 option(L0L2_USE_OPENMP "Enable OpenMP when supported by the compiler" ON)
+option(L0L2_BUILD_DOCS "Generate and validate Doxygen documentation during the default build" OFF)
 include(cmake/Quality.cmake)
 include(CTest)
 
@@ -76,6 +77,9 @@ if(BUILD_TESTING)
     set(L0L2_TEST_TARGETS errorhandling_tests solverefficiency_tests weightedbcr_tests bcrnew_tests ksi_tests curvature_tests otr_tests branchandbound_tests spca_tests headers_tests)
     foreach(test_target IN LISTS L0L2_TEST_TARGETS)
         target_link_libraries(${test_target} PRIVATE l0l2::headers)
+        if(MSVC)
+            target_compile_options(${test_target} PRIVATE /bigobj)
+        endif()
     endforeach()
     if(L0L2_BUILD_PYTHON)
         add_test(NAME python_smoke COMMAND "${Python3_EXECUTABLE}"
@@ -91,7 +95,12 @@ endif()
 
 l0l2_add_quality_targets()
 
-find_package(Doxygen QUIET)
+if(L0L2_BUILD_DOCS)
+    find_package(Doxygen REQUIRED)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+else()
+    find_package(Doxygen QUIET)
+endif()
 if(DOXYGEN_FOUND)
     set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/docs")
     set(DOXYGEN_GENERATE_LATEX NO)
@@ -107,6 +116,7 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_WARN_AS_ERROR YES)
     set(DOXYGEN_WARN_LOGFILE "${CMAKE_CURRENT_BINARY_DIR}/doxygen-warnings.log")
     set(DOXYGEN_GENERATE_XML YES)
+    set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${PROJECT_SOURCE_DIR}/docs/solvers.md")
     # Supplied archival L0L2 PCA adapter references an absent legacy solver and is outside the relaxation API.
     set(DOXYGEN_EXCLUDE "${PROJECT_SOURCE_DIR}/l0l2/pca/solver.hpp")
     if(NOT Python3_Interpreter_FOUND)
@@ -117,14 +127,24 @@ if(DOXYGEN_FOUND)
         python
         examples/simu.hpp
         technicalreports/solver-performance.md
+        docs/solvers.md
+        CHANGELOG.md
         COMMENT "Generate library and binding API documentation with strict coverage checks")
     if(Python3_Interpreter_FOUND)
         add_custom_command(TARGET l0l2_docs POST_BUILD
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_doxygen_coverage.py"
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/check_doxygen.py"
                 "${CMAKE_CURRENT_BINARY_DIR}/docs/xml"
+                "${PROJECT_SOURCE_DIR}"
             COMMENT "Check emitted method, parameter, and return documentation")
     else()
-        message(STATUS "Python interpreter unavailable; Doxygen XML coverage check is disabled")
+        add_custom_command(TARGET l0l2_docs POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E echo "Python 3 is required to validate the generated documentation; reconfigure with Python3_EXECUTABLE."
+            COMMAND "${CMAKE_COMMAND}" -E false
+            COMMENT "Reject documentation generation without its coverage validator")
+        message(STATUS "Python interpreter unavailable; l0l2_docs requires Python3_EXECUTABLE before it can pass validation")
+    endif()
+    if(L0L2_BUILD_DOCS)
+        add_custom_target(l0l2_docs_all ALL DEPENDS l0l2_docs)
     endif()
 endif()

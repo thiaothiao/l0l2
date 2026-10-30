@@ -62,6 +62,36 @@ class DocumentationCoverageTests(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertTrue(errors)
 
+    def test_source_omitted_from_inputs_fails(self):
+        """Even an un-emitted new header must fail the source-inventory check."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'l0l2').mkdir()
+            header = root / 'l0l2/new_solver.hpp'
+            header.write_text('/// New solver header.')
+            xml = root / 'xml'
+            xml.mkdir()
+            (xml / 'index.xml').write_text('<doxygenindex/>')
+            _, errors = check(xml, root)
+            self.assertTrue(any('l0l2/new_solver.hpp: source file missing' in error for error in errors))
+            (xml / 'index.xml').write_text('<doxygenindex><compound kind="file" refid="new"/></doxygenindex>')
+            (xml / 'new.xml').write_text('<doxygen><compounddef kind="file"><location file="l0l2/new_solver.hpp"/></compounddef></doxygen>')
+            _, errors = check(xml, root)
+            self.assertFalse(any('source file missing' in error for error in errors))
+
+    def test_stale_unindexed_header_does_not_satisfy_inventory(self):
+        """A removed input cannot be hidden by a leftover file compound."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'l0l2').mkdir()
+            (root / 'l0l2/solver.hpp').write_text('/// Solver.')
+            xml = root / 'xml'
+            xml.mkdir()
+            (xml / 'index.xml').write_text('<doxygenindex/>')
+            (xml / 'stale.xml').write_text('<doxygen><compounddef kind="file"><location file="l0l2/solver.hpp"/></compounddef></doxygen>')
+            _, errors = check(xml, root)
+            self.assertTrue(any('l0l2/solver.hpp: source file missing' in error for error in errors))
+
 
 if __name__ == '__main__':
     unittest.main()

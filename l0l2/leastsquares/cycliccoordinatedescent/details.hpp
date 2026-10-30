@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <cmath>
 #include <concepts>
 #include <future>
@@ -148,6 +149,8 @@ namespace l0l2
                                                  const Vector<Scalar> &b,
                                                  Solution<Scalar> solution) const
                 {
+                    assert(a.rows() == b.size() && a.cols() == solution.x.size() &&
+                           "CCD finalization requires a complete worker solution");
                     if constexpr (requires { m_Param.delta; })
                         solution.delta = m_Param.delta;
                     else
@@ -181,6 +184,11 @@ namespace l0l2
                 using Solution = Solution<Scalar>;
 
                 const auto n = static_cast<Index>(matData.cols());
+
+                assert(matData.rows() == vectData.size() &&
+                       "CCD worker must receive validated sample dimensions");
+                assert((coordinateStates.size() == 0 || static_cast<Index>(coordinateStates.size()) == n) &&
+                       "CCD worker restrictions must be empty or cover every coordinate");
 
                 Solution solution = std::move(initialSolution);
                 if (solution.x.size() != n || !solution.x.allFinite() ||

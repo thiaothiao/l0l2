@@ -3,6 +3,7 @@
  */
 #pragma once
 #include <atomic>
+#include <cassert>
 #include <future>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
@@ -1154,6 +1155,8 @@ namespace l0l2::linearmodel::leastsquares
          */
         static int switched(int r)
         {
+            assert((r == 1 || r == 2 || r == 4 || r == 5) &&
+                   "only boundary assignments can be switched");
             return r == 1 ? 2 : r == 2 ? 1 : r == 4 ? 5 : 4;
         }
 
@@ -1231,10 +1234,17 @@ namespace l0l2::linearmodel::leastsquares
             }
             const Index n = c.size();
             Matrix<Scalar> S = Matrix<Scalar>::Zero(n, n);
+            assert(C.rows() == n && C.cols() == n && anchor.size() == n &&
+                   "regime solve must preserve anchor dimensions");
+            assert(static_cast<Index>(r.size()) == n &&
+                   coefficients.a.size() == n && coefficients.q.size() == n &&
+                   coefficients.h.size() == n && "regime data must cover every coordinate");
+            assert((tau == -1 || tau == 1) && "continuation direction must be signed unit traversal");
             Vector<Scalar> a = Vector<Scalar>::Zero(n), p = anchor, D(n), q(n),
                            rhs = c, ell = Vector<Scalar>::Ones(n);
             for (Index i = 0; i < n; ++i)
             {
+                assert(r[i] >= 0 && r[i] <= 7 && "unknown BCR regime label");
                 D[i] = r[i] <= 1 ? -1 : 1;
                 if (r[i] <= 4)
                 {

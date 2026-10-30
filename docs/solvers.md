@@ -1,0 +1,59 @@
+# Solver API and documentation
+
+The generated API includes the supported least-squares solvers, SPCA
+relaxations, shared numerical routines, and Python registration helpers.
+Use the Classes and Files indexes for individual types, parameters, and methods.
+Python names use `f` and `d` suffixes for float and double precision.
+
+| Family | C++ entry points | Header or guide |
+| --- | --- | --- |
+| Ridge | `LDLTL2Regressor`, `QRL2Regressor`, `PCGL2Regressor` | `l0l2/leastsquares/l2regressor/solver.hpp` |
+| Coordinate descent | `BCRRegressor`, `WeightedBCRRegressor`, `DirectQWeightedBCRRegressor`, `LASSORegressor`, `ELASTICNETRegressor` | `l0l2/leastsquares/cycliccoordinatedescent/`; [weighted BCR](../l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.md) |
+| Original continuation | `LinearSolver`, `PathStep` | `l0l2/leastsquares/linear/solver.hpp`, `step.hpp` |
+| Fixed-anchor continuation | `BCRNEW` | [Path queries, stopping modes and statuses](../l0l2/leastsquares/linear/bcrnew.md) |
+| Canonical and weighted continuation | `BCRKSI`, `WBCRKSI`, `WBCRKSIQ` | [KSI](../l0l2/leastsquares/linear/ksi.md), [direct-q extension](../l0l2/leastsquares/linear/ksi_q.md) |
+| OTR relaxation and outer optimization | `OTRKSI` and OTR saddle/vertex policies | [OTR guide](../l0l2/leastsquares/otr.md) |
+| Global sparse optimization | Branch-and-bound engine and compatibility solver | [Bounds, certificates and search](../l0l2/leastsquares/branchandbound/branchandbound.md) |
+| Sparse PCA | `SPCA` with BCR, weighted, direct-q, OTR and branch-and-bound loading policies | [SPCA input formats and policies](../l0l2/pca/spca.md) |
+| Python | All registered solver families and diagnostic/result types | [Python solver guide](../python/solvers.md) |
+
+Curvature validation and selection, contact gaps, residuals, path LPs and
+boundary assignments are documented alongside the solver headers. See also
+the [performance notes](../technicalreports/solver-performance.md) and
+[changelog](../CHANGELOG.md).
+
+## Generate and validate
+
+Install Doxygen, Python 3, CMake, and Eigen, then run:
+
+```sh
+cmake -S . -B build-docs -DL0L2_BUILD_DOCS=ON \
+  -DL0L2_BUILD_PYTHON=OFF -DL0L2_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
+cmake --build build-docs
+```
+
+The default build generates HTML at `build-docs/docs/html/index.html` and XML
+at `build-docs/docs/xml`. With Doxygen available, an ordinary configuration
+also provides the explicit `l0l2_docs` target. `L0L2_BUILD_DOCS=ON` requires
+Doxygen and Python at configuration time and adds generation to the default
+build; it does not require compiling the solver tests or extension.
+
+Every generation checks Doxygen warnings, rendered method briefs, named
+parameter descriptions, and non-void return descriptions. A source-inventory
+check additionally requires every current `.hpp`/`.cpp` under `l0l2/` and
+`python/` to appear in the current XML index, including newly added solvers.
+It does not accept stale XML files as coverage. Negative-control tests verify
+that missing inputs and missing contracts fail validation.
+
+GitHub CI performs this generation on pushes and pull requests and retains the
+HTML/XML documentation and warnings log as the `doxygen-documentation` artifact.
+No publishing to a public documentation site is configured.
+
+## Explicit archival exclusion
+
+`l0l2/pca/solver.hpp` is a supplied archival adapter for `L0L2SPCA`. It includes
+`l0l2/leastsquares/cycliccoordinatedescent/l0l2.hpp`, which is absent, and refers
+to a legacy `L0L2Regressor`. It is excluded from the supported API and Doxygen
+inventory. Current SPCA relaxation policies are provided by
+`l0l2/pca/relaxations.hpp`. Restoring the archival adapter would require its
+missing implementation and a separate compatibility review.

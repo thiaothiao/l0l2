@@ -150,3 +150,8 @@ CMake and a dedicated CI workflow. See the [quality tooling guide](tools/quality
 for commands, reports, configurable gates and template-coverage limits.
 
 Benchmarks details: WIP
+
+The [solver documentation index](docs/solvers.md) lists API coverage and
+Doxygen generation commands. CI generates and validates the documentation;
+`-DL0L2_BUILD_DOCS=ON` also enables it in the default local build.
+See the [changelog](CHANGELOG.md) for changes pending release.

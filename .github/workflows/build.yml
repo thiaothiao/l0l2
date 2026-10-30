@@ -15,9 +15,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes doxygen libeigen3-dev
       - name: Configure documentation
-        run: cmake -S . -B build-docs -DL0L2_BUILD_PYTHON=OFF -DL0L2_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
+        run: cmake -S . -B build-docs -DL0L2_BUILD_DOCS=ON -DL0L2_BUILD_PYTHON=OFF -DL0L2_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
       - name: Check API documentation coverage
         run: cmake --build build-docs --target l0l2_docs
+      - name: Upload generated documentation and validation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doxygen-documentation
+          path: |
+            build-docs/docs/
+            build-docs/doxygen-warnings.log
 
   build:
     strategy:

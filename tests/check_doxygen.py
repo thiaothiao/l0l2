@@ -15,11 +15,12 @@ def content(element):
     return ''.join(element.itertext()).strip() if element is not None else ''
 
 
-def check(xml_dir):
+def check(xml_dir, source_root=None):
     """Return coverage violations for unique, project-owned method declarations."""
     violations = []
     seen = set()
     checked = 0
+    emitted_sources = set()
     directory = Path(xml_dir)
     index = directory / 'index.xml'
     if index.is_file():
@@ -30,7 +31,13 @@ def check(xml_dir):
     else:
         xml_files = sorted(directory.glob('*.xml'))
     for xml_file in xml_files:
-        for member in ET.parse(xml_file).getroot().iter('memberdef'):
+        document = ET.parse(xml_file).getroot()
+        for compound in document.findall('compounddef'):
+            if compound.get('kind') == 'file':
+                location = compound.find('location')
+                if location is not None:
+                    emitted_sources.add(location.get('file', '').replace('\\', '/'))
+        for member in document.iter('memberdef'):
             if member.get('kind') != 'function':
                 continue
             location = member.find('location')
@@ -70,11 +77,33 @@ def check(xml_dir):
                     violations.append(prefix + ': missing return description')
     if not checked:
         violations.append('No documented project methods found; check the XML directory and Doxygen inputs.')
+    if source_root is not None:
+        root = Path(source_root).resolve()
+        # The supplied archival adapter includes the absent CCD l0l2.hpp;
+        # it is not part of the supported SPCA relaxation API.
+        exclusions = {'l0l2/pca/solver.hpp'}
+        expected = {path.relative_to(root).as_posix()
+                    for folder in ('l0l2', 'python')
+                    for path in (root / folder).rglob('*')
+                    if path.suffix in ('.hpp', '.cpp')} - exclusions
+        normalized = set()
+        for source in emitted_sources:
+            path = Path(source)
+            if path.is_absolute():
+                try:
+                    source = path.resolve().relative_to(root).as_posix()
+                except ValueError:
+                    continue
+            normalized.add(source)
+        for source in sorted(expected - normalized):
+            violations.append(source + ': source file missing from current Doxygen index')
+        if not expected:
+            violations.append('No project source inventory found; check the source root.')
     return checked, violations
 
 
 if __name__ == '__main__':
-    count, errors = check(sys.argv[1])
+    count, errors = check(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     for error in errors:
         print(error, file=sys.stderr)
     if errors:
