@@ -4,5 +4,8 @@
 #include "solver_point_bindings.hpp"
 namespace l0l2::python
 {
-    void bindSolverPointFloat(pybind11::module_& module){bindSolverPoint<float>(module,"f");}
-}
+    void bindSolverPointFloat(pybind11::module_ &module)
+    {
+        bindSolverPoint<float>(module, "f");
+    }
+} // namespace l0l2::python

@@ -85,9 +85,12 @@ namespace l0l2::linearmodel::leastsquares
             nonbasic[n] = -1;
             T(m + 1, n) = 1;
             auto pivot = [&](Index row, Index col) {
-                assert(row >= 0 && row < m && "simplex leaving row must be a constraint row");
-                assert(col >= 0 && col <= n && "simplex entering column must be a variable column");
-                assert(T(row, col) != Scalar(0) && "simplex pivot selection must exclude zero pivots");
+                assert(row >= 0 && row < m &&
+                       "simplex leaving row must be a constraint row");
+                assert(col >= 0 && col <= n &&
+                       "simplex entering column must be a variable column");
+                assert(T(row, col) != Scalar(0) &&
+                       "simplex pivot selection must exclude zero pivots");
                 const Scalar inv = Scalar(1) / T(row, col);
                 for (Index i = 0; i < m + 2; ++i)
                     if (i != row)

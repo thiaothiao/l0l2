@@ -1,16 +1,17 @@
-#include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
+#include <iostream>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/paramconverter.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
-#include <iostream>
 
 using namespace l0l2;
 using namespace l0l2::linearmodel::leastsquares;
 
 void require(bool ok, const char *message)
 {
-    if (!ok) throw std::runtime_error(message);
+    if (!ok)
+        throw std::runtime_error(message);
 }
 
 static_assert(param::getGamma(2.0, 3.0) == 12.0);
@@ -27,7 +28,8 @@ struct ProbeImplementation : ImplementationBase<double>
 {
     struct Param
     {
-        static constexpr double beta = 0.7, tolerance = 1e-12, innerEpsilon = 1e-12;
+        static constexpr double beta = 0.7, tolerance = 1e-12,
+                                innerEpsilon = 1e-12;
         static constexpr bool hasIntercept = false;
         static constexpr unsigned int maximumNumberOfIterations = 1000,
                                       innerMaximumNumberOfIterations = 1000;
@@ -37,8 +39,10 @@ struct ProbeImplementation : ImplementationBase<double>
         bool constrainedOnly;
         Param(const Matrix<double> &a, const Vector<double> &b,
               Strategy strategyInput, bool only = false)
-            : strategy(strategyInput),
-              design(a.data()), targets(b.data()), constrainedOnly(only) {}
+            : strategy(strategyInput), design(a.data()), targets(b.data()),
+              constrainedOnly(only)
+        {
+        }
     };
     const Param param;
     explicit ProbeImplementation(const Param &p) : param(p) {}
@@ -52,9 +56,13 @@ struct ProbeImplementation : ImplementationBase<double>
         require(!param.constrainedOnly, "unused constrained update evaluated");
         return u / (z + param.beta);
     }
-    double otherJ(double z, double u, Index) const { return u / (z + param.beta); }
+    double otherJ(double z, double u, Index) const
+    {
+        return u / (z + param.beta);
+    }
     double computeDualityGap(const Matrix<double> &, const Vector<double> &,
-                            const CoordinateStates &, const Solution<double> &) const
+                             const CoordinateStates &,
+                             const Solution<double> &) const
     {
         return 0;
     }
@@ -74,24 +82,29 @@ void coordinateStrategies()
     b << 2, -0.7, 0.1;
     expectedBCR << 2 / 1.7, -0.28, 0;
     expectedLasso << 1.75, -0.45, 0;
-    for (const auto strategy : {Strategy::SequentialFromZeroSolution,
-                               Strategy::SequentialFromL2Solution, Strategy::Parallel})
+    for (const auto strategy :
+         {Strategy::SequentialFromZeroSolution,
+          Strategy::SequentialFromL2Solution, Strategy::Parallel})
     {
         BCRRegressor<double> bcr({0.6, 0.7, false, strategy, 1e-12});
         LASSORegressor<double> lasso({0.5, false, strategy, 1e-12});
         ELASTICNETRegressor<double> elastic({0.5, 0.7, false, strategy, 1e-12});
         for (int repeat = 0; repeat < 3; ++repeat)
         {
-            require((bcr.fit(a, b).x - expectedBCR).norm() < 1e-10, "BCR solution");
-            require((lasso.fit(a, b).x - expectedLasso).norm() < 1e-10, "Lasso solution");
+            require((bcr.fit(a, b).x - expectedBCR).norm() < 1e-10,
+                    "BCR solution");
+            require((lasso.fit(a, b).x - expectedLasso).norm() < 1e-10,
+                    "Lasso solution");
             require((elastic.fit(a, b).x - expectedLasso / 1.7).norm() < 1e-10,
                     "Elastic Net solution");
         }
     }
     ProbeSolver parallel({a, b, Strategy::Parallel});
-    require((parallel.fit(a, b, {}).x - b / 1.7).norm() < 1e-10, "borrowed parallel data");
+    require((parallel.fit(a, b, {}).x - b / 1.7).norm() < 1e-10,
+            "borrowed parallel data");
     ProbeSolver constrained({a, b, Strategy::SequentialFromZeroSolution, true});
-    const CoordinateStates states = CoordinateStates::Constant(3, CoordinateState::Nonzero);
+    const CoordinateStates states =
+        CoordinateStates::Constant(3, CoordinateState::Nonzero);
     require((constrained.fit(a, b, states).x - b / 1.7).norm() < 1e-10,
             "constrained dispatch");
 }
@@ -106,11 +119,13 @@ void ridgeAndOwnership()
     const Vector<double> targets = b;
     const Matrix<double> centered = a.rowwise() - a.colwise().mean();
     const Vector<double> centeredTargets = b.array() - b.mean();
-    const Vector<double> expected = LDLTL2Regressor<double>(0.7, false)
-                                      .fit(centered, centeredTargets).x;
+    const Vector<double> expected =
+        LDLTL2Regressor<double>(0.7, false).fit(centered, centeredTargets).x;
     const auto check = [&](const auto &solution) {
-        require((solution.x - expected).norm() < 1e-8, "centered ridge solution");
-        require(std::abs(solution.intercept - (b - a * solution.x).mean()) < 1e-10,
+        require((solution.x - expected).norm() < 1e-8,
+                "centered ridge solution");
+        require(std::abs(solution.intercept - (b - a * solution.x).mean()) <
+                    1e-10,
                 "ridge intercept");
     };
     check(LDLTL2Regressor<double>(0.7, true).fit(a, b));
@@ -118,16 +133,20 @@ void ridgeAndOwnership()
     check(PCGL2Regressor<double>(0.7, true).fit(a, b, 1e-12, 1000));
     require(a == original && b == targets, "ridge modified inputs");
 
-    Vector<double> x = Vector<double>::Ones(3), gradient = Vector<double>::Constant(3, 2);
+    Vector<double> x = Vector<double>::Ones(3),
+                   gradient = Vector<double>::Constant(3, 2);
     Solution<double> copied(0.5, x, gradient);
     x[0] = 9;
-    require(copied.x[0] == 1 && copied.grad[0] == 2, "solution lvalue ownership");
+    require(copied.x[0] == 1 && copied.grad[0] == 2,
+            "solution lvalue ownership");
     const double *xBuffer = x.data(), *gBuffer = gradient.data();
     Solution<double> moved(0.5, std::move(x), std::move(gradient));
     require(moved.x.data() == xBuffer && moved.grad.data() == gBuffer,
             "solution rvalue buffers copied");
-    require(!Utils<double>::print(3, Vector<double>::Ones(1)).empty(), "scalar formatting");
-    require(Utils<double>::print(3, Vector<double>{}).empty(), "empty formatting");
+    require(!Utils<double>::print(3, Vector<double>::Ones(1)).empty(),
+            "scalar formatting");
+    require(Utils<double>::print(3, Vector<double>{}).empty(),
+            "empty formatting");
 }
 
 template <std::floating_point T> void coordinateMetadata()
@@ -137,8 +156,9 @@ template <std::floating_point T> void coordinateMetadata()
     Vector<T> b(4);
     b << 4, -1, 3, 0;
     const T tolerance = std::is_same_v<T, float> ? T(1e-5) : T(1e-11);
-    for (const auto strategy : {Strategy::SequentialFromZeroSolution,
-                               Strategy::SequentialFromL2Solution, Strategy::Parallel})
+    for (const auto strategy :
+         {Strategy::SequentialFromZeroSolution,
+          Strategy::SequentialFromL2Solution, Strategy::Parallel})
         for (const bool intercept : {false, true})
         {
             const auto check = [&](auto &solver, T delta) {
@@ -151,18 +171,23 @@ template <std::floating_point T> void coordinateMetadata()
                     if (intercept)
                         residual.array() += result.intercept;
                     const Vector<T> expected = a.transpose() * residual;
-                    require(result.grad.size() == a.cols() && result.grad.allFinite(),
+                    require(result.grad.size() == a.cols() &&
+                                result.grad.allFinite(),
                             "CCD gradient shape and finiteness");
-                    require((result.grad - expected).norm() <= tolerance * (T(1) + expected.norm()),
+                    require((result.grad - expected).norm() <=
+                                tolerance * (T(1) + expected.norm()),
                             "CCD loss gradient convention and intercept");
                     require(result.delta == delta, "CCD delta metadata");
                 }
             };
-            BCRRegressor<T> bcr({T(0.6), T(0.7), intercept, strategy, tolerance});
+            BCRRegressor<T> bcr(
+                {T(0.6), T(0.7), intercept, strategy, tolerance});
             LASSORegressor<T> lasso({T(0.5), intercept, strategy, tolerance});
-            ELASTICNETRegressor<T> elastic({T(0.5), T(0.7), intercept, strategy, tolerance});
+            ELASTICNETRegressor<T> elastic(
+                {T(0.5), T(0.7), intercept, strategy, tolerance});
             WeightedBCRRegressor<T> weighted({Vector<T>::Constant(2, T(0.5)),
-                T(0.6), T(0.7), intercept, strategy, tolerance});
+                                              T(0.6), T(0.7), intercept,
+                                              strategy, tolerance});
             check(bcr, T(0.6));
             check(lasso, T(0));
             check(elastic, T(0));

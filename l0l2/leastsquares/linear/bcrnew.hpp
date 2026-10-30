@@ -47,13 +47,14 @@ namespace l0l2::linearmodel::leastsquares
             SegmentLimit,     ///< Configured segment budget reached.
             NumericalFailure, ///< Nonfinite arithmetic, numerical cycling or
                               ///< failed validation.
-            RelocationRequired, ///< Partial path requiring a representative
-                                ///< change.
-            SearchInconclusive, ///< Unresolved auxiliary decisions prevent
-                                ///< exhaustion.
-            WorkLimit,          ///< Assignment, cell or LP budget reached.
-            Cancelled,          ///< Cooperative cancellation requested.
-            UnsupportedBoundaryPath ///< Exact-zero or unrepresentable-threshold path regimes are not implemented.
+            RelocationRequired,     ///< Partial path requiring a representative
+                                    ///< change.
+            SearchInconclusive,     ///< Unresolved auxiliary decisions prevent
+                                    ///< exhaustion.
+            WorkLimit,              ///< Assignment, cell or LP budget reached.
+            Cancelled,              ///< Cooperative cancellation requested.
+            UnsupportedBoundaryPath ///< Exact-zero or unrepresentable-threshold
+                                    ///< path regimes are not implemented.
         };
         /** @brief Continuation parameters; validated by the solver constructor.
          */
@@ -493,21 +494,40 @@ namespace l0l2::linearmodel::leastsquares
                 if (vector->size() != n || !vector->allFinite())
                     throw std::invalid_argument(
                         "invalid path model coefficient dimensions");
-            if ((coefficients.kappa.array() < 0).any()) throw std::invalid_argument("negative canonical curvature");
-            if(!coefficients.finitePositiveThresholds || (coefficients.kappa.array()==0).any())
+            if ((coefficients.kappa.array() < 0).any())
+                throw std::invalid_argument("negative canonical curvature");
+            if (!coefficients.finitePositiveThresholds ||
+                (coefficients.kappa.array() == 0).any())
             {
-                Result result;result.status=Status::UnsupportedBoundaryPath;
-                result.beta=m_Param.beta;result.extraRidge=m_Param.extraRidge;result.coefficients=coefficients;
-                result.modelVersion=curvatureIdentity(coefficients.modelVersion,m_Param.extraRidge);result.dataIdentity=coefficients.dataIdentity;
-                if(m_Param.delta==0)
+                Result result;
+                result.status = Status::UnsupportedBoundaryPath;
+                result.beta = m_Param.beta;
+                result.extraRidge = m_Param.extraRidge;
+                result.coefficients = coefficients;
+                result.modelVersion = curvatureIdentity(
+                    coefficients.modelVersion, m_Param.extraRidge);
+                result.dataIdentity = coefficients.dataIdentity;
+                if (m_Param.delta == 0)
                 {
-                    Matrix<Scalar> H=Q;H.diagonal().array()+=m_Param.beta+m_Param.extraRidge;
-                    Vector<Scalar> x=H.ldlt().solve(c);
-                    if(!x.allFinite()) {result.status=Status::NumericalFailure;return result;}
-                    result.solution=Solution<Scalar>(0,x,Vector<Scalar>(Q*x-c));
-                    if(m_Param.withIntercept) result.solution.intercept=(targets-data*x).mean();
-                    result.evaluation=evaluateCurvature(data,targets,coefficients,result.solution,m_Param.beta,m_Param.extraRidge,m_Param.withIntercept);
-                    result.ridgePlateau=result.solution;result.xiOriginKnown=true;result.status=Status::Complete;
+                    Matrix<Scalar> H = Q;
+                    H.diagonal().array() += m_Param.beta + m_Param.extraRidge;
+                    Vector<Scalar> x = H.ldlt().solve(c);
+                    if (!x.allFinite())
+                    {
+                        result.status = Status::NumericalFailure;
+                        return result;
+                    }
+                    result.solution =
+                        Solution<Scalar>(0, x, Vector<Scalar>(Q * x - c));
+                    if (m_Param.withIntercept)
+                        result.solution.intercept = (targets - data * x).mean();
+                    result.evaluation = evaluateCurvature(
+                        data, targets, coefficients, result.solution,
+                        m_Param.beta, m_Param.extraRidge,
+                        m_Param.withIntercept);
+                    result.ridgePlateau = result.solution;
+                    result.xiOriginKnown = true;
+                    result.status = Status::Complete;
                 }
                 return result;
             }
@@ -1238,8 +1258,10 @@ namespace l0l2::linearmodel::leastsquares
                    "regime solve must preserve anchor dimensions");
             assert(static_cast<Index>(r.size()) == n &&
                    coefficients.a.size() == n && coefficients.q.size() == n &&
-                   coefficients.h.size() == n && "regime data must cover every coordinate");
-            assert((tau == -1 || tau == 1) && "continuation direction must be signed unit traversal");
+                   coefficients.h.size() == n &&
+                   "regime data must cover every coordinate");
+            assert((tau == -1 || tau == 1) &&
+                   "continuation direction must be signed unit traversal");
             Vector<Scalar> a = Vector<Scalar>::Zero(n), p = anchor, D(n), q(n),
                            rhs = c, ell = Vector<Scalar>::Ones(n);
             for (Index i = 0; i < n; ++i)

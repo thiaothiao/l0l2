@@ -37,6 +37,7 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Scalar Floating-point data type.
      * @tparam Strategies Static path backend composition.
      */
-    template<std::floating_point Scalar,class Strategies=PathStrategies<Scalar>>
-    using OTRKSI=BCRNEW<Scalar,OTRKappaModel<Scalar>,Strategies>;
+    template <std::floating_point Scalar,
+              class Strategies = PathStrategies<Scalar>>
+    using OTRKSI = BCRNEW<Scalar, OTRKappaModel<Scalar>, Strategies>;
 } // namespace l0l2::linearmodel::leastsquares

@@ -1,6 +1,7 @@
 /**
  * @file
- * @brief Direct and matrix-free ridge regression implementations and Eigen adapters.
+ * @brief Direct and matrix-free ridge regression implementations and Eigen
+ * adapters.
  */
 #pragma once
 
@@ -19,8 +20,10 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            /** @brief Require a const, uncentered direct ridge solve returning a Solution.
-             * @tparam ImplementationType Concrete implementation providing Scalar and fitNoIntercept.
+            /** @brief Require a const, uncentered direct ridge solve returning
+             * a Solution.
+             * @tparam ImplementationType Concrete implementation providing
+             * Scalar and fitNoIntercept.
              */
             template <class ImplementationType>
             concept NoInterceptDirectL2RegressorLike =
@@ -31,11 +34,13 @@ namespace l0l2
                             Vector<typename ImplementationType::Scalar>{},
                             CoordinateStates{})
                     } -> std::convertible_to<
-                        Solution<typename ImplementationType::Scalar>>;
+                          Solution<typename ImplementationType::Scalar>>;
                 };
 
-            /** @brief Require a const iterative ridge solve accepting tolerance and iteration controls.
-             * @tparam ImplementationType Concrete implementation providing Scalar and fitNoIntercept.
+            /** @brief Require a const iterative ridge solve accepting tolerance
+             * and iteration controls.
+             * @tparam ImplementationType Concrete implementation providing
+             * Scalar and fitNoIntercept.
              */
             template <class ImplementationType>
             concept NoInterceptIterativeL2RegressorLike =
@@ -48,18 +53,22 @@ namespace l0l2
                             Solution<typename ImplementationType::Scalar>{},
                             CoordinateStates{})
                     } -> std::convertible_to<
-                        Solution<typename ImplementationType::Scalar>>;
+                          Solution<typename ImplementationType::Scalar>>;
                 };
 
             /** @brief Ridge regression using a direct matrix factorization.
              * @details fit is const and owns its workspace. An unpenalized
              * intercept is recovered from cached feature and target means.
              * beta must be finite and positive. Public fit validates nonempty,
-             * finite, dimensionally consistent data before constructing Eigen expressions.
-             * @throws std::invalid_argument For invalid beta, data, or state dimensions.
+             * finite, dimensionally consistent data before constructing Eigen
+             * expressions.
+             * @throws std::invalid_argument For invalid beta, data, or state
+             * dimensions.
              * @throws std::overflow_error For nonfinite normal equations.
-             * @throws std::runtime_error For failed factorizations or nonfinite solutions.
-             * @tparam ImplementationType Concrete implementation satisfying the associated solver concept.
+             * @throws std::runtime_error For failed factorizations or nonfinite
+             * solutions.
+             * @tparam ImplementationType Concrete implementation satisfying the
+             * associated solver concept.
              */
             template <NoInterceptDirectL2RegressorLike ImplementationType>
             class L2RegressorDirect final
@@ -70,9 +79,11 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using Scalar = typename Implementation::Scalar;
 
-                /** @brief Configure ridge regularization and optional intercept centering.
+                /** @brief Configure ridge regularization and optional intercept
+                 * centering.
                  * @param beta Positive squared L2 regularization coefficient.
-                 * @param hasIntercept Whether to fit an unpenalized constant intercept.
+                 * @param hasIntercept Whether to fit an unpenalized constant
+                 * intercept.
                  */
                 L2RegressorDirect(Scalar beta, bool hasIntercept)
                     : m_Beta{beta}, m_HasIntercept{hasIntercept}
@@ -81,10 +92,15 @@ namespace l0l2
                 }
 
                 /** @brief Fit the configured regression model.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature. Validated by wrappers but not enforced by the current ridge implementations.
-                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature. Validated by wrappers
+                 * but not enforced by the current ridge implementations.
+                 * @return Owned coefficients, intercept, and diagnostics
+                 * supported by this solver.
                  */
                 Solution<Scalar>
                 fit(const Matrix<Scalar> &matData,
@@ -110,7 +126,8 @@ namespace l0l2
 
                 if (m_HasIntercept)
                 {
-                    const Vector<Scalar> featureMeans = matData.colwise().mean().transpose();
+                    const Vector<Scalar> featureMeans =
+                        matData.colwise().mean().transpose();
                     const Scalar targetMean = vectData.mean();
                     auto solution = implementation.fitNoIntercept(
                         matData.rowwise() - featureMeans.transpose(),
@@ -125,19 +142,24 @@ namespace l0l2
                 }
 
                 return implementation.fitNoIntercept(matData, vectData,
-                                                          coordinateStates);
+                                                     coordinateStates);
             }
 
             /** @brief Ridge regression using an iterative matrix-free solve.
              * @details Inputs are borrowed for the duration of fit. Centered
              * data and solver workspaces are local to each call.
              * beta and epsilon must be finite and positive; the iteration limit
-             * must be nonzero. Exhausting that limit returns a finite approximation,
-             * useful as a coordinate descent seed, without a convergence guarantee.
-             * @throws std::invalid_argument For invalid parameters, data, states, or guesses.
-             * @throws std::overflow_error For unrepresentable preconditioners or right-hand sides.
-             * @throws std::runtime_error For numerical breakdown or nonfinite results.
-             * @tparam ImplementationType Concrete implementation satisfying the associated solver concept.
+             * must be nonzero. Exhausting that limit returns a finite
+             * approximation, useful as a coordinate descent seed, without a
+             * convergence guarantee.
+             * @throws std::invalid_argument For invalid parameters, data,
+             * states, or guesses.
+             * @throws std::overflow_error For unrepresentable preconditioners
+             * or right-hand sides.
+             * @throws std::runtime_error For numerical breakdown or nonfinite
+             * results.
+             * @tparam ImplementationType Concrete implementation satisfying the
+             * associated solver concept.
              */
             template <NoInterceptIterativeL2RegressorLike ImplementationType>
             class L2RegressorIterative final
@@ -148,9 +170,11 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using Scalar = typename Implementation::Scalar;
 
-                /** @brief Configure iterative ridge regularization and optional intercept centering.
+                /** @brief Configure iterative ridge regularization and optional
+                 * intercept centering.
                  * @param beta Positive squared L2 regularization coefficient.
-                 * @param hasIntercept Whether to fit an unpenalized constant intercept.
+                 * @param hasIntercept Whether to fit an unpenalized constant
+                 * intercept.
                  */
                 L2RegressorIterative(Scalar beta, bool hasIntercept)
                     : m_Beta{beta}, m_HasIntercept{hasIntercept}
@@ -159,13 +183,21 @@ namespace l0l2
                 }
 
                 /** @brief Fit the configured regression model.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param epsilon Finite, positive relative residual tolerance for conjugate gradients.
-                 * @param maxNumberOfIterations Nonzero conjugate-gradient iteration limit.
-                 * @param guess Optional initial guess, validated by the wrapper but currently ignored by PCGImplementation.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature. Validated by wrappers but not enforced by the current ridge implementations.
-                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param epsilon Finite, positive relative residual tolerance
+                 * for conjugate gradients.
+                 * @param maxNumberOfIterations Nonzero conjugate-gradient
+                 * iteration limit.
+                 * @param guess Optional initial guess, validated by the wrapper
+                 * but currently ignored by PCGImplementation.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature. Validated by wrappers
+                 * but not enforced by the current ridge implementations.
+                 * @return Owned coefficients, intercept, and diagnostics
+                 * supported by this solver.
                  */
                 Solution<Scalar>
                 fit(const Matrix<Scalar> &matData,
@@ -191,8 +223,10 @@ namespace l0l2
             {
                 detail::validateData(matData, vectData);
                 detail::validateStates(coordinateStates, matData.cols());
-                if (!std::isfinite(epsilon) || epsilon <= Scalar(0) || !maxNumberOfIterations)
-                    throw std::invalid_argument("invalid iterative ridge controls");
+                if (!std::isfinite(epsilon) || epsilon <= Scalar(0) ||
+                    !maxNumberOfIterations)
+                    throw std::invalid_argument(
+                        "invalid iterative ridge controls");
                 if ((guess.x.size() && guess.x.size() != matData.cols()) ||
                     !guess.x.allFinite() || !std::isfinite(guess.intercept))
                     throw std::invalid_argument("invalid ridge initial guess");
@@ -200,7 +234,8 @@ namespace l0l2
 
                 if (m_HasIntercept)
                 {
-                    const Vector<Scalar> featureMeans = matData.colwise().mean().transpose();
+                    const Vector<Scalar> featureMeans =
+                        matData.colwise().mean().transpose();
                     const Scalar targetMean = vectData.mean();
                     auto solution = implementation.fitNoIntercept(
                         matData.rowwise() - featureMeans.transpose(),
@@ -215,12 +250,13 @@ namespace l0l2
                     return solution;
                 }
 
-                return implementation.fitNoIntercept(
-                    matData, vectData, epsilon, maxNumberOfIterations, guess,
-                    coordinateStates);
+                return implementation.fitNoIntercept(matData, vectData, epsilon,
+                                                     maxNumberOfIterations,
+                                                     guess, coordinateStates);
             }
 
-            /** @brief Uncentered ridge solve using LDLT on the normal equations.
+            /** @brief Uncentered ridge solve using LDLT on the normal
+             * equations.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType>
@@ -239,11 +275,16 @@ namespace l0l2
                 }
 
                 /** @brief Fit the model without an intercept.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature. Validated by wrappers but not enforced by the current ridge implementations.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature. Validated by wrappers
+                 * but not enforced by the current ridge implementations.
                  * @return Owned uncentered regression result.
-                 * @pre Inputs have been dimension-checked and validated by the public ridge wrapper.
+                 * @pre Inputs have been dimension-checked and validated by the
+                 * public ridge wrapper.
                  */
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -270,7 +311,8 @@ namespace l0l2
                 const Vector ATb = matData.transpose() * vectData;
 
                 if (!ATA.allFinite() || !ATb.allFinite())
-                    throw std::overflow_error("nonfinite ridge normal equations");
+                    throw std::overflow_error(
+                        "nonfinite ridge normal equations");
                 Eigen::LDLT<Matrix> factor(ATA);
                 if (factor.info() != Eigen::Success || !factor.isPositive() ||
                     (factor.vectorD().array() <= Scalar(0)).any())
@@ -300,11 +342,16 @@ namespace l0l2
                 }
 
                 /** @brief Fit the model without an intercept.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature. Validated by wrappers but not enforced by the current ridge implementations.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature. Validated by wrappers
+                 * but not enforced by the current ridge implementations.
                  * @return Owned uncentered regression result.
-                 * @pre Inputs have been dimension-checked and validated by the public ridge wrapper.
+                 * @pre Inputs have been dimension-checked and validated by the
+                 * public ridge wrapper.
                  */
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -331,7 +378,8 @@ namespace l0l2
                 const Vector ATb = matData.transpose() * vectData;
 
                 if (!ATA.allFinite() || !ATb.allFinite())
-                    throw std::overflow_error("nonfinite ridge normal equations");
+                    throw std::overflow_error(
+                        "nonfinite ridge normal equations");
                 Eigen::HouseholderQR<Matrix> factor(ATA);
                 if (!factor.matrixQR().allFinite() ||
                     (factor.matrixQR().diagonal().array() == Scalar(0)).any())
@@ -374,7 +422,8 @@ namespace Eigen
 {
     namespace internal
     {
-        /** @brief Eigen sparse-expression traits for the matrix-free ridge operator. */
+        /** @brief Eigen sparse-expression traits for the matrix-free ridge
+         * operator. */
         template <class MatrixType>
         struct traits<
             l0l2::linearmodel::leastsquares::ATAPlusBetaIMatrix<MatrixType>>
@@ -390,7 +439,8 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            /** @brief Borrowed matrix-free representation of A.transpose()*A + beta*I. */
+            /** @brief Borrowed matrix-free representation of A.transpose()*A +
+             * beta*I. */
             template <class MatrixType_>
             struct ATAPlusBetaIMatrix final
                 : public Eigen::EigenBase<ATAPlusBetaIMatrix<MatrixType_>>
@@ -405,29 +455,35 @@ namespace l0l2
                 /** @brief Eigen storage index type. */
                 using StorageIndex = MatrixType::StorageIndex;
 
-                /** @brief Compile-time dimensions and layout flags required by Eigen. */
+                /** @brief Compile-time dimensions and layout flags required by
+                 * Eigen. */
                 enum
                 {
                     /** @brief Dynamic operator dimension. */
                     ColsAtCompileTime = Eigen::Dynamic,
                     /** @brief No fixed compile-time maximum dimension. */
                     MaxColsAtCompileTime = Eigen::Dynamic,
-                    /** @brief False: the matrix-free operator is not row-major. */
+                    /** @brief False: the matrix-free operator is not row-major.
+                     */
                     IsRowMajor = false
                 };
 
-                /** @brief Return the dimension of the square normal-equation operator.
+                /** @brief Return the dimension of the square normal-equation
+                 * operator.
                  * @return Number of feature columns in the borrowed design.
                  */
                 auto rows() const { return m_A.get().cols(); }
-                /** @brief Return the dimension of the square normal-equation operator.
+                /** @brief Return the dimension of the square normal-equation
+                 * operator.
                  * @return The same dimension as rows().
                  */
                 auto cols() const { return rows(); }
 
                 /** @brief Create a lazy Eigen matrix-free product expression.
-                 * @param x Right-hand-side Eigen expression with one entry per feature.
-                 * @return Expression referring to this operator and the right-hand side.
+                 * @param x Right-hand-side Eigen expression with one entry per
+                 * feature.
+                 * @return Expression referring to this operator and the
+                 * right-hand side.
                  */
                 template <typename Rhs_>
                 auto operator*(const Eigen::MatrixBase<Rhs_> &x) const
@@ -437,8 +493,10 @@ namespace l0l2
                                                                    x.derived());
                 }
 
-                /** @brief Borrow the design matrix and store the ridge coefficient.
-                 * @param A Borrowed design matrix, which must outlive the matrix-free operator and its expressions.
+                /** @brief Borrow the design matrix and store the ridge
+                 * coefficient.
+                 * @param A Borrowed design matrix, which must outlive the
+                 * matrix-free operator and its expressions.
                  * @param beta Positive squared L2 regularization coefficient.
                  */
                 explicit ATAPlusBetaIMatrix(const MatrixType &A, Scalar beta)
@@ -446,9 +504,11 @@ namespace l0l2
                 {
                 }
 
-                /** @brief Borrowed design reference; the source must outlive the operator. */
+                /** @brief Borrowed design reference; the source must outlive
+                 * the operator. */
                 const std::reference_wrapper<const MatrixType> m_A;
-                /** @brief Regularization coefficient of the matrix-free ridge operator. */
+                /** @brief Regularization coefficient of the matrix-free ridge
+                 * operator. */
                 const Scalar m_beta;
             };
         } // namespace leastsquares
@@ -461,7 +521,8 @@ namespace Eigen
 {
     namespace internal
     {
-        /** @brief Eigen product customization for the matrix-free ridge operator. */
+        /** @brief Eigen product customization for the matrix-free ridge
+         * operator. */
         template <class MatrixType_, class Rhs_>
         struct generic_product_impl<
             l0l2::linearmodel::leastsquares::ATAPlusBetaIMatrix<MatrixType_>,
@@ -480,13 +541,18 @@ namespace Eigen
                                                 ATAPlusBetaIMatrix<MatrixType_>,
                                             Rhs_, AliasFreeProduct>::Scalar;
 
-            /** @brief Evaluate the matrix-free product used by the current CG implementation.
-             * @param dst Destination vector overwritten by the current CG product specialization.
+            /** @brief Evaluate the matrix-free product used by the current CG
+             * implementation.
+             * @param dst Destination vector overwritten by the current CG
+             * product specialization.
              * @param lhs Left operand of the comparison or matrix-free product.
-             * @param rhs Right operand of the comparison or matrix-free product.
-             * @param alpha Scaling argument; this specialization currently requires alpha == 1.
+             * @param rhs Right operand of the comparison or matrix-free
+             * product.
+             * @param alpha Scaling argument; this specialization currently
+             * requires alpha == 1.
              * @pre alpha == 1.
-             * @warning This implementation overwrites dst; general scaled accumulation is not implemented.
+             * @warning This implementation overwrites dst; general scaled
+             * accumulation is not implemented.
              */
             template <class Dest_>
             static void scaleAndAddTo(Dest_ &dst,
@@ -515,7 +581,8 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            /** @brief Inverse-diagonal preconditioner for the matrix-free ridge operator. */
+            /** @brief Inverse-diagonal preconditioner for the matrix-free ridge
+             * operator. */
             template <class MatType_>
             class ATAPlusBetaIDiagonalPreconditioner final
                 : public Eigen::DiagonalPreconditioner<
@@ -537,11 +604,14 @@ namespace l0l2
                 /** @brief Dynamic column vector type. */
                 using Vector = decltype(m_invdiag);
 
-                /** @brief Construct a preconditioner, optionally initializing it from an operator. */
+                /** @brief Construct a preconditioner, optionally initializing
+                 * it from an operator. */
                 ATAPlusBetaIDiagonalPreconditioner() : Base() {}
 
-                /** @brief Construct a preconditioner, optionally initializing it from an operator.
-                 * @param mat Matrix-free ridge operator whose diagonal is to be preconditioned.
+                /** @brief Construct a preconditioner, optionally initializing
+                 * it from an operator.
+                 * @param mat Matrix-free ridge operator whose diagonal is to be
+                 * preconditioned.
                  */
                 explicit ATAPlusBetaIDiagonalPreconditioner(const MatType &mat)
                     : Base()
@@ -554,10 +624,13 @@ namespace l0l2
                  */
                 auto &analyzePattern(const MatType &) { return *this; }
 
-                /** @brief Compute the inverse diagonal of A.transpose()*A + beta*I.
-                 * @param mat Matrix-free ridge operator whose diagonal is to be preconditioned.
+                /** @brief Compute the inverse diagonal of A.transpose()*A +
+                 * beta*I.
+                 * @param mat Matrix-free ridge operator whose diagonal is to be
+                 * preconditioned.
                  * @return Reference to the initialized preconditioner.
-                 * @throws std::overflow_error If an inverse diagonal is nonfinite or nonpositive.
+                 * @throws std::overflow_error If an inverse diagonal is
+                 * nonfinite or nonpositive.
                  */
                 auto &factorize(const MatType &mat)
                 {
@@ -567,8 +640,10 @@ namespace l0l2
                                  mat.m_beta)
                                     .matrix()
                                     .cwiseInverse();
-                    if (!m_invdiag.allFinite() || (m_invdiag.array() <= Scalar(0)).any())
-                        throw std::overflow_error("invalid ridge diagonal preconditioner");
+                    if (!m_invdiag.allFinite() ||
+                        (m_invdiag.array() <= Scalar(0)).any())
+                        throw std::overflow_error(
+                            "invalid ridge diagonal preconditioner");
 
                     m_isInitialized = true;
 
@@ -576,18 +651,25 @@ namespace l0l2
                 }
 
                 /** @brief Initialize the ridge diagonal preconditioner.
-                 * @param mat Matrix-free ridge operator whose diagonal is to be preconditioned.
+                 * @param mat Matrix-free ridge operator whose diagonal is to be
+                 * preconditioned.
                  * @return Reference to the initialized preconditioner.
                  */
                 auto &compute(const MatType &mat) { return factorize(mat); }
 
-                /** @brief Report the Eigen computation status after exception-based validation.
-                 * @return Eigen::Success; initialization failures are raised as exceptions.
+                /** @brief Report the Eigen computation status after
+                 * exception-based validation.
+                 * @return Eigen::Success; initialization failures are raised as
+                 * exceptions.
                  */
-                Eigen::ComputationInfo info() const noexcept { return Eigen::Success; }
+                Eigen::ComputationInfo info() const noexcept
+                {
+                    return Eigen::Success;
+                }
             };
 
-            /** @brief Uncentered matrix-free ridge solve using preconditioned conjugate gradients.
+            /** @brief Uncentered matrix-free ridge solve using preconditioned
+             * conjugate gradients.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType>
@@ -606,14 +688,22 @@ namespace l0l2
                 }
 
                 /** @brief Fit the model without an intercept.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param epsilon Finite, positive relative residual tolerance for conjugate gradients.
-                 * @param maxNumberOfIterations Nonzero conjugate-gradient iteration limit.
-                 * @param guess Optional initial guess, validated by the wrapper but currently ignored by PCGImplementation.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature. Validated by wrappers but not enforced by the current ridge implementations.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param epsilon Finite, positive relative residual tolerance
+                 * for conjugate gradients.
+                 * @param maxNumberOfIterations Nonzero conjugate-gradient
+                 * iteration limit.
+                 * @param guess Optional initial guess, validated by the wrapper
+                 * but currently ignored by PCGImplementation.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature. Validated by wrappers
+                 * but not enforced by the current ridge implementations.
                  * @return Owned uncentered regression result.
-                 * @pre Inputs have been dimension-checked and validated by the public ridge wrapper.
+                 * @pre Inputs have been dimension-checked and validated by the
+                 * public ridge wrapper.
                  */
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
@@ -656,17 +746,20 @@ namespace l0l2
                     throw std::runtime_error("ridge PCG initialization failed");
                 const Vector rhs = matData.transpose() * vectData;
                 if (!rhs.allFinite())
-                    throw std::overflow_error("nonfinite ridge right-hand side");
+                    throw std::overflow_error(
+                        "nonfinite ridge right-hand side");
                 Vector x = solver.solve(rhs);
                 // A finite approximation is a valid coordinate descent seed.
                 // Match coordinate descent's iteration-limit policy.
-                if (solver.info() == Eigen::NumericalIssue || solver.info() == Eigen::InvalidInput ||
-                    !x.allFinite() || !std::isfinite(solver.error()))
+                if (solver.info() == Eigen::NumericalIssue ||
+                    solver.info() == Eigen::InvalidInput || !x.allFinite() ||
+                    !std::isfinite(solver.error()))
                     throw std::runtime_error("ridge PCG numerical failure");
                 return Solution<Scalar>(std::move(x));
             }
 
-            /** @brief Matrix-free ridge regressor using preconditioned conjugate gradients.
+            /** @brief Matrix-free ridge regressor using preconditioned
+             * conjugate gradients.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType>

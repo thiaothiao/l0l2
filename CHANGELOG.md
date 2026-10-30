@@ -31,6 +31,9 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Changed
 
+- Applied the repository's clang-format configuration to all project C++
+  sources using clang-format 18.1.8.
+
 - Doxygen validation checks rendered method, parameter and return contracts
   and verifies all supported solver/binding source files are included. The
   supplied archival PCA adapter remains explicitly excluded because its

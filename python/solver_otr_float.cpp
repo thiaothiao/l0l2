@@ -4,5 +4,8 @@
 #include "solver_otr_bindings.hpp"
 namespace l0l2::python
 {
-    void bindSolverOTRFloat(pybind11::module_& module){bindSolverOTR<float>(module,"f");}
-}
+    void bindSolverOTRFloat(pybind11::module_ &module)
+    {
+        bindSolverOTR<float>(module, "f");
+    }
+} // namespace l0l2::python

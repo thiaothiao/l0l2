@@ -83,7 +83,7 @@ namespace l0l2::linearmodel::leastsquares
     /** @brief Canonical OTR adapter; derived q may be negative.
      * @tparam Scalar Floating-point data type.
      */
-    template<std::floating_point Scalar> struct OTRKappaModel
+    template <std::floating_point Scalar> struct OTRKappaModel
     {
         Vector<Scalar> kappa; ///< Actual nonnegative curvature.
         /** @brief Build canonical coefficients without a WBCR sign restriction.
@@ -92,8 +92,12 @@ namespace l0l2::linearmodel::leastsquares
          * @param beta Construction ridge.
          * @return Validated OTR coefficients, including zero-boundary markers.
          */
-        PathCoefficients<Scalar> coefficients(const Matrix<Scalar>& data,const Vector<Scalar>& targets,Scalar beta) const
-        {return makeKappaCoefficients(data,targets,kappa,beta);}
+        PathCoefficients<Scalar> coefficients(const Matrix<Scalar> &data,
+                                              const Vector<Scalar> &targets,
+                                              Scalar beta) const
+        {
+            return makeKappaCoefficients(data, targets, kappa, beta);
+        }
     };
 
     /** @brief Syntactic coefficient-adapter contract.

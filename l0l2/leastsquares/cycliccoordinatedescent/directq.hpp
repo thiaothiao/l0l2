@@ -110,7 +110,9 @@ namespace l0l2::linearmodel::leastsquares
         Scalar a = 1;           ///< Linear coefficient.
         Scalar h = 1;           ///< Threshold scale.
         Scalar delta = 0;       ///< Requested threshold.
-        Scalar kappa=std::numeric_limits<Scalar>::quiet_NaN(); ///< Explicit canonical curvature; NaN retains the legacy beta+q adapter.
+        Scalar kappa = std::numeric_limits<
+            Scalar>::quiet_NaN(); ///< Explicit canonical curvature; NaN retains
+                                  ///< the legacy beta+q adapter.
     };
     /** @brief Scalar update and numerical diagnostics.
      * @tparam Scalar Floating-point data type.
@@ -141,17 +143,27 @@ namespace l0l2::linearmodel::leastsquares
         CurvatureScalarUpdate<Scalar>
         solve(const CurvatureCoordinate<Scalar> &in, const Tie &tie) const
         {
-            const Scalar k=std::isnan(in.kappa)?in.beta+in.q:in.kappa;
+            const Scalar k = std::isnan(in.kappa) ? in.beta + in.q : in.kappa;
             const Scalar K = in.diagonal + in.beta + in.extraRidge;
             CurvatureScalarUpdate<Scalar> out;
-            if(k<0 || !std::isfinite(k) || !std::isfinite(K) || K<=0)
-            {out.valid=false;return out;}
-            if(k==0 || in.delta==0) {out.value=in.correlation/K;out.valid=std::isfinite(out.value);return out;}
-            const Scalar D = in.diagonal+in.extraRidge+(in.beta-k);
-            const Scalar rootRho=std::sqrt(in.beta)*in.delta,rootK=std::sqrt(k);
-            const bool unboundedThreshold=rootRho>std::numeric_limits<Scalar>::max()*rootK;
-            const Scalar T = unboundedThreshold?Scalar(0):rootRho/rootK, lambda = rootRho*rootK,
-                         r = std::abs(in.correlation),
+            if (k < 0 || !std::isfinite(k) || !std::isfinite(K) || K <= 0)
+            {
+                out.valid = false;
+                return out;
+            }
+            if (k == 0 || in.delta == 0)
+            {
+                out.value = in.correlation / K;
+                out.valid = std::isfinite(out.value);
+                return out;
+            }
+            const Scalar D = in.diagonal + in.extraRidge + (in.beta - k);
+            const Scalar rootRho = std::sqrt(in.beta) * in.delta,
+                         rootK = std::sqrt(k);
+            const bool unboundedThreshold =
+                rootRho > std::numeric_limits<Scalar>::max() * rootK;
+            const Scalar T = unboundedThreshold ? Scalar(0) : rootRho / rootK,
+                         lambda = rootRho * rootK, r = std::abs(in.correlation),
                          sign = Utils<Scalar>::sign(in.correlation);
             const Scalar tol = Scalar(64) *
                                std::numeric_limits<Scalar>::epsilon() *
@@ -190,7 +202,8 @@ namespace l0l2::linearmodel::leastsquares
             };
             auto difference = [&](Scalar value, Scalar baseline) {
                 const long double v = value, b = baseline;
-                const bool innerV = unboundedThreshold || std::abs(v) <= T, innerB = unboundedThreshold || std::abs(b) <= T;
+                const bool innerV = unboundedThreshold || std::abs(v) <= T,
+                           innerB = unboundedThreshold || std::abs(b) <= T;
                 const bool sameSign = (v >= 0 && b >= 0) || (v <= 0 && b <= 0);
                 if (innerV == innerB && sameSign)
                 {
@@ -219,7 +232,11 @@ namespace l0l2::linearmodel::leastsquares
                     }
                 };
                 consider(0);
-                if(!unboundedThreshold) {consider(T);consider(-T);}
+                if (!unboundedThreshold)
+                {
+                    consider(T);
+                    consider(-T);
+                }
                 const Scalar large = in.correlation / K;
                 if (!unboundedThreshold && std::abs(large) >= T)
                     consider(large);
@@ -378,7 +395,8 @@ namespace l0l2::linearmodel::leastsquares
         requires CurvatureScalarSolver<Solver, Tie, Scalar> &&
                  CurvatureCache<Cache, Scalar> &&
                  CurvatureStopping<Stop, Scalar> &&
-                 CurvatureValidator<Validator, Scalar> && KappaValidator<KappaValidation, Scalar>
+                 CurvatureValidator<Validator, Scalar> &&
+                 KappaValidator<KappaValidation, Scalar>
     class DirectQWeightedBCRRegressor
     {
       public:
@@ -414,8 +432,11 @@ namespace l0l2::linearmodel::leastsquares
                 100000; ///< Work limit, independent of convergence.
             bool recordHistory = false; ///< Retain initial and post-sweep
                                         ///< objective values for diagnostics.
-            Vector<Scalar> kappa; ///< Canonical OTR input; when nonempty q must be empty.
-            bool allowChangedModelWarmStart=false; ///< Reuse only a previous primal vector, after discarding/refreshed numerical state.
+            Vector<Scalar>
+                kappa; ///< Canonical OTR input; when nonempty q must be empty.
+            bool allowChangedModelWarmStart =
+                false; ///< Reuse only a previous primal vector, after
+                       ///< discarding/refreshed numerical state.
         };
         /** @brief Detailed solve state; primal values are not lower bounds. */
         struct Result
@@ -450,13 +471,14 @@ namespace l0l2::linearmodel::leastsquares
          * @param validator Static matrix-domain validation policy.
          * @param kappaValidator Canonical curvature-domain validation policy.
          */
-        explicit DirectQWeightedBCRRegressor(Param param, Tie tie = {},
-                                             Solver solver = {},
-                                             Cache cache = {}, Stop stop = {},
-                                             Validator validator = {}, KappaValidation kappaValidator = {})
+        explicit DirectQWeightedBCRRegressor(
+            Param param, Tie tie = {}, Solver solver = {}, Cache cache = {},
+            Stop stop = {}, Validator validator = {},
+            KappaValidation kappaValidator = {})
             : m_Param(std::move(param)), m_Tie(std::move(tie)),
               m_Solver(std::move(solver)), m_Cache(std::move(cache)),
-              m_Stop(std::move(stop)), m_Validator(std::move(validator)), m_KappaValidator(std::move(kappaValidator))
+              m_Stop(std::move(stop)), m_Validator(std::move(validator)),
+              m_KappaValidator(std::move(kappaValidator))
         {
             detail::validateRidgeBeta(m_Param.beta);
             if (!std::isfinite(m_Param.delta) || m_Param.delta < 0 ||
@@ -475,15 +497,19 @@ namespace l0l2::linearmodel::leastsquares
          * @param targets Original finite targets.
          * @param warm Optional previous result; model/data changes invalidate
          * its numerical state.
-         * @param initial Optional primal-only seed for a changed target; all residuals and certificates are recomputed.
+         * @param initial Optional primal-only seed for a changed target; all
+         * residuals and certificates are recomputed.
          * @return Owned detailed solve result, including a nonrigorous dual
          * estimate.
          */
         Result solve(const Matrix<Scalar> &data, const Vector<Scalar> &targets,
-                     const Result *warm = nullptr,const Vector<Scalar>* initial=nullptr) const
+                     const Result *warm = nullptr,
+                     const Vector<Scalar> *initial = nullptr) const
         {
             detail::validateData(data, targets);
-            if(initial && (initial->size()!=data.cols() || !initial->allFinite())) throw std::invalid_argument("invalid direct-q initial point");
+            if (initial &&
+                (initial->size() != data.cols() || !initial->allFinite()))
+                throw std::invalid_argument("invalid direct-q initial point");
             Matrix<Scalar> A = data;
             Vector<Scalar> b = targets;
             if (m_Param.withIntercept)
@@ -491,23 +517,33 @@ namespace l0l2::linearmodel::leastsquares
                 A.rowwise() -= data.colwise().mean();
                 b.array() -= targets.mean();
             }
-            if(m_Param.kappa.size() && m_Param.q.size()) throw std::invalid_argument("choose canonical kappa or direct q, not both");
-            const auto coefficients = m_Param.kappa.size()?makeKappaCoefficients(A,b,m_Param.kappa,m_Param.beta,m_KappaValidator):makeCurvatureCoefficients(
-                A, b, m_Param.q, m_Param.beta, m_Validator);
+            if (m_Param.kappa.size() && m_Param.q.size())
+                throw std::invalid_argument(
+                    "choose canonical kappa or direct q, not both");
+            const auto coefficients =
+                m_Param.kappa.size()
+                    ? makeKappaCoefficients(A, b, m_Param.kappa, m_Param.beta,
+                                            m_KappaValidator)
+                    : makeCurvatureCoefficients(A, b, m_Param.q, m_Param.beta,
+                                                m_Validator);
             const auto version = curvatureIdentity(coefficients.modelVersion,
                                                    m_Param.extraRidge);
-            const bool forceRidge=m_Param.delta==0 || coefficients.kappa.isZero(Scalar(0));
+            const bool forceRidge =
+                m_Param.delta == 0 || coefficients.kappa.isZero(Scalar(0));
             auto run = [&](bool ridge) {
                 Result result;
                 result.coefficients = coefficients;
                 result.modelVersion = version;
                 Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
-                if(initial && !forceRidge) x=*initial;
-                else if (warm && !forceRidge && (warm->modelVersion == version || m_Param.allowChangedModelWarmStart) &&
-                    warm->coefficients.dataIdentity ==
-                        coefficients.dataIdentity &&
-                    warm->solution.x.size() == A.cols() &&
-                    warm->solution.x.allFinite())
+                if (initial && !forceRidge)
+                    x = *initial;
+                else if (warm && !forceRidge &&
+                         (warm->modelVersion == version ||
+                          m_Param.allowChangedModelWarmStart) &&
+                         warm->coefficients.dataIdentity ==
+                             coefficients.dataIdentity &&
+                         warm->solution.x.size() == A.cols() &&
+                         warm->solution.x.allFinite())
                 {
                     x = warm->solution.x;
                     result.warmStartAccepted = true;
@@ -568,7 +604,7 @@ namespace l0l2::linearmodel::leastsquares
                     Scalar change = 0;
                     for (Index i = 0; i < A.cols(); ++i)
                     {
-                    const CurvatureCoordinate<Scalar> in{
+                        const CurvatureCoordinate<Scalar> in{
                             cache.diagonal[i],
                             cache.partial(A, i, x[i]),
                             x[i],
@@ -577,7 +613,8 @@ namespace l0l2::linearmodel::leastsquares
                             coefficients.q[i],
                             coefficients.a[i],
                             coefficients.h[i],
-                            m_Param.delta,coefficients.kappa[i]};
+                            m_Param.delta,
+                            coefficients.kappa[i]};
                         const auto scalar = m_Solver.solve(in, m_Tie);
                         if (!scalar.valid)
                         {
@@ -616,7 +653,8 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 return result;
             };
-            if(forceRidge) return run(true);
+            if (forceRidge)
+                return run(true);
             if (m_Param.strategy != Strategy::Parallel)
                 return run(m_Param.strategy ==
                            Strategy::SequentialFromL2Solution);
@@ -654,6 +692,7 @@ namespace l0l2::linearmodel::leastsquares
         Cache m_Cache;         ///< Fresh worker-cache prototype.
         Stop m_Stop;           ///< Global KKT rule.
         Validator m_Validator; ///< Matrix-domain validation policy.
-        KappaValidation m_KappaValidator; ///< Canonical-domain validation policy.
+        KappaValidation
+            m_KappaValidator; ///< Canonical-domain validation policy.
     };
 } // namespace l0l2::linearmodel::leastsquares

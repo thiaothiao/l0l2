@@ -17,8 +17,9 @@ debt. Checks use `.clang-format`, print suggested diffs, and never write source
 files. The formatter can adjust surrounding syntax when formatting a changed
 line. Deleted lines alone are not checked. Tool failures fail the check.
 
-CI pins 18.1.8 and checks changed lines on pushes and pull requests. Existing
-formatting outside those changes is not a clean full-repository baseline.
+CI pins 18.1.8 and checks changed lines on pushes and pull requests. A
+changed-line check alone does not establish full-repository conformance;
+use `--all` to audit the complete formatting baseline.
 To prevent merging failing changes, make the `formatting` job a required status
 check in the repository's branch protection/ruleset; the workflow alone does
 not configure repository hosting permissions.

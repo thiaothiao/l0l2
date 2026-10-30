@@ -39,22 +39,25 @@ namespace l0l2
                   constructor.
                   \param param underlying implementation parameters.
                 */
-                GenericCyclicCoordinateDescent(const Param &param) : Base{param} {}
+                GenericCyclicCoordinateDescent(const Param &param) : Base{param}
+                {
+                }
 
                 /*! \brief Fit model.
                    \param matData feature matrix with one column per feature
                    and one row per sample.
                    \param vectData vector containing the targets.
-                   \return Coefficients, intercept, duality gap, and the loss gradient
-                   A.transpose()*(A*x + intercept - b), without regularization.
-                   delta is the configured threshold when available, otherwise zero.
-                   \note Inputs are borrowed until this call returns. Do not
-                   mutate them concurrently. Concurrent fits require separate
-                   solver instances. Parallel strategy runs two initializations;
-                   each coordinate sweep remains sequential.
-                   \throws std::invalid_argument For empty, mismatched, or nonfinite data.
-                   \throws std::overflow_error For unrepresentable column norms.
-                   \throws std::runtime_error For nonfinite iterates or certificates.
+                   \return Coefficients, intercept, duality gap, and the loss
+                   gradient A.transpose()*(A*x + intercept - b), without
+                   regularization. delta is the configured threshold when
+                   available, otherwise zero. \note Inputs are borrowed until
+                   this call returns. Do not mutate them concurrently.
+                   Concurrent fits require separate solver instances. Parallel
+                   strategy runs two initializations; each coordinate sweep
+                   remains sequential. \throws std::invalid_argument For empty,
+                   mismatched, or nonfinite data. \throws std::overflow_error
+                   For unrepresentable column norms. \throws std::runtime_error
+                   For nonfinite iterates or certificates.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData)

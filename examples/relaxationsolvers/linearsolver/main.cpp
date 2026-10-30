@@ -12,8 +12,7 @@ int main()
 {
     using Scalar = double;
 
-    using LinearSolver =
-        l0l2::linearmodel::leastsquares::LinearSolver<Scalar>;
+    using LinearSolver = l0l2::linearmodel::leastsquares::LinearSolver<Scalar>;
     using LinearSolverParam = LinearSolver::Param;
 
     using Strategy = l0l2::linearmodel::leastsquares::Strategy;

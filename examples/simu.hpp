@@ -18,7 +18,8 @@ namespace l0l2
 {
     namespace linearmodel
     {
-        /** @brief Construct the fixed diabetes example data embedded in this header.
+        /** @brief Construct the fixed diabetes example data embedded in this
+         * header.
          * @return Pair containing a 442-by-10 design and 442 targets.
          * @tparam ScalarType Floating-point coefficient and data type.
          */
@@ -995,7 +996,8 @@ namespace l0l2
         }
 
         /** @brief Format a path point with its threshold and loss gradient.
-         * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
+         * @param solution Coefficient vector, intercept, and available
+         * diagnostics to inspect.
          * @param streamSize Number of digits after the decimal point.
          * @return Formatted threshold, coefficients, gradient, and intercept.
          * @tparam ScalarType Floating-point coefficient and data type.
@@ -1029,7 +1031,8 @@ namespace l0l2
         }
 
         /** @brief Format coefficients, intercept, and gap for example output.
-         * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
+         * @param solution Coefficient vector, intercept, and available
+         * diagnostics to inspect.
          * @param streamSize Number of digits after the decimal point.
          * @return Tab-separated solution summary.
          * @tparam ScalarType Floating-point coefficient and data type.

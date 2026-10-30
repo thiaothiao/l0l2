@@ -22,7 +22,8 @@ namespace l0l2
     {
         namespace leastsquares
         {
-            /** @brief One Gauss-Jordan step between adjacent BCR path breakpoints.
+            /** @brief One Gauss-Jordan step between adjacent BCR path
+             * breakpoints.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType> class PathStep final
@@ -37,12 +38,18 @@ namespace l0l2
                 PathStep(Scalar beta) : m_Beta{beta} {}
 
                 /** @brief Advance to the next piecewise-linear path breakpoint.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Precomputed A.transpose()*b, with one entry per feature.
-                 * @param solutionYaay Current solution at the active path breakpoint.
-                 * @param solutionMaam Adjacent preceding path solution used to classify boundary coordinates.
-                 * @param tau Traversal direction: +1 decreases delta from zero coefficients; -1 increases it from ridge.
-                 * @return Coefficients, loss gradient, and threshold at the new breakpoint.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Precomputed A.transpose()*b, with one entry
+                 * per feature.
+                 * @param solutionYaay Current solution at the active path
+                 * breakpoint.
+                 * @param solutionMaam Adjacent preceding path solution used to
+                 * classify boundary coordinates.
+                 * @param tau Traversal direction: +1 decreases delta from zero
+                 * coefficients; -1 increases it from ridge.
+                 * @return Coefficients, loss gradient, and threshold at the new
+                 * breakpoint.
                  */
                 Solution<Scalar> run(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
@@ -58,19 +65,25 @@ namespace l0l2
             /** @brief Internal path-coordinate active-set classification. */
             enum class ConstraintsType : std::uint8_t
             {
-                /** @brief Magnitude strictly above the current BCR threshold. */
+                /** @brief Magnitude strictly above the current BCR threshold.
+                 */
                 K0 = 0U,
-                /** @brief Threshold-boundary coordinate on the first transition branch. */
+                /** @brief Threshold-boundary coordinate on the first transition
+                   branch. */
                 K1,
-                /** @brief Threshold-boundary coordinate on the alternate transition branch. */
+                /** @brief Threshold-boundary coordinate on the alternate
+                   transition branch. */
                 K2,
                 /** @brief Nonzero magnitude strictly below the threshold. */
                 K3,
-                /** @brief Zero coefficient at a gradient boundary with zero predecessor. */
+                /** @brief Zero coefficient at a gradient boundary with zero
+                   predecessor. */
                 K4,
-                /** @brief Zero coefficient at a gradient boundary with nonzero predecessor. */
+                /** @brief Zero coefficient at a gradient boundary with nonzero
+                   predecessor. */
                 K5,
-                /** @brief Zero coefficient with an intermediate nonzero gradient. */
+                /** @brief Zero coefficient with an intermediate nonzero
+                   gradient. */
                 K6,
                 /** @brief Zero coefficient and numerically zero gradient. */
                 K7
@@ -78,10 +91,14 @@ namespace l0l2
 
             /** @brief Classify path coordinates and determine their signs.
              * @param beta Positive squared L2 regularization coefficient.
-             * @param solutionYaay Current solution at the active path breakpoint.
-             * @param solutionMaam Adjacent preceding path solution used to classify boundary coordinates.
-             * @param numberOfColumns Number of features in the two path solutions.
-             * @return Pair containing constraint classifications and a sign vector.
+             * @param solutionYaay Current solution at the active path
+             * breakpoint.
+             * @param solutionMaam Adjacent preceding path solution used to
+             * classify boundary coordinates.
+             * @param numberOfColumns Number of features in the two path
+             * solutions.
+             * @return Pair containing constraint classifications and a sign
+             * vector.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType>
@@ -199,7 +216,8 @@ namespace l0l2
             }
 
             /** @brief Count coordinates using W-type path slack variables.
-             * @param indices Per-feature constraint classifications for the current path step.
+             * @param indices Per-feature constraint classifications for the
+             * current path step.
              * @return Number of K5, K6, and K7 classifications.
              */
             inline auto computeNbWs(const std::vector<ConstraintsType> &indices)
@@ -221,10 +239,10 @@ namespace l0l2
             template <std::floating_point ScalarType>
             Solution<typename PathStep<ScalarType>::Scalar>
             PathStep<ScalarType>::run(const Matrix<Scalar> &matData,
-                                          const Vector<Scalar> &vectData,
-                                          const Solution<Scalar> &solutionYaay,
-                                          const Solution<Scalar> &solutionMaam,
-                                          Scalar tau) const
+                                      const Vector<Scalar> &vectData,
+                                      const Solution<Scalar> &solutionYaay,
+                                      const Solution<Scalar> &solutionMaam,
+                                      Scalar tau) const
             {
                 using Solution = Solution<Scalar>;
                 using Utils = Utils<Scalar>;

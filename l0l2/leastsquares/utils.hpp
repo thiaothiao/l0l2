@@ -54,7 +54,8 @@ namespace l0l2
         /** @brief Floating-point scalar type. */
         using Scalar = ScalarType;
 
-        /** @brief Numerical zero threshold: 1e-6 for float and 1e-8 otherwise. */
+        /** @brief Numerical zero threshold: 1e-6 for float and 1e-8 otherwise.
+         */
         static constexpr Scalar epsilon = std::is_same_v<Scalar, float>
                                               ? static_cast<Scalar>(1e-6)
                                               : static_cast<Scalar>(1e-8);
@@ -65,7 +66,8 @@ namespace l0l2
          */
         static Scalar sign(Scalar value);
 
-        /** @brief Evaluate the maximum of a concave scalar quadratic on a closed interval.
+        /** @brief Evaluate the maximum of a concave scalar quadratic on a
+         * closed interval.
          * @param a Quadratic coefficient, required to be nonpositive.
          * @param b Linear coefficient of the scalar quadratic.
          * @param c Constant term of the scalar quadratic.
@@ -77,7 +79,8 @@ namespace l0l2
                                           Scalar s0, Scalar s1);
 
         /** @brief Format vector entries as tab-separated fixed-point numbers.
-         * @param size Number of digits after the decimal point in fixed-point output.
+         * @param size Number of digits after the decimal point in fixed-point
+         * output.
          * @param other Vector to format without modifying it.
          * @return Formatted entries, or an empty string for an empty vector.
          */
@@ -141,7 +144,8 @@ namespace l0l2
 
     namespace linearmodel
     {
-        /** @brief Least-squares regressors, parameter types, and diagnostics. */
+        /** @brief Least-squares regressors, parameter types, and diagnostics.
+         */
         namespace leastsquares
         {
             /** @brief Coordinate restriction in a convex node relaxation. */
@@ -149,7 +153,8 @@ namespace l0l2
             {
                 /** @brief Apply the unconstrained convex penalty. */
                 Unknown = 0U,
-                /** @brief Use the nonzero/quadratic branch of the node relaxation. */
+                /** @brief Use the nonzero/quadratic branch of the node
+                   relaxation. */
                 Nonzero,
                 /** @brief Fix the corresponding coefficient to zero. */
                 Zero
@@ -159,14 +164,18 @@ namespace l0l2
             using CoordinateStates =
                 Eigen::Array<CoordinateState, Eigen::Dynamic, 1>;
 
-            /** @brief Initialization or regularization-path traversal strategy. */
+            /** @brief Initialization or regularization-path traversal strategy.
+             */
             enum class Strategy : std::uint8_t
             {
-                /** @brief Initialize at zero coefficients or traverse from the zero endpoint. */
+                /** @brief Initialize at zero coefficients or traverse from the
+                   zero endpoint. */
                 SequentialFromZeroSolution = 0U,
-                /** @brief Initialize at ridge or traverse from the ridge endpoint. */
+                /** @brief Initialize at ridge or traverse from the ridge
+                   endpoint. */
                 SequentialFromL2Solution,
-                /** @brief Run the two initializations or path directions concurrently. */
+                /** @brief Run the two initializations or path directions
+                   concurrently. */
                 Parallel
             };
 
@@ -174,7 +183,8 @@ namespace l0l2
 
             namespace detail
             {
-                /** @brief Test finiteness using constexpr-compatible comparisons.
+                /** @brief Test finiteness using constexpr-compatible
+                 * comparisons.
                  * @param value Floating-point value to inspect.
                  * @return True exactly when the value is finite.
                  * @tparam Scalar Floating-point coefficient and data type.
@@ -188,82 +198,114 @@ namespace l0l2
 
                 /** @brief Require a finite, positive ridge coefficient.
                  * @param beta Positive squared L2 regularization coefficient.
-                 * @throws std::invalid_argument If the stated parameter contract is violated.
+                 * @throws std::invalid_argument If the stated parameter
+                 * contract is violated.
                  * @tparam Scalar Floating-point coefficient and data type.
                  */
                 template <std::floating_point Scalar>
                 constexpr void validateRidgeBeta(Scalar beta)
                 {
                     if (!isFinite(beta) || beta <= Scalar(0))
-                        throw std::invalid_argument("ridge beta must be finite and positive");
+                        throw std::invalid_argument(
+                            "ridge beta must be finite and positive");
                 }
 
-                /** @brief Validate scalar controls without sacrificing constexpr parameters.
-                 * @param tolerance Finite, positive stopping tolerance for coordinate changes.
+                /** @brief Validate scalar controls without sacrificing
+                 * constexpr parameters.
+                 * @param tolerance Finite, positive stopping tolerance for
+                 * coordinate changes.
                  * @param iterations Nonzero coordinate descent sweep limit.
-                 * @param innerTolerance Finite, positive tolerance for ridge initialization.
-                 * @param innerIterations Nonzero iteration limit for ridge initialization.
-                 * @param strategy Initialization strategy: zero, ridge, or both concurrently.
-                 * @throws std::invalid_argument If the stated parameter contract is violated.
+                 * @param innerTolerance Finite, positive tolerance for ridge
+                 * initialization.
+                 * @param innerIterations Nonzero iteration limit for ridge
+                 * initialization.
+                 * @param strategy Initialization strategy: zero, ridge, or both
+                 * concurrently.
+                 * @throws std::invalid_argument If the stated parameter
+                 * contract is violated.
                  * @tparam Scalar Floating-point coefficient and data type.
                  */
                 template <std::floating_point Scalar>
-                constexpr void validateControls(Scalar tolerance, unsigned int iterations,
-                                                Scalar innerTolerance, unsigned int innerIterations,
+                constexpr void validateControls(Scalar tolerance,
+                                                unsigned int iterations,
+                                                Scalar innerTolerance,
+                                                unsigned int innerIterations,
                                                 Strategy strategy)
                 {
-                    if (!isFinite(tolerance) || tolerance <= Scalar(0) || !iterations ||
-                        !isFinite(innerTolerance) || innerTolerance <= Scalar(0) || !innerIterations ||
+                    if (!isFinite(tolerance) || tolerance <= Scalar(0) ||
+                        !iterations || !isFinite(innerTolerance) ||
+                        innerTolerance <= Scalar(0) || !innerIterations ||
                         (strategy != Strategy::SequentialFromZeroSolution &&
-                         strategy != Strategy::SequentialFromL2Solution && strategy != Strategy::Parallel))
-                        throw std::invalid_argument("invalid coordinate descent controls");
+                         strategy != Strategy::SequentialFromL2Solution &&
+                         strategy != Strategy::Parallel))
+                        throw std::invalid_argument(
+                            "invalid coordinate descent controls");
                 }
 
-                /** @brief Check dimensions before Eigen expressions and scan data once per public fit.
+                /** @brief Check dimensions before Eigen expressions and scan
+                 * data once per public fit.
                  * @param a Finite sample-by-feature design matrix.
                  * @param b Finite target vector with one entry per sample.
-                 * @throws std::invalid_argument If the stated parameter contract is violated.
+                 * @throws std::invalid_argument If the stated parameter
+                 * contract is violated.
                  * @tparam Scalar Floating-point coefficient and data type.
                  */
                 template <std::floating_point Scalar>
-                void validateData(const Matrix<Scalar> &a, const Vector<Scalar> &b)
+                void validateData(const Matrix<Scalar> &a,
+                                  const Vector<Scalar> &b)
                 {
                     if (!a.rows() || !a.cols() || a.rows() != b.size() ||
                         !a.allFinite() || !b.allFinite())
-                        throw std::invalid_argument("invalid regression data: dimensions or nonfinite entries");
+                        throw std::invalid_argument(
+                            "invalid regression data: dimensions or nonfinite "
+                            "entries");
                 }
 
-                /** @brief Reject invalid coordinate-state arrays before indexing them.
-                 * @param states Empty array or one coordinate constraint per feature.
-                 * @param columns Number of features expected in the coordinate-state array.
-                 * @throws std::invalid_argument If the stated parameter contract is violated.
+                /** @brief Reject invalid coordinate-state arrays before
+                 * indexing them.
+                 * @param states Empty array or one coordinate constraint per
+                 * feature.
+                 * @param columns Number of features expected in the
+                 * coordinate-state array.
+                 * @throws std::invalid_argument If the stated parameter
+                 * contract is violated.
                  */
-                inline void validateStates(const CoordinateStates &states, Index columns)
+                inline void validateStates(const CoordinateStates &states,
+                                           Index columns)
                 {
                     if (states.size() && states.size() != columns)
-                        throw std::invalid_argument("invalid coordinate-state dimensions");
+                        throw std::invalid_argument(
+                            "invalid coordinate-state dimensions");
                     for (const auto state : states)
-                        if (state != CoordinateState::Unknown && state != CoordinateState::Zero &&
+                        if (state != CoordinateState::Unknown &&
+                            state != CoordinateState::Zero &&
                             state != CoordinateState::Nonzero)
-                            throw std::invalid_argument("invalid coordinate state");
+                            throw std::invalid_argument(
+                                "invalid coordinate state");
                 }
 
-                /** @brief Reject nonfinite certificates; retain relative-gap normalization for existing solvers.
+                /** @brief Reject nonfinite certificates; retain relative-gap
+                 * normalization for existing solvers.
                  * @param primal Finite, nonnegative primal objective value.
                  * @param gap Finite unnormalized primal-dual or Fenchel gap.
-                 * @return Nonnegative gap/primal for positive primal, or the unnormalized gap otherwise.
-                 * @throws std::runtime_error If an objective, result, or certificate is nonfinite.
+                 * @return Nonnegative gap/primal for positive primal, or the
+                 * unnormalized gap otherwise.
+                 * @throws std::runtime_error If an objective, result, or
+                 * certificate is nonfinite.
                  * @tparam Scalar Floating-point coefficient and data type.
                  */
                 template <std::floating_point Scalar>
                 Scalar relativeGap(Scalar primal, Scalar gap)
                 {
                     if (!std::isfinite(primal) || !std::isfinite(gap))
-                        throw std::runtime_error("nonfinite regression objective or certificate");
-                    const Scalar result = std::max(Scalar(0), gap) /
-                                          (primal > Scalar(0) ? primal : Scalar(1));
+                        throw std::runtime_error(
+                            "nonfinite regression objective or certificate");
+                    const Scalar result =
+                        std::max(Scalar(0), gap) /
+                        (primal > Scalar(0) ? primal : Scalar(1));
                     if (!std::isfinite(result))
-                        throw std::runtime_error("nonfinite relative regression certificate");
+                        throw std::runtime_error(
+                            "nonfinite relative regression certificate");
                     return result;
                 }
             } // namespace detail
@@ -279,35 +321,44 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using Scalar = ScalarType;
 
-                /** @brief Construct owned coefficients and solver diagnostic state.
-                 * @param deltaInput Initial threshold metadata; defaults to the maximum scalar sentinel.
-                 * @param xInput Coefficient vector to own; lvalues are copied and rvalues moved.
-                 * @param gradInput Loss-gradient vector to own; may be empty when unavailable.
+                /** @brief Construct owned coefficients and solver diagnostic
+                 * state.
+                 * @param deltaInput Initial threshold metadata; defaults to the
+                 * maximum scalar sentinel.
+                 * @param xInput Coefficient vector to own; lvalues are copied
+                 * and rvalues moved.
+                 * @param gradInput Loss-gradient vector to own; may be empty
+                 * when unavailable.
                  */
                 Solution(Scalar deltaInput = std::numeric_limits<Scalar>::max(),
                          Vector<Scalar> xInput = {},
                          Vector<Scalar> gradInput = {})
                     : delta{deltaInput}, x{std::move(xInput)},
                       intercept{static_cast<Scalar>(0)},
-                      dualityGap{static_cast<Scalar>(0)}, grad{std::move(gradInput)}
+                      dualityGap{static_cast<Scalar>(0)},
+                      grad{std::move(gradInput)}
                 {
                 }
 
-                /** @brief Construct owned coefficients and solver diagnostic state.
-                 * @param xInput Coefficient vector to own; lvalues are copied and rvalues moved.
-                 * @param interceptInput Initial intercept, zero for an uncentered model.
+                /** @brief Construct owned coefficients and solver diagnostic
+                 * state.
+                 * @param xInput Coefficient vector to own; lvalues are copied
+                 * and rvalues moved.
+                 * @param interceptInput Initial intercept, zero for an
+                 * uncentered model.
                  */
                 Solution(Vector<Scalar> &&xInput,
                          Scalar interceptInput = static_cast<Scalar>(0))
-                    : delta{static_cast<Scalar>(0)},
-                      x{std::move(xInput)},
+                    : delta{static_cast<Scalar>(0)}, x{std::move(xInput)},
                       intercept{interceptInput},
                       dualityGap{static_cast<Scalar>(0)}
                 {
                 }
 
-                /** @brief Construct owned coefficients and solver diagnostic state.
-                 * @param n Number of coefficients and gradient entries to initialize to zero.
+                /** @brief Construct owned coefficients and solver diagnostic
+                 * state.
+                 * @param n Number of coefficients and gradient entries to
+                 * initialize to zero.
                  */
                 Solution(Index n)
                     : delta{std::numeric_limits<Scalar>::max()},
@@ -318,29 +369,39 @@ namespace l0l2
                 {
                 }
 
-                /** @brief Copy construction preserves owned configuration or result values. */
+                /** @brief Copy construction preserves owned configuration or
+                 * result values. */
                 Solution(const Solution &) = default;
-                /** @brief Assign all owned coefficients and diagnostic fields by copy or move.
-                 * @return Reference to this object when assignment is available.
+                /** @brief Assign all owned coefficients and diagnostic fields
+                 * by copy or move.
+                 * @return Reference to this object when assignment is
+                 * available.
                  */
                 Solution &operator=(const Solution &) = default;
 
-                /** @brief Move construction transfers movable state; const parameter members retain their values. */
+                /** @brief Move construction transfers movable state; const
+                 * parameter members retain their values. */
                 Solution(Solution &&) = default;
-                /** @brief Assign all owned coefficients and diagnostic fields by copy or move.
-                 * @return Reference to this object when assignment is available.
+                /** @brief Assign all owned coefficients and diagnostic fields
+                 * by copy or move.
+                 * @return Reference to this object when assignment is
+                 * available.
                  */
                 Solution &operator=(Solution &&) = default;
 
-                /** @brief Configured BCR threshold, or solver-specific path threshold. */
+                /** @brief Configured BCR threshold, or solver-specific path
+                 * threshold. */
                 Scalar delta;
                 /** @brief Owned regression coefficients. */
                 Vector<Scalar> x;
-                /** @brief Unpenalized fitted intercept, or zero when disabled. */
+                /** @brief Unpenalized fitted intercept, or zero when disabled.
+                 */
                 Scalar intercept;
-                /** @brief Solver-specific optimality certificate; ridge leaves the default value. */
+                /** @brief Solver-specific optimality certificate; ridge leaves
+                 * the default value. */
                 Scalar dualityGap;
-                /** @brief CCD loss gradient A.transpose()*(A*x+intercept-b), empty when unavailable. */
+                /** @brief CCD loss gradient A.transpose()*(A*x+intercept-b),
+                 * empty when unavailable. */
                 Vector<Scalar> grad;
             };
         } // namespace leastsquares

@@ -17,7 +17,8 @@ int main()
         l0l2::linearmodel::leastsquares::SimpleBranchAndBound<Scalar>;
     using SimpleBranchAndBoundParam = SimpleBranchAndBound::BBParam;
 
-    using Regressor = l0l2::linearmodel::leastsquares::WeightedBCRRegressor<double>;
+    using Regressor =
+        l0l2::linearmodel::leastsquares::WeightedBCRRegressor<double>;
     using Param = Regressor::Param;
 
     std::cout << "l0l2 library version " << l0l2::metadata::libVersion << "\n";
@@ -77,15 +78,16 @@ int main()
 
         const auto n = mat.cols();
         const double ratio = 1.0 / n;
-        const l0l2::Vector<double> weights = l0l2::Vector<double>::Constant(n, ratio);
-        Param pparam(weights, delta, beta, withIntercept, strategy, 1e-11, 100000,
-                    1e-12);
+        const l0l2::Vector<double> weights =
+            l0l2::Vector<double>::Constant(n, ratio);
+        Param pparam(weights, delta, beta, withIntercept, strategy, 1e-11,
+                     100000, 1e-12);
         const auto solutionh = Regressor(pparam).fit(mat, vect);
         std::cout << "\nobjective value weighted: "
-                  << branchAndBound.objectiveValue(mat, vect, solutionh) << "\n";
+                  << branchAndBound.objectiveValue(mat, vect, solutionh)
+                  << "\n";
         std::cout << "\nsolution\n"
                   << l0l2::linearmodel::toString(solutionh, streamSize) << "\n";
-
     }
 
     return 0;

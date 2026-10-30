@@ -35,15 +35,16 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using Scalar = ScalarType;
 
-                /** @brief Immutable solver parameters; see the constructor for supported ranges. */
+                /** @brief Immutable solver parameters; see the constructor for
+                 * supported ranges. */
                 struct Param final
                 {
                     /*! \brief l0l2 model parameter object constructor.
-                      \param deltaInput Target threshold when nonnegative; a negative value requests the full path.
-                      \param betaInput l2 regularization parameter.
-                      \param withInterceptInput consider intercept or not.
-                      \param strategyInput enum indicating a strategy: from
-                      zero, or l2 or parallel.
+                      \param deltaInput Target threshold when nonnegative; a
+                      negative value requests the full path. \param betaInput l2
+                      regularization parameter. \param withInterceptInput
+                      consider intercept or not. \param strategyInput enum
+                      indicating a strategy: from zero, or l2 or parallel.
                     */
                     Param(Scalar deltaInput = static_cast<Scalar>(0),
                           Scalar betaInput = static_cast<Scalar>(1),
@@ -56,13 +57,15 @@ namespace l0l2
                     {
                     }
 
-                    /** @brief Configured BCR threshold, or solver-specific path threshold. */
+                    /** @brief Configured BCR threshold, or solver-specific path
+                     * threshold. */
                     const Scalar delta;
                     /** @brief Squared L2 regularization coefficient. */
                     const Scalar beta;
                     /** @brief Whether the path model includes an intercept. */
                     const bool withIntercept;
-                    /** @brief Selected initialization or path traversal strategy. */
+                    /** @brief Selected initialization or path traversal
+                     * strategy. */
                     const Strategy strategy;
                 };
 
@@ -91,44 +94,60 @@ namespace l0l2
 
               private:
                 /** @brief Fit the model without an intercept.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @return A list containing the interpolated target solution or full uncentered path.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @return A list containing the interpolated target solution or
+                 * full uncentered path.
                  */
                 std::list<Solution<Scalar>>
                 fitNoIntercept(const Matrix<Scalar> &matData,
                                const Vector<Scalar> &vectData);
 
                 /** @brief Assemble a full uncentered regularization path.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @return Path breakpoint solutions in the solver traversal order.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @return Path breakpoint solutions in the solver traversal
+                 * order.
                  */
                 std::list<Solution<Scalar>>
                 fitAllNoIntercept(const Matrix<Scalar> &matData,
                                   const Vector<Scalar> &vectData);
 
-                /** @brief Traverse path breakpoints from the zero-coefficient solution.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @return Computed path segment, possibly empty when the other worker reaches the target.
+                /** @brief Traverse path breakpoints from the zero-coefficient
+                 * solution.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @return Computed path segment, possibly empty when the other
+                 * worker reaches the target.
                  */
                 std::list<Solution<Scalar>>
                 solveFromZero(const Matrix<Scalar> &matData,
                               const Vector<Scalar> &vectData);
 
                 /** @brief Traverse path breakpoints from the ridge solution.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @return Computed path segment, possibly empty when the other worker reaches the target.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @return Computed path segment, possibly empty when the other
+                 * worker reaches the target.
                  */
                 std::list<Solution<Scalar>>
                 solveFromL2(const Matrix<Scalar> &matData,
                             const Vector<Scalar> &vectData);
 
-                /** @brief Publish the decreasing-delta breakpoint and test the target.
-                 * @param newDelta New path breakpoint to publish and compare with the target.
-                 * @return True when the decreasing traversal reaches the configured target.
+                /** @brief Publish the decreasing-delta breakpoint and test the
+                 * target.
+                 * @param newDelta New path breakpoint to publish and compare
+                 * with the target.
+                 * @return True when the decreasing traversal reaches the
+                 * configured target.
                  */
                 bool isDeltaTargetReachedFromZero(Scalar newDelta)
                 {
@@ -142,9 +161,12 @@ namespace l0l2
                     return false;
                 }
 
-                /** @brief Publish the increasing-delta breakpoint and test the target.
-                 * @param newDelta New path breakpoint to publish and compare with the target.
-                 * @return True when the increasing traversal reaches the configured target.
+                /** @brief Publish the increasing-delta breakpoint and test the
+                 * target.
+                 * @param newDelta New path breakpoint to publish and compare
+                 * with the target.
+                 * @return True when the increasing traversal reaches the
+                 * configured target.
                  */
                 bool isDeltaTargetReachedFromL2(Scalar newDelta)
                 {
@@ -163,12 +185,15 @@ namespace l0l2
                 /** @brief Owned solver configuration. */
                 const Param m_Param;
 
-                /** @brief Latest breakpoint of the traversal starting at zero coefficients. */
+                /** @brief Latest breakpoint of the traversal starting at zero
+                 * coefficients. */
                 volatile Scalar m_DeltaFromZeroSolution;
-                /** @brief Latest breakpoint of the traversal starting at ridge. */
+                /** @brief Latest breakpoint of the traversal starting at ridge.
+                 */
                 volatile Scalar m_DeltaFromL2Solution;
 
-                /** @brief Protects shared path progress during parallel traversal. */
+                /** @brief Protects shared path progress during parallel
+                 * traversal. */
                 std::mutex m_DeltasMutex;
             };
 
@@ -176,7 +201,7 @@ namespace l0l2
             inline std::list<
                 Solution<typename LinearSolver<ScalarType>::Scalar>>
             LinearSolver<ScalarType>::fit(const Matrix<Scalar> &matData,
-                                            const Vector<Scalar> &vectData)
+                                          const Vector<Scalar> &vectData)
             {
                 if (m_Param.withIntercept)
                 {
@@ -239,8 +264,8 @@ namespace l0l2
                 else
                 {
                     auto fromZeroFuture = std::async(
-                        std::launch::async, &LinearSolver::solveFromZero,
-                        this, matData, vectData);
+                        std::launch::async, &LinearSolver::solveFromZero, this,
+                        matData, vectData);
 
                     auto fromL2SolutionResults = solveFromL2(matData, vectData);
 
@@ -313,8 +338,8 @@ namespace l0l2
                 using Vector = Vector<Scalar>;
                 using Utils = Utils<Scalar>;
 
-                LinearSolver regressor{Param{m_Param.delta, m_Param.beta,
-                                               false, m_Param.strategy}};
+                LinearSolver regressor{Param{m_Param.delta, m_Param.beta, false,
+                                             m_Param.strategy}};
 
                 if (m_Param.strategy == Strategy::SequentialFromZeroSolution)
                 {
@@ -561,8 +586,7 @@ namespace l0l2
                                                          solutionLast.grad);
 
                                     bool deltaTargetReached = false;
-                                    if (m_Param.strategy ==
-                                        Strategy::Parallel)
+                                    if (m_Param.strategy == Strategy::Parallel)
                                     {
                                         const std::lock_guard<std::mutex> lock(
                                             m_DeltasMutex);
@@ -775,8 +799,7 @@ namespace l0l2
                                                       solutionLast.grad);
 
                                 bool deltaTargetReached = false;
-                                if (m_Param.strategy ==
-                                    Strategy::Parallel)
+                                if (m_Param.strategy == Strategy::Parallel)
                                 {
                                     const std::lock_guard<std::mutex> lock(
                                         m_DeltasMutex);

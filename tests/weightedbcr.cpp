@@ -1,6 +1,6 @@
 #include <iostream>
-#include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <random>
@@ -142,7 +142,7 @@ int main()
         Vector<double> pairWeights(2);
         pairWeights << 0.4, 0.6;
         Implementation projected{Param(pairWeights)};
-        projected.prepare(correlated,{});
+        projected.prepare(correlated, {});
         Vector<double> expectedQ(2);
         expectedQ << 0.2, 0.6;
         require((projected.q - expectedQ).norm() < 1e-12,
@@ -151,7 +151,7 @@ int main()
         a = Matrix<double>::Ones(1, 1);
         w = Vector<double>::Ones(1);
         Implementation flat(Param(w, 1, 1));
-        flat.prepare(a,{});
+        flat.prepare(a, {});
         const double threshold = flat.threshold[0];
         require(flat.stepJ(1, threshold, 0) == 0,
                 "flat threshold selects zero");
@@ -215,15 +215,17 @@ int main()
         auto baseline =
             BCRRegressor<double>(BCRImplementation<double>::Param(delta, beta))
                 .fit(a, b);
-        //require((baseline.x - b / 2).norm() < 1e-10, "baseline BCR regression");
+        // require((baseline.x - b / 2).norm() < 1e-10, "baseline BCR
+        // regression");
         const Vector<double> wf = Vector<double>::Constant(2, 0.5);
-                      //bf[1] = 3;
-        auto bcr = WeightedBCRRegressor<double>({wf, delta, beta})
-                    .fit(a, b);
+        // bf[1] = 3;
+        auto bcr = WeightedBCRRegressor<double>({wf, delta, beta}).fit(a, b);
         require(bcr.x.allFinite(), "double solver");
-        const auto obj = [&] (const Vector<double>& x){                
-            return (a*x-b).squaredNorm() + beta*x.squaredNorm() + beta*delta*delta* (x.cwiseAbs().array() > 0.00001).count();
-                        };
+        const auto obj = [&](const Vector<double> &x) {
+            return (a * x - b).squaredNorm() + beta * x.squaredNorm() +
+                   beta * delta * delta *
+                       (x.cwiseAbs().array() > 0.00001).count();
+        };
         std::cout << baseline.x.transpose() << " " << bcr.x.transpose() << "\n";
         std::cout << obj(baseline.x) << " " << obj(bcr.x) << "\n";
         std::cout << "weighted BCR tests passed\n";

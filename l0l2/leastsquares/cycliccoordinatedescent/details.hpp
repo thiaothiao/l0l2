@@ -1,6 +1,7 @@
 /**
  * @file
- * @brief Shared residual-based coordinate descent engine and implementation concept.
+ * @brief Shared residual-based coordinate descent engine and implementation
+ * concept.
  */
 #pragma once
 
@@ -9,8 +10,8 @@
 #include <cassert>
 #include <cmath>
 #include <concepts>
-#include <future>
 #include <functional>
+#include <future>
 #include <utility>
 
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
@@ -42,12 +43,13 @@ namespace l0l2
             template <class ImplementationType>
             concept CyclicCoordinateDescentImplementationLike = requires(
                 ImplementationType impl) {
-
-                { impl.prepare(Matrix<typename ImplementationType::Scalar>{},
-                                Vector<typename ImplementationType::Scalar>{})
+                {
+                    impl.prepare(Matrix<typename ImplementationType::Scalar>{},
+                                 Vector<typename ImplementationType::Scalar>{})
                 };
 
-                { std::as_const(impl).stepJ(
+                {
+                    std::as_const(impl).stepJ(
                         typename ImplementationType::Scalar{},
                         typename ImplementationType::Scalar{}, Index{})
                 } -> std::convertible_to<typename ImplementationType::Scalar>;
@@ -86,17 +88,26 @@ namespace l0l2
             class CyclicCoordinateDescentDetails
             {
               public:
-                /** @brief Run the existing state-aware engine through a composition-friendly entry point.
+                /** @brief Run the existing state-aware engine through a
+                 * composition-friendly entry point.
                  * @param param Original implementation controls.
                  * @param data Finite design matrix.
                  * @param targets Finite response vector.
-                 * @param states Coordinate restrictions supported by the concrete implementation.
-                 * @return Actual primal point with implementation-specific numerical diagnostics.
+                 * @param states Coordinate restrictions supported by the
+                 * concrete implementation.
+                 * @return Actual primal point with implementation-specific
+                 * numerical diagnostics.
                  */
-                static Solution<typename ImplementationType::Scalar> fitStates(const typename ImplementationType::Param& param,
-                    const Matrix<typename ImplementationType::Scalar>& data,const Vector<typename ImplementationType::Scalar>& targets,
-                    const CoordinateStates& states)
-                {return CyclicCoordinateDescentDetails(param).fit(data,targets,states);}
+                static Solution<typename ImplementationType::Scalar> fitStates(
+                    const typename ImplementationType::Param &param,
+                    const Matrix<typename ImplementationType::Scalar> &data,
+                    const Vector<typename ImplementationType::Scalar> &targets,
+                    const CoordinateStates &states)
+                {
+                    return CyclicCoordinateDescentDetails(param).fit(
+                        data, targets, states);
+                }
+
               protected:
                 /** @brief Concrete numerical implementation type. */
                 using Implementation = ImplementationType;
@@ -105,8 +116,10 @@ namespace l0l2
                 /** @brief Floating-point scalar type. */
                 using Scalar = typename Implementation::Scalar;
 
-                /** @brief Own solver parameters and initialize the parallel early-exit flag.
-                 * @param param Solver parameters copied into the constructed object.
+                /** @brief Own solver parameters and initialize the parallel
+                 * early-exit flag.
+                 * @param param Solver parameters copied into the constructed
+                 * object.
                  */
                 CyclicCoordinateDescentDetails(const Param &param)
                     : m_Param{param}, m_ParallelConverged{}
@@ -114,43 +127,60 @@ namespace l0l2
                 }
 
                 /** @brief Fit the configured regression model.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature.
-                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature.
+                 * @return Owned coefficients, intercept, and diagnostics
+                 * supported by this solver.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
                                      const CoordinateStates &coordinateStates);
 
-                /** @brief Run one CCD worker from an owned warm start; outer fit completes result metadata.
-                 * @param matData Finite design matrix with one row per sample and one column per feature.
-                 * @param vectData Finite target vector with one entry per sample.
-                 * @param initialSolution Owned warm start with one finite coefficient per feature.
-                 * @param coordinateStates Empty array for unrestricted coordinates, or one state per feature.
-                 * @return Owned coefficients, intercept, and diagnostics supported by this solver.
+                /** @brief Run one CCD worker from an owned warm start; outer
+                 * fit completes result metadata.
+                 * @param matData Finite design matrix with one row per sample
+                 * and one column per feature.
+                 * @param vectData Finite target vector with one entry per
+                 * sample.
+                 * @param initialSolution Owned warm start with one finite
+                 * coefficient per feature.
+                 * @param coordinateStates Empty array for unrestricted
+                 * coordinates, or one state per feature.
+                 * @return Owned coefficients, intercept, and diagnostics
+                 * supported by this solver.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData,
                                      Solution<Scalar> initialSolution,
                                      const CoordinateStates &coordinateStates);
 
-                /** @brief Complete metadata once, after selecting the winning initialization.
-                 * @details grad is A.transpose()*(A*x + intercept - b), i.e. the
-                 * gradient of half the squared loss, without regularization.
-                 * delta is the configured threshold when present, otherwise zero.
+                /** @brief Complete metadata once, after selecting the winning
+                 * initialization.
+                 * @details grad is A.transpose()*(A*x + intercept - b), i.e.
+                 * the gradient of half the squared loss, without
+                 * regularization. delta is the configured threshold when
+                 * present, otherwise zero.
                  * @param a Finite sample-by-feature design matrix.
                  * @param b Finite target vector with one entry per sample.
-                 * @param solution Coefficient vector, intercept, and available diagnostics to inspect.
-                 * @return The owned result with delta and a freshly computed unregularized loss gradient.
-                 * @throws std::runtime_error If an objective, result, or certificate is nonfinite.
+                 * @param solution Coefficient vector, intercept, and available
+                 * diagnostics to inspect.
+                 * @return The owned result with delta and a freshly computed
+                 * unregularized loss gradient.
+                 * @throws std::runtime_error If an objective, result, or
+                 * certificate is nonfinite.
                  */
-                Solution<Scalar> finalizeSolution(const Matrix<Scalar> &a,
-                                                 const Vector<Scalar> &b,
-                                                 Solution<Scalar> solution) const
+                Solution<Scalar>
+                finalizeSolution(const Matrix<Scalar> &a,
+                                 const Vector<Scalar> &b,
+                                 Solution<Scalar> solution) const
                 {
-                    assert(a.rows() == b.size() && a.cols() == solution.x.size() &&
-                           "CCD finalization requires a complete worker solution");
+                    assert(
+                        a.rows() == b.size() && a.cols() == solution.x.size() &&
+                        "CCD finalization requires a complete worker solution");
                     if constexpr (requires { m_Param.delta; })
                         solution.delta = m_Param.delta;
                     else
@@ -160,14 +190,16 @@ namespace l0l2
                         residual.array() += solution.intercept;
                     solution.grad = a.transpose() * residual;
                     if (!residual.allFinite() || !solution.grad.allFinite())
-                        throw std::runtime_error("nonfinite coordinate descent loss gradient");
+                        throw std::runtime_error(
+                            "nonfinite coordinate descent loss gradient");
                     return solution;
                 }
 
                 /** @brief Owned solver configuration. */
                 const Param m_Param;
 
-                /** @brief Relaxed atomic early-exit flag; it publishes no result data. */
+                /** @brief Relaxed atomic early-exit flag; it publishes no
+                 * result data. */
                 std::atomic_flag m_ParallelConverged;
             };
 
@@ -187,13 +219,16 @@ namespace l0l2
 
                 assert(matData.rows() == vectData.size() &&
                        "CCD worker must receive validated sample dimensions");
-                assert((coordinateStates.size() == 0 || static_cast<Index>(coordinateStates.size()) == n) &&
-                       "CCD worker restrictions must be empty or cover every coordinate");
+                assert((coordinateStates.size() == 0 ||
+                        static_cast<Index>(coordinateStates.size()) == n) &&
+                       "CCD worker restrictions must be empty or cover every "
+                       "coordinate");
 
                 Solution solution = std::move(initialSolution);
                 if (solution.x.size() != n || !solution.x.allFinite() ||
                     !std::isfinite(solution.intercept))
-                    throw std::invalid_argument("invalid coordinate descent initial solution");
+                    throw std::invalid_argument(
+                        "invalid coordinate descent initial solution");
                 auto &x = solution.x;
                 auto &intercept = solution.intercept;
                 auto &dualityGap = solution.dualityGap;
@@ -226,7 +261,8 @@ namespace l0l2
 
                 const Vector zJs = matData.colwise().squaredNorm().transpose();
                 if (!zJs.allFinite())
-                    throw std::overflow_error("nonfinite coordinate descent column norms");
+                    throw std::overflow_error(
+                        "nonfinite coordinate descent column norms");
 
                 Implementation implementation{m_Param};
                 implementation.prepare(matData, vectData);
@@ -248,7 +284,8 @@ namespace l0l2
                         intercept =
                             implementation.stepIntercept(zJ, uIntercept);
                         if (!std::isfinite(intercept))
-                            throw std::runtime_error("nonfinite coordinate descent intercept");
+                            throw std::runtime_error(
+                                "nonfinite coordinate descent intercept");
 
                         const auto interceptDiff = oldIntercept - intercept;
 
@@ -293,7 +330,8 @@ namespace l0l2
 
                         x[j] = newxJ;
                         if (!std::isfinite(newxJ))
-                            throw std::runtime_error("nonfinite coordinate descent update");
+                            throw std::runtime_error(
+                                "nonfinite coordinate descent update");
 
                         const auto xsDiff = oldxJ - newxJ;
 
@@ -341,8 +379,10 @@ namespace l0l2
 
                 dualityGap = implementation.computeDualityGap(
                     matData, vectData, coordinateStates, solution);
-                if (!x.allFinite() || !R.allFinite() || !std::isfinite(dualityGap))
-                    throw std::runtime_error("nonfinite coordinate descent solution or certificate");
+                if (!x.allFinite() || !R.allFinite() ||
+                    !std::isfinite(dualityGap))
+                    throw std::runtime_error(
+                        "nonfinite coordinate descent solution or certificate");
 
                 return solution;
             }
@@ -371,36 +411,40 @@ namespace l0l2
                 // a positive ridge seed is still a valid initialization.
                 const auto initializationBeta = [&] {
                     if constexpr (requires { m_Param.beta; })
-                        return m_Param.beta > Scalar(0) ? m_Param.beta : Scalar(1);
+                        return m_Param.beta > Scalar(0) ? m_Param.beta
+                                                        : Scalar(1);
                     else
                         return Scalar(1);
                 }();
                 if (m_Param.strategy != Strategy::Parallel)
                 {
-                    return finalizeSolution(matData, vectData, fit(
+                    return finalizeSolution(
                         matData, vectData,
-                        m_Param.strategy == Strategy::SequentialFromZeroSolution
-                            ? Solution(Vector::Zero(n))
-                            : L2Regressor(initializationBeta, hasIntercept)
-                                  .fit(matData, vectData, m_Param.innerEpsilon,
-                                       m_Param.innerMaximumNumberOfIterations,
-                                       {}, coordinateStates),
-                        coordinateStates));
+                        fit(matData, vectData,
+                            m_Param.strategy ==
+                                    Strategy::SequentialFromZeroSolution
+                                ? Solution(Vector::Zero(n))
+                                : L2Regressor(initializationBeta, hasIntercept)
+                                      .fit(matData, vectData,
+                                           m_Param.innerEpsilon,
+                                           m_Param
+                                               .innerMaximumNumberOfIterations,
+                                           {}, coordinateStates),
+                            coordinateStates));
                 }
                 else
                 {
                     m_ParallelConverged.clear(std::memory_order_relaxed);
 
-                    auto fromZeroFuture =
-                        std::async(std::launch::async,
-                                   static_cast<Solution (
-                                       CyclicCoordinateDescentDetails::*)(
-                                       const Matrix &, const Vector &, Solution,
-                                       const CoordinateStates &)>(
-                                       &CyclicCoordinateDescentDetails::fit),
-                                   this, std::cref(matData), std::cref(vectData),
-                                   Solution(Vector::Zero(n)),
-                                   std::cref(coordinateStates));
+                    auto fromZeroFuture = std::async(
+                        std::launch::async,
+                        static_cast<Solution (
+                            CyclicCoordinateDescentDetails::*)(
+                            const Matrix &, const Vector &, Solution,
+                            const CoordinateStates &)>(
+                            &CyclicCoordinateDescentDetails::fit),
+                        this, std::cref(matData), std::cref(vectData),
+                        Solution(Vector::Zero(n)), std::cref(coordinateStates));
 
                     auto fromL2Solution =
                         fit(matData, vectData,
@@ -415,16 +459,19 @@ namespace l0l2
                     if (fromZeroSolution.dualityGap <=
                         fromL2Solution.dualityGap)
                     {
-                        return finalizeSolution(matData, vectData, std::move(fromZeroSolution));
+                        return finalizeSolution(matData, vectData,
+                                                std::move(fromZeroSolution));
                     }
                     else
                     {
-                        return finalizeSolution(matData, vectData, std::move(fromL2Solution));
+                        return finalizeSolution(matData, vectData,
+                                                std::move(fromL2Solution));
                     }
                 }
             }
 
-            /** @brief Shared unpenalized intercept update for coordinate descent implementations.
+            /** @brief Shared unpenalized intercept update for coordinate
+             * descent implementations.
              * @tparam ScalarType Floating-point coefficient and data type.
              */
             template <std::floating_point ScalarType> class ImplementationBase
@@ -434,8 +481,10 @@ namespace l0l2
                 using Scalar = ScalarType;
 
                 /** @brief Minimize the unpenalized intercept subproblem.
-                 * @param zJ Positive number of samples, the squared norm of the constant column.
-                 * @param uIntercept Residual sum plus the sample count times the old intercept.
+                 * @param zJ Positive number of samples, the squared norm of the
+                 * constant column.
+                 * @param uIntercept Residual sum plus the sample count times
+                 * the old intercept.
                  * @return Updated intercept uIntercept/zJ.
                  */
                 Scalar stepIntercept(Scalar zJ, Scalar uIntercept) const

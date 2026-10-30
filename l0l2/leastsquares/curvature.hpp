@@ -112,38 +112,66 @@ namespace l0l2::linearmodel::leastsquares
             } -> std::same_as<CurvatureValidation<Scalar>>;
         };
 
-    /** @brief Full OTR matrix-domain validator; extra ridge does not change this domain.
+    /** @brief Full OTR matrix-domain validator; extra ridge does not change
+     * this domain.
      * @tparam Scalar Floating-point data type.
      */
-    template<std::floating_point Scalar> struct DenseKappaValidator
+    template <std::floating_point Scalar> struct DenseKappaValidator
     {
-        Scalar relativeTolerance=Scalar(64)*std::numeric_limits<Scalar>::epsilon(); ///< Dimension-scaled PSD tolerance.
-        Scalar absoluteTolerance=0; ///< Explicit additive PSD tolerance.
+        Scalar relativeTolerance =
+            Scalar(64) *
+            std::numeric_limits<Scalar>::epsilon(); ///< Dimension-scaled PSD
+                                                    ///< tolerance.
+        Scalar absoluteTolerance = 0; ///< Explicit additive PSD tolerance.
         /** @brief Validate kappa>=0 and Q+beta*I-diag(kappa)>=0.
          * @param data Original or centered design.
          * @param kappa Actual canonical curvature, including zeros.
          * @param beta Positive construction ridge.
-         * @return Numerical domain evidence; tolerance acceptance is not an exact certificate.
+         * @return Numerical domain evidence; tolerance acceptance is not an
+         * exact certificate.
          */
-        CurvatureValidation<Scalar> validate(const Matrix<Scalar>& data,const Vector<Scalar>& kappa,Scalar beta) const
+        CurvatureValidation<Scalar> validate(const Matrix<Scalar> &data,
+                                             const Vector<Scalar> &kappa,
+                                             Scalar beta) const
         {
             detail::validateRidgeBeta(beta);
-            if(!data.rows() || !data.cols() || kappa.size()!=data.cols() || !data.allFinite() || !kappa.allFinite() ||
-                !std::isfinite(relativeTolerance) || relativeTolerance<0 || !std::isfinite(absoluteTolerance) || absoluteTolerance<0)
-                throw std::invalid_argument("invalid canonical curvature validation input");
+            if (!data.rows() || !data.cols() || kappa.size() != data.cols() ||
+                !data.allFinite() || !kappa.allFinite() ||
+                !std::isfinite(relativeTolerance) || relativeTolerance < 0 ||
+                !std::isfinite(absoluteTolerance) || absoluteTolerance < 0)
+                throw std::invalid_argument(
+                    "invalid canonical curvature validation input");
             CurvatureValidation<Scalar> out;
-            if((kappa.array()<0).any()) {out.status=CurvatureFeasibility::Infeasible;return out;}
-            Matrix<Scalar> residual=data.transpose()*data;residual.diagonal().array()+=beta;
-            if(!residual.allFinite()) return out;
-            out.tolerance=absoluteTolerance+relativeTolerance*Scalar(data.cols())*residual.stableNorm();
-            residual.diagonal()-=kappa;
-            residual=(residual*Scalar(.5)+residual.transpose()*Scalar(.5)).eval();
-            Eigen::SelfAdjointEigenSolver<Matrix<Scalar>> eigen(residual,Eigen::EigenvaluesOnly);
-            if(eigen.info()!=Eigen::Success || !eigen.eigenvalues().allFinite() || !std::isfinite(out.tolerance)) return out;
-            out.minimumEigenvalue=eigen.eigenvalues()[0];
-            out.status=out.minimumEigenvalue>=-out.tolerance?CurvatureFeasibility::FeasibleWithinTolerance:CurvatureFeasibility::Infeasible;
-            out.mathematicallyCertified=kappa.isZero(Scalar(0)) || (kappa.array()==beta).all();
-            if(out.mathematicallyCertified) out.status=CurvatureFeasibility::FeasibleWithinTolerance;
+            if ((kappa.array() < 0).any())
+            {
+                out.status = CurvatureFeasibility::Infeasible;
+                return out;
+            }
+            Matrix<Scalar> residual = data.transpose() * data;
+            residual.diagonal().array() += beta;
+            if (!residual.allFinite())
+                return out;
+            out.tolerance = absoluteTolerance + relativeTolerance *
+                                                    Scalar(data.cols()) *
+                                                    residual.stableNorm();
+            residual.diagonal() -= kappa;
+            residual =
+                (residual * Scalar(.5) + residual.transpose() * Scalar(.5))
+                    .eval();
+            Eigen::SelfAdjointEigenSolver<Matrix<Scalar>> eigen(
+                residual, Eigen::EigenvaluesOnly);
+            if (eigen.info() != Eigen::Success ||
+                !eigen.eigenvalues().allFinite() ||
+                !std::isfinite(out.tolerance))
+                return out;
+            out.minimumEigenvalue = eigen.eigenvalues()[0];
+            out.status = out.minimumEigenvalue >= -out.tolerance
+                             ? CurvatureFeasibility::FeasibleWithinTolerance
+                             : CurvatureFeasibility::Infeasible;
+            out.mathematicallyCertified =
+                kappa.isZero(Scalar(0)) || (kappa.array() == beta).all();
+            if (out.mathematicallyCertified)
+                out.status = CurvatureFeasibility::FeasibleWithinTolerance;
             return out;
         }
     };
@@ -151,17 +179,24 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Validator OTR domain policy.
      * @tparam Scalar Floating-point data type.
      */
-    template<class Validator,class Scalar> concept KappaValidator=requires(const Validator& validator,
-        const Matrix<Scalar>& data,const Vector<Scalar>& kappa,Scalar beta)
-    { {validator.validate(data,kappa,beta)} -> std::same_as<CurvatureValidation<Scalar>>; };
+    template <class Validator, class Scalar>
+    concept KappaValidator =
+        requires(const Validator &validator, const Matrix<Scalar> &data,
+                 const Vector<Scalar> &kappa, Scalar beta) {
+            {
+                validator.validate(data, kappa, beta)
+            } -> std::same_as<CurvatureValidation<Scalar>>;
+        };
 
     /** @brief Fixed construction coefficients and immutable-model identity.
      * @tparam Scalar Floating-point data type.
      */
     template <std::floating_point Scalar> struct PathCoefficients
     {
-        Vector<Scalar> q;     ///< Derived kappa-beta; WBCR adapters require nonnegativity.
-        Vector<Scalar> kappa; ///< Canonical curvature, independent of extra ridge; zeros are explicit.
+        Vector<Scalar>
+            q; ///< Derived kappa-beta; WBCR adapters require nonnegativity.
+        Vector<Scalar> kappa; ///< Canonical curvature, independent of extra
+                              ///< ridge; zeros are explicit.
         Vector<Scalar> a;     ///< sqrt(beta*kappa).
         Vector<Scalar> h;     ///< sqrt(beta/kappa).
         CurvatureValidation<Scalar> validation; ///< Matrix-domain diagnostics.
@@ -169,7 +204,9 @@ namespace l0l2::linearmodel::leastsquares
             0; ///< Fingerprint of the actual q and construction beta.
         std::uint64_t dataIdentity =
             0; ///< Fingerprint of design and targets used by the model.
-        bool finitePositiveThresholds=true; ///< False for zero kappa or an unrepresentable positive threshold scale; h then uses zero as a sentinel.
+        bool finitePositiveThresholds =
+            true; ///< False for zero kappa or an unrepresentable positive
+                  ///< threshold scale; h then uses zero as a sentinel.
     };
     /** @brief Extend a deterministic noncryptographic numerical identity.
      * @param identity Existing fingerprint.
@@ -184,39 +221,63 @@ namespace l0l2::linearmodel::leastsquares
                1099511628211ULL;
     }
 
-    /** @brief Assemble one canonical coefficient representation after domain validation.
+    /** @brief Assemble one canonical coefficient representation after domain
+     * validation.
      * @param data Design used for geometry.
      * @param targets Corresponding targets.
      * @param kappa Actual canonical curvature.
      * @param beta Construction ridge.
      * @param validation Domain-specific evidence.
-     * @return Finite coefficients; zero h is an explicit boundary sentinel, never infinity.
+     * @return Finite coefficients; zero h is an explicit boundary sentinel,
+     * never infinity.
      * @tparam Scalar Floating-point data type.
      */
-    template<std::floating_point Scalar> PathCoefficients<Scalar> assembleKappaCoefficients(
-        const Matrix<Scalar>& data,const Vector<Scalar>& targets,const Vector<Scalar>& kappa,Scalar beta,
-        CurvatureValidation<Scalar> validation)
+    template <std::floating_point Scalar>
+    PathCoefficients<Scalar>
+    assembleKappaCoefficients(const Matrix<Scalar> &data,
+                              const Vector<Scalar> &targets,
+                              const Vector<Scalar> &kappa, Scalar beta,
+                              CurvatureValidation<Scalar> validation)
     {
-        PathCoefficients<Scalar> result;result.kappa=kappa;result.q=kappa.array()-beta;
-        result.a.resize(kappa.size());result.h.resize(kappa.size());result.validation=validation;
-        for(Index i=0;i<kappa.size();++i)
+        PathCoefficients<Scalar> result;
+        result.kappa = kappa;
+        result.q = kappa.array() - beta;
+        result.a.resize(kappa.size());
+        result.h.resize(kappa.size());
+        result.validation = validation;
+        for (Index i = 0; i < kappa.size(); ++i)
         {
-            result.a[i]=std::sqrt(beta)*std::sqrt(kappa[i]);
-            if(kappa[i]==0) {result.h[i]=0;result.finitePositiveThresholds=false;}
+            result.a[i] = std::sqrt(beta) * std::sqrt(kappa[i]);
+            if (kappa[i] == 0)
+            {
+                result.h[i] = 0;
+                result.finitePositiveThresholds = false;
+            }
             else
             {
-                result.h[i]=std::sqrt(beta)/std::sqrt(kappa[i]);
-                if(!std::isfinite(result.h[i])) {result.h[i]=0;result.finitePositiveThresholds=false;}
+                result.h[i] = std::sqrt(beta) / std::sqrt(kappa[i]);
+                if (!std::isfinite(result.h[i]))
+                {
+                    result.h[i] = 0;
+                    result.finitePositiveThresholds = false;
+                }
             }
         }
-        if(!result.a.allFinite() || !result.q.allFinite()) throw std::overflow_error("nonfinite canonical coefficients");
-        result.modelVersion=curvatureIdentity<Scalar>(1469598103934665603ULL,beta);
-        result.modelVersion=curvatureIdentity(result.modelVersion,Scalar(2));
-        for(Scalar value:kappa) result.modelVersion=curvatureIdentity(result.modelVersion,value);
-        result.dataIdentity=curvatureIdentity<Scalar>(1469598103934665603ULL,Scalar(data.rows()));
-        result.dataIdentity=curvatureIdentity(result.dataIdentity,Scalar(data.cols()));
-        for(Scalar value:data.reshaped()) result.dataIdentity=curvatureIdentity(result.dataIdentity,value);
-        for(Scalar value:targets) result.dataIdentity=curvatureIdentity(result.dataIdentity,value);
+        if (!result.a.allFinite() || !result.q.allFinite())
+            throw std::overflow_error("nonfinite canonical coefficients");
+        result.modelVersion =
+            curvatureIdentity<Scalar>(1469598103934665603ULL, beta);
+        result.modelVersion = curvatureIdentity(result.modelVersion, Scalar(2));
+        for (Scalar value : kappa)
+            result.modelVersion = curvatureIdentity(result.modelVersion, value);
+        result.dataIdentity = curvatureIdentity<Scalar>(1469598103934665603ULL,
+                                                        Scalar(data.rows()));
+        result.dataIdentity =
+            curvatureIdentity(result.dataIdentity, Scalar(data.cols()));
+        for (Scalar value : data.reshaped())
+            result.dataIdentity = curvatureIdentity(result.dataIdentity, value);
+        for (Scalar value : targets)
+            result.dataIdentity = curvatureIdentity(result.dataIdentity, value);
         return result;
     }
     /** @brief Validate an actual OTR curvature vector without imposing q>=0.
@@ -229,14 +290,21 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Scalar Floating-point data type.
      * @tparam Validator Static OTR domain policy.
      */
-    template<std::floating_point Scalar,class Validator=DenseKappaValidator<Scalar>> requires KappaValidator<Validator,Scalar>
-    PathCoefficients<Scalar> makeKappaCoefficients(const Matrix<Scalar>& data,const Vector<Scalar>& targets,
-        const Vector<Scalar>& kappa,Scalar beta,Validator validator={})
+    template <std::floating_point Scalar,
+              class Validator = DenseKappaValidator<Scalar>>
+        requires KappaValidator<Validator, Scalar>
+    PathCoefficients<Scalar> makeKappaCoefficients(
+        const Matrix<Scalar> &data, const Vector<Scalar> &targets,
+        const Vector<Scalar> &kappa, Scalar beta, Validator validator = {})
     {
-        detail::validateData(data,targets);const auto validation=validator.validate(data,kappa,beta);
-        if(validation.status==CurvatureFeasibility::Infeasible) throw std::invalid_argument("kappa violates the OTR matrix domain");
-        if(validation.status!=CurvatureFeasibility::FeasibleWithinTolerance) throw std::runtime_error("indeterminate OTR curvature feasibility");
-        return assembleKappaCoefficients(data,targets,kappa,beta,validation);
+        detail::validateData(data, targets);
+        const auto validation = validator.validate(data, kappa, beta);
+        if (validation.status == CurvatureFeasibility::Infeasible)
+            throw std::invalid_argument("kappa violates the OTR matrix domain");
+        if (validation.status != CurvatureFeasibility::FeasibleWithinTolerance)
+            throw std::runtime_error("indeterminate OTR curvature feasibility");
+        return assembleKappaCoefficients(data, targets, kappa, beta,
+                                         validation);
     }
 
     /** @brief Build common coefficients and identify the actual fixed model.
@@ -266,10 +334,13 @@ namespace l0l2::linearmodel::leastsquares
                 "q violates the matrix curvature domain");
         if (validation.status != CurvatureFeasibility::FeasibleWithinTolerance)
             throw std::runtime_error("indeterminate curvature feasibility");
-        const Vector<Scalar> kappa=q.array()+beta;
-        if(!kappa.allFinite()) throw std::overflow_error("nonfinite WBCR curvature");
-        auto result=assembleKappaCoefficients(data,targets,kappa,beta,validation);
-        result.q=q; // Preserve the actual legacy/direct-q input as adapter metadata.
+        const Vector<Scalar> kappa = q.array() + beta;
+        if (!kappa.allFinite())
+            throw std::overflow_error("nonfinite WBCR curvature");
+        auto result =
+            assembleKappaCoefficients(data, targets, kappa, beta, validation);
+        result.q =
+            q; // Preserve the actual legacy/direct-q input as adapter metadata.
         return result;
     }
 
@@ -371,66 +442,102 @@ namespace l0l2::linearmodel::leastsquares
             interceptGap = Scalar(data.rows()) * mean * mean;
             residual.array() -= mean;
         }
-        Vector<Scalar> v=-data.transpose()*residual+
-            (coefficients.kappa.array()-beta-extraRidge).matrix().cwiseProduct(x);
-        const bool hasZero=(coefficients.kappa.array()==0).any();
-        Scalar zeroBoundaryDual=0;
-        if(hasZero)
+        Vector<Scalar> v = -data.transpose() * residual +
+                           (coefficients.kappa.array() - beta - extraRidge)
+                               .matrix()
+                               .cwiseProduct(x);
+        const bool hasZero = (coefficients.kappa.array() == 0).any();
+        Scalar zeroBoundaryDual = 0;
+        if (hasZero)
         {
-            Matrix<Scalar> A=data;Vector<Scalar> b=targets;
-            if(withIntercept) {A.rowwise()-=data.colwise().mean();b.array()-=targets.mean();}
-            Matrix<Scalar> base=A.transpose()*A;
-            base.diagonal().array()+=beta+extraRidge-coefficients.kappa.array();
-            const Vector<Scalar> c=A.transpose()*b;
+            Matrix<Scalar> A = data;
+            Vector<Scalar> b = targets;
+            if (withIntercept)
+            {
+                A.rowwise() -= data.colwise().mean();
+                b.array() -= targets.mean();
+            }
+            Matrix<Scalar> base = A.transpose() * A;
+            base.diagonal().array() +=
+                beta + extraRidge - coefficients.kappa.array();
+            const Vector<Scalar> c = A.transpose() * b;
             std::vector<Index> zeros;
-            for(Index i=0;i<x.size();++i) if(coefficients.kappa[i]==0) zeros.push_back(i);
-            Matrix<Scalar> block(zeros.size(),zeros.size());Vector<Scalar> rhs(zeros.size());
-            for(std::size_t i=0;i<zeros.size();++i)
+            for (Index i = 0; i < x.size(); ++i)
+                if (coefficients.kappa[i] == 0)
+                    zeros.push_back(i);
+            Matrix<Scalar> block(zeros.size(), zeros.size());
+            Vector<Scalar> rhs(zeros.size());
+            for (std::size_t i = 0; i < zeros.size(); ++i)
             {
-                rhs[i]=c[zeros[i]]-base.row(zeros[i]).dot(x);
-                for(std::size_t j=0;j<zeros.size();++j)
-                {block(i,j)=base(zeros[i],zeros[j]);rhs[i]+=block(i,j)*x[zeros[j]];}
+                rhs[i] = c[zeros[i]] - base.row(zeros[i]).dot(x);
+                for (std::size_t j = 0; j < zeros.size(); ++j)
+                {
+                    block(i, j) = base(zeros[i], zeros[j]);
+                    rhs[i] += block(i, j) * x[zeros[j]];
+                }
             }
-            const Vector<Scalar> restricted=block.ldlt().solve(rhs);
-            Vector<Scalar> reference=x;
-            for(std::size_t i=0;i<zeros.size();++i) reference[zeros[i]]=restricted[i];
-            v=c-base*reference;
-            for(Index i:zeros) v[i]=0;
-            zeroBoundaryDual=b.squaredNorm()-reference.dot(base*reference);
-            for(Index i=0;i<x.size();++i) if(coefficients.kappa[i]>0)
-                zeroBoundaryDual-=std::max(Scalar(0),v[i]*(v[i]/coefficients.kappa[i])-rho);
+            const Vector<Scalar> restricted = block.ldlt().solve(rhs);
+            Vector<Scalar> reference = x;
+            for (std::size_t i = 0; i < zeros.size(); ++i)
+                reference[zeros[i]] = restricted[i];
+            v = c - base * reference;
+            for (Index i : zeros)
+                v[i] = 0;
+            zeroBoundaryDual =
+                b.squaredNorm() - reference.dot(base * reference);
+            for (Index i = 0; i < x.size(); ++i)
+                if (coefficients.kappa[i] > 0)
+                    zeroBoundaryDual -= std::max(
+                        Scalar(0), v[i] * (v[i] / coefficients.kappa[i]) - rho);
         }
-        out.fenchelGap=interceptGap;
-        for(Index i=0;i<x.size();++i)
+        out.fenchelGap = interceptGap;
+        for (Index i = 0; i < x.size(); ++i)
         {
-            const Scalar k=coefficients.kappa[i],u=std::abs(x[i]),rootK=std::sqrt(k);
-            const bool zero=k==0;
-            const bool small=!zero && rootK*u<=rootRho;
-            const Scalar lambda=rootRho*rootK;
-            const Scalar penalty=zero?beta*x[i]*x[i]:small?
-                Scalar(2)*lambda*u+(beta-k)*x[i]*x[i]:beta*x[i]*x[i]+rho;
-            out.relaxationPrimal+=penalty;
-            if(x[i]!=0)
+            const Scalar k = coefficients.kappa[i], u = std::abs(x[i]),
+                         rootK = std::sqrt(k);
+            const bool zero = k == 0;
+            const bool small = !zero && rootK * u <= rootRho;
+            const Scalar lambda = rootRho * rootK;
+            const Scalar penalty =
+                zero    ? beta * x[i] * x[i]
+                : small ? Scalar(2) * lambda * u + (beta - k) * x[i] * x[i]
+                        : beta * x[i] * x[i] + rho;
+            out.relaxationPrimal += penalty;
+            if (x[i] != 0)
             {
-                out.originalObjective+=rho;
-                const Scalar contact=std::max(Scalar(0),rootRho-rootK*u);
-                out.contactGap+=contact*contact;
+                out.originalObjective += rho;
+                const Scalar contact = std::max(Scalar(0), rootRho - rootK * u);
+                out.contactGap += contact * contact;
             }
-            const Scalar error=zero?std::abs(gradient[i]+(beta+extraRidge)*x[i]):x[i]==0?
-                std::max(Scalar(0),std::abs(gradient[i])-lambda):
-                std::abs(gradient[i]+(small?(beta+extraRidge-k)*x[i]+lambda*Utils<Scalar>::sign(x[i]):(beta+extraRidge)*x[i]));
-            out.exactKktResidual=std::max(out.exactKktResidual,error);
-            const bool nearZero=!zero && u<=out.branchTolerance;
-            out.approximatelyZeroCoordinates+=nearZero && x[i]!=0;
-            out.kktResidual=std::max(out.kktResidual,nearZero?
-                std::max(Scalar(0),std::abs(gradient[i])-lambda):error);
-            const Scalar convexPenalty=zero?Scalar(0):small?Scalar(2)*lambda*u:k*x[i]*x[i]+rho;
-            const Scalar conjugate=zero?Scalar(0):std::max(Scalar(0),v[i]*(v[i]/k)-rho);
-            const Scalar coordinateGap=std::max(Scalar(0),convexPenalty+conjugate-Scalar(2)*v[i]*x[i]);
-            out.fenchelGap+=coordinateGap;
-            if(nearZero && x[i]!=0) out.nearZeroFenchelGap+=coordinateGap;
+            const Scalar error =
+                zero ? std::abs(gradient[i] + (beta + extraRidge) * x[i])
+                : x[i] == 0
+                    ? std::max(Scalar(0), std::abs(gradient[i]) - lambda)
+                    : std::abs(gradient[i] +
+                               (small ? (beta + extraRidge - k) * x[i] +
+                                            lambda * Utils<Scalar>::sign(x[i])
+                                      : (beta + extraRidge) * x[i]));
+            out.exactKktResidual = std::max(out.exactKktResidual, error);
+            const bool nearZero = !zero && u <= out.branchTolerance;
+            out.approximatelyZeroCoordinates += nearZero && x[i] != 0;
+            out.kktResidual = std::max(
+                out.kktResidual,
+                nearZero ? std::max(Scalar(0), std::abs(gradient[i]) - lambda)
+                         : error);
+            const Scalar convexPenalty = zero    ? Scalar(0)
+                                         : small ? Scalar(2) * lambda * u
+                                                 : k * x[i] * x[i] + rho;
+            const Scalar conjugate =
+                zero ? Scalar(0) : std::max(Scalar(0), v[i] * (v[i] / k) - rho);
+            const Scalar coordinateGap = std::max(
+                Scalar(0), convexPenalty + conjugate - Scalar(2) * v[i] * x[i]);
+            out.fenchelGap += coordinateGap;
+            if (nearZero && x[i] != 0)
+                out.nearZeroFenchelGap += coordinateGap;
         }
-        if(hasZero) out.fenchelGap=std::max(Scalar(0),out.relaxationPrimal-zeroBoundaryDual);
+        if (hasZero)
+            out.fenchelGap =
+                std::max(Scalar(0), out.relaxationPrimal - zeroBoundaryDual);
         if (withIntercept)
         {
             const Scalar error = std::sqrt(interceptGap / Scalar(data.rows()));
@@ -467,15 +574,23 @@ namespace l0l2::linearmodel::leastsquares
     curvatureSupergradient(const PathCoefficients<Scalar> &coefficients,
                            const Vector<Scalar> &x, Scalar beta, Scalar delta)
     {
-        Vector<Scalar> result=Vector<Scalar>::Zero(x.size());
-        if(delta==0) return result;
-        const Scalar rootRho=std::sqrt(beta)*delta;
-        for(Index i=0;i<x.size();++i)
+        Vector<Scalar> result = Vector<Scalar>::Zero(x.size());
+        if (delta == 0)
+            return result;
+        const Scalar rootRho = std::sqrt(beta) * delta;
+        for (Index i = 0; i < x.size(); ++i)
         {
-            const Scalar k=coefficients.kappa[i],u=std::abs(x[i]);
-            if(k==0) {if(x[i]!=0) result[i]=std::numeric_limits<Scalar>::infinity();continue;}
-            const Scalar rootK=std::sqrt(k);
-            if(rootK*u<=rootRho) result[i]=std::max(Scalar(0),rootRho*u/rootK-x[i]*x[i]);
+            const Scalar k = coefficients.kappa[i], u = std::abs(x[i]);
+            if (k == 0)
+            {
+                if (x[i] != 0)
+                    result[i] = std::numeric_limits<Scalar>::infinity();
+                continue;
+            }
+            const Scalar rootK = std::sqrt(k);
+            if (rootK * u <= rootRho)
+                result[i] =
+                    std::max(Scalar(0), rootRho * u / rootK - x[i] * x[i]);
         }
         return result;
     }
