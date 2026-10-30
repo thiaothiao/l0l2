@@ -178,6 +178,12 @@ weaken checks or add exclusions merely to hide missing documentation.
 
 ## Static analysis and coverage
 
+Formatting uses `.clang-format` and clang-format 18 (CI pins 18.1.8). Run
+`python tools/check_format.py` for changes against HEAD, or pass `--base REV`
+for a branch comparison. CI checks changed C++ lines; `--all` audits legacy
+formatting too. Fix touched lines before completion without reformatting
+unrelated code. See the quality guide for CMake targets and editor setup.
+
 Follow [tools/quality.md](tools/quality.md) for dependency setup and commands.
 Cppcheck uses `L0L2_ENABLE_CPPCHECK=ON` with Ninja/Makefiles and the `cppcheck`
 target. GCC/gcovr coverage uses `L0L2_ENABLE_COVERAGE=ON` and the `coverage`

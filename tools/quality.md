@@ -1,4 +1,41 @@
-# Static analysis and native test coverage
+# Formatting, static analysis and native test coverage
+
+## Formatting enforcement
+
+Install `clang-format==18.1.8` with pip, then run:
+
+```sh
+python tools/check_format.py
+python tools/check_format.py --base origin/main
+python tools/check_format.py --all
+```
+
+The first command checks staged/unstaged changes against HEAD and new untracked
+C++ sources. A base revision checks branch changes; use your actual base branch
+name. `--all` audits every project C++ source, including existing formatting
+debt. Checks use `.clang-format`, print suggested diffs, and never write source
+files. The formatter can adjust surrounding syntax when formatting a changed
+line. Deleted lines alone are not checked. Tool failures fail the check.
+
+CI pins 18.1.8 and checks changed lines on pushes and pull requests. Existing
+formatting outside those changes is not a clean full-repository baseline.
+To prevent merging failing changes, make the `formatting` job a required status
+check in the repository's branch protection/ruleset; the workflow alone does
+not configure repository hosting permissions.
+
+For CMake, enable `-DL0L2_ENABLE_FORMAT=ON` and run the `format-check` or
+`format-check-all` target. `L0L2_FORMAT_BASE` selects the comparison revision;
+`L0L2_CLANG_FORMAT_EXECUTABLE` selects the executable. Both targets are optional
+and leave normal builds unchanged.
+
+Apply formatting to selected files with `clang-format -i path/to/file.hpp` and
+review the diff. To format only edited lines, use the matching LLVM
+`git-clang-format` tool or an editor's modified-lines formatting action.
+In VS Code with the Microsoft C/C++ extension, select its formatter, set
+`C_Cpp.clang_format_style` to `file`, point `C_Cpp.clang_format_path` to version
+18, and enable `editor.formatOnSave` (optionally with
+`editor.formatOnSaveMode: modificationsIfAvailable`). Keep personal editor
+paths out of tracked settings.
 
 Normal Release builds are unchanged. Both checks use optional, separate CMake
 builds and are also configured in `.github/workflows/quality.yml`.

@@ -7,6 +7,9 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Pinned clang-format 18 checks for changed C++ lines in CI, local read-only
+  formatting checks, and optional CMake formatting targets.
+
 - Debug assertions for simplex pivot selection, BCR regime transitions and
   coordinate-descent worker dimensions, preserving runtime error handling.
 
