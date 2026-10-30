@@ -326,9 +326,10 @@ namespace l0l2::linearmodel::leastsquares
          * @param beta Construction ridge.
          * @param delta Fixed nonnegative threshold.
          * @param options Contraction, target perturbation and numerical/work controls.
+         * @param persistentWorkspace Optional caller-owned inner state; target/model identity checks still govern warm reuse.
          * @return Actual retained models, scoped bounds and honest completion metadata.
          */
-        OTRResult<Scalar> solve(const Matrix<Scalar>& data,const Vector<Scalar>& targets,Scalar beta,Scalar delta,OTROptions<Scalar> options={}) const
+        OTRResult<Scalar> solve(const Matrix<Scalar>& data,const Vector<Scalar>& targets,Scalar beta,Scalar delta,OTROptions<Scalar> options={},typename Inner::Workspace* persistentWorkspace=nullptr) const
         {
             detail::validateData(data,targets);detail::validateRidgeBeta(beta);
             if(!std::isfinite(delta) || delta<0 || !std::isfinite(options.extraRidge) || options.extraRidge<0 ||
@@ -363,7 +364,8 @@ namespace l0l2::linearmodel::leastsquares
             }
             if(lambda.size()!=Index(result.domain.atoms.size()) || std::abs(lambda.sum()-1)>Scalar(1e-6)) throw std::invalid_argument("invalid OTR initial coefficients");
             const OTRInnerProblem<Scalar> problem{data,targets,beta,delta,options.extraRidge};
-            typename Inner::Workspace workspace;
+            typename Inner::Workspace localWorkspace;
+            auto& workspace=persistentWorkspace?*persistentWorkspace:localWorkspace;
             if(options.retainWBCandidates)
                 for(Index j=0;j<=result.domain.importedQ.cols();++j)
                     {

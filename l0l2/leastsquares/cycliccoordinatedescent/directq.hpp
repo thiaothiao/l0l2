@@ -475,13 +475,15 @@ namespace l0l2::linearmodel::leastsquares
          * @param targets Original finite targets.
          * @param warm Optional previous result; model/data changes invalidate
          * its numerical state.
+         * @param initial Optional primal-only seed for a changed target; all residuals and certificates are recomputed.
          * @return Owned detailed solve result, including a nonrigorous dual
          * estimate.
          */
         Result solve(const Matrix<Scalar> &data, const Vector<Scalar> &targets,
-                     const Result *warm = nullptr) const
+                     const Result *warm = nullptr,const Vector<Scalar>* initial=nullptr) const
         {
             detail::validateData(data, targets);
+            if(initial && (initial->size()!=data.cols() || !initial->allFinite())) throw std::invalid_argument("invalid direct-q initial point");
             Matrix<Scalar> A = data;
             Vector<Scalar> b = targets;
             if (m_Param.withIntercept)
@@ -500,7 +502,8 @@ namespace l0l2::linearmodel::leastsquares
                 result.coefficients = coefficients;
                 result.modelVersion = version;
                 Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
-                if (warm && !forceRidge && (warm->modelVersion == version || m_Param.allowChangedModelWarmStart) &&
+                if(initial && !forceRidge) x=*initial;
+                else if (warm && !forceRidge && (warm->modelVersion == version || m_Param.allowChangedModelWarmStart) &&
                     warm->coefficients.dataIdentity ==
                         coefficients.dataIdentity &&
                     warm->solution.x.size() == A.cols() &&
