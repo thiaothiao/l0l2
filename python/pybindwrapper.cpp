@@ -373,5 +373,10 @@ PYBIND11_MODULE(l0l2, mainmodule)
     l0l2::python::bindSolverOTRDouble(m);
     l0l2::python::bindSolverBBFloat(m);
     l0l2::python::bindSolverBBDouble(m);
+#ifdef L0L2_HAS_CARDINALITY
+    l0l2::python::bindCardinalityCommon(m);
+    l0l2::python::bindCardinalityFloat(m);
+    l0l2::python::bindCardinalityDouble(m);
+#endif
     mainmodule.attr("__version__") = l0l2::metadata::libVersion;
 }

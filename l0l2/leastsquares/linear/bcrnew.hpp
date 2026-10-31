@@ -469,6 +469,25 @@ namespace l0l2::linearmodel::leastsquares
         Result fit(const Matrix<Scalar> &data,
                    const Vector<Scalar> &targets) const
         {
+            return fitObserved(data, targets, [](const Segment &) {});
+        }
+
+        /** @brief Stream accepted traversal segments before continuation
+         * finishes.
+         * @param data Finite sample-by-feature design.
+         * @param targets Finite sample targets.
+         * @param accepted Synchronous const-segment callback, including
+         * relocations. Endpoint evaluations and canonical xi coordinates are
+         * finalized in the returned result. Callback exceptions propagate; the
+         * callback must not reenter this solve.
+         * @return Ordinary continuation result, including partial status.
+         * @tparam Accepted Concrete segment consumer.
+         */
+        template <class Accepted>
+        Result fitObserved(const Matrix<Scalar> &data,
+                           const Vector<Scalar> &targets,
+                           Accepted accepted) const
+        {
             detail::validateData(data, targets);
             if (m_Param.cancellation.stop_requested())
             {
@@ -558,6 +577,10 @@ namespace l0l2::linearmodel::leastsquares
                                       ? (tau == 1 ? Scalar(0) : zeroDelta)
                                       : m_Param.delta;
             Result result;
+            auto appendSegment = [&](Segment segment) {
+                result.segments.push_back(std::move(segment));
+                accepted(result.segments.back());
+            };
             result.beta = m_Param.beta;
             result.extraRidge = m_Param.extraRidge;
             result.coefficients = coefficients;
@@ -652,9 +675,8 @@ namespace l0l2::linearmodel::leastsquares
                                 result.status = Status::NumericalFailure;
                             else
                             {
-                                result.segments.push_back({result.solution,
-                                                           terminal, residual,
-                                                           true});
+                                appendSegment({result.solution, terminal,
+                                               residual, true});
                                 result.solution = terminal;
                                 ++result.relocations;
                             }
@@ -714,7 +736,7 @@ namespace l0l2::linearmodel::leastsquares
                 return result;
             }
             if (tau == -1 && m_Param.delta < 0 && delta > 0)
-                result.segments.push_back(
+                appendSegment(
                     {solution(x, 0), result.solution, validate(x, delta)});
             std::vector<int> old(n, tau == 1 ? 5 : 0);
             std::vector<State> workerStates(m_Param.workers);
@@ -1068,14 +1090,13 @@ namespace l0l2::linearmodel::leastsquares
                         auto destination = solution(cell.destination, delta);
                         if (relocate)
                         {
-                            result.segments.push_back(
+                            appendSegment(
                                 {result.solution, destination, residual, true});
                             ++result.relocations;
                         }
                         auto endpoint = solution(cell.endpoint, newDelta);
-                        result.segments.push_back(
-                            {relocate ? destination : result.solution, endpoint,
-                             residual});
+                        appendSegment({relocate ? destination : result.solution,
+                                       endpoint, residual});
                         result.solution = endpoint;
                         x = cell.endpoint;
                         delta = newDelta;
@@ -1121,7 +1142,7 @@ namespace l0l2::linearmodel::leastsquares
                     break;
                 }
                 auto end = solution(next, nextDelta);
-                result.segments.push_back({result.solution, end, residual});
+                appendSegment({result.solution, end, residual});
                 result.solution = end;
                 x = std::move(next);
                 delta = nextDelta;

@@ -1,0 +1,503 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{Cardinality-indexed cooperative sparse full path\\Mathematical results and algorithms}
+\author{Codex project handoff for Mamadou THIAO}
+\date{31 October 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Compute the original sparse ridge-regression path at fixed beta by cooperation
+between ridge-side and zero-side searches. Relaxation continuation seeds
+support lines and lower bounds; integer-slope concavity, handshake geometry,
+ridge growth and resumable branch-and-bound certify unresolved intervals.
+This handoff accompanies the earlier BCR/WBCR/OTR, continuation, saddle and
+branch-and-bound documents. It specifies one representative per optimal
+segment, not enumeration of every tied original minimizer.
+\end{abstract}
+\paragraph{Replacement specification.}
+This document supersedes the earlier Cooperative sparse fullpath handoff of
+the same kind. Use this pair as the current full-path specification. It retains
+the relaxation, branch-and-bound and zero-overhead observation contracts and
+adds the cardinality vector, Unknown state, optional completion policy and
+thread-pool interval execution. Version one certifies the value path without
+requiring enumeration of all tied cardinalities.
+
+\tableofcontents
+\section{Target and exact support-line representation}
+Fix \(\beta>0\), use \(\rho=\beta\delta^2\ge0\), and define
+\[
+ f(x)=\|Ax-b\|^2+\beta\|x\|^2,\qquad
+ P_\rho(x)=f(x)+\rho\|x\|_0,\qquad V(\rho)=\min_xP_\rho(x).
+\]
+With a free intercept, center A and b once, reconstruct the intercept from
+means, and apply the formulas below to centered data. Do not penalize the
+intercept or count it in cardinality.
+For a support I let
+\[
+ x_I^R=(A_I^\top A_I+\beta I)^{-1}A_I^\top b,\quad
+ C_I=\|b\|^2-b^\top A_I(A_I^\top A_I+\beta I)^{-1}A_I^\top b.
+\]
+Embed x-I with zeros elsewhere. For the empty support, C equals squared
+norm of b. Then
+\[
+ \boxed{V(\rho)=\min_{I\subseteq\{1,\ldots,n\}}(C_I+\rho|I|).}
+\]
+To verify equality, each support line is at least the original objective
+at its restricted ridge point; conversely use the actual support of an
+original minimizer and restricted optimality. A refit with exact zero entries
+can be registered under its actual smaller support; refitting that reduced
+support preserves its solution and cost.
+Put \(C_j=\min_{|I|=j}C_I\), including paid supports. Thus
+\(V(\rho)=\min_{0\le j\le n}(C_j+j\rho)\).
+
+\begin{proposition}[Affine geometry and monotonicity]
+V is continuous, nondecreasing, concave and piecewise affine, with slopes
+in \(\{0,\ldots,n\}\) and at most n+1 positive-length pieces. Every original
+minimizer is a restricted ridge point. Between breakpoints the minimizer
+set is constant; multiple supports with the same best line may remain tied.
+For \(a<b\), minimizers x-a and x-b satisfy
+\[
+ k_b\le k_a,\quad f(x_b)\ge f(x_a),\quad
+ a(k_a-k_b)\le f(x_b)-f(x_a)\le b(k_a-k_b).
+\]
+\end{proposition}
+\begin{proof}
+The value is a finite lower envelope of affine lines. The slope drops at
+each genuine breakpoint. The inequalities follow by writing optimality at
+a and b and adding/subtracting. If cardinalities agree, the costs agree.
+The ridge restriction on a fixed actual support is strictly convex, so its
+stationary point is the unique restricted ridge solution.
+\end{proof}
+Supports need not be nested. It is f, not the coefficient squared norm
+separately, that is monotone. The number of pieces does not bound the work
+needed to certify them polynomially.
+
+\section{Endpoint certificates and continuation seeding}
+Let \(x^R=(A^\top A+\beta I)^{-1}A^\top b\),
+\(r=\|x^R\|_0\), and \(C_R=f(x^R)\). If r is positive, baseline BCR
+certifies at least
+\[
+ 0\le\rho\le\rho_R:=\beta\min_{i:x_i^R\ne0}|x_i^R|^2:
+ \qquad V(\rho)=C_R+r\rho.
+\]
+It also certifies zero for
+\[
+ \rho\ge\rho_0:=\|A^\top b\|_\infty^2/\beta,
+ \qquad V(\rho)=\|b\|^2.
+\]
+These are sufficient endpoint ranges, not necessarily maximal original
+plateaus. If \(A^\top b=0\), zero is optimal everywhere and the path is
+trivial. Tighter relaxations or cheap branch-and-bound can extend the ranges.
+
+\paragraph{Continuation-first strategy.}
+Before global interval refinement, traverse one or several fixed-model
+BCR/WBCR/OTR relaxation paths from either end. Publish incrementally:
+supports and ridge refits, lower values/certificates, contact gaps, breakpoints,
+relocation events, candidate handshake parameters and reusable solver state.
+Finite endpoint ranges suffice; the zero tail is stored symbolically.
+The initial pass may return a partial path and still be useful. An alternative
+scheduler interleaves continuation and original-problem certification.
+Optimized curvature updates do not automatically produce one affine
+relaxation path; distinguish fixed-model segments and separate point solves.
+
+\section{Shared line and intercept bounds}
+For registered actual candidates, define
+\[
+ U(\rho)=\min_{I\text{ registered}}(C_I+|I|\rho)\ge V(\rho).
+\]
+Any valid lower sample \(L_a\le V(a)\) gives
+\[
+ C_j\ge L_a-ja.
+\]
+Maintain \(\underline C_j\) as the maximum of such information and other
+valid bounds, and \(\overline C_j\) from registered size-j support costs.
+Missing upper information is infinity. Then
+\[
+ \min_j(\underline C_j+j\rho)\le V(\rho)\le U(\rho).
+\]
+For samples at a and b, concavity gives the additional chord lower bound
+\[
+ V((1-t)a+tb)\ge(1-t)L_a+tL_b,\quad0\le t\le1.
+\]
+The least concave majorant of sampled lower values is also a lower bound
+on their sampled interval. Take maxima of independent valid lower bounds.
+Do not extrapolate a chord outside that interval.
+
+Only the lowest cost for each cardinality matters for the global upper
+envelope; retain other supports separately for node-specific compatibility,
+warm starts and candidate generation. A registered support need not be
+globally optimal to give a valid upper line.
+
+\section{Handshake tests and certified interval resolution}
+Suppose lines \(\ell_L=C_L+k_L\rho\) and \(\ell_R=C_R+k_R\rho\)
+are globally optimal at a and b respectively, with \(a<b\), \(k_L>k_R\).
+Their intersection lies in \([a,b]\):
+\[
+ t=\frac{C_R-C_L}{k_L-k_R},\quad h=\ell_L(t)=\ell_R(t).
+\]
+If \(V(t)=h\), concavity and the two upper lines certify
+\[
+ V=\ell_L\text{ on }[a,t],\qquad V=\ell_R\text{ on }[t,b].
+\]
+The proof squeezes V between each line and the chord joining its certified
+endpoint to the certified intersection. If a candidate lies strictly below h
+at t, the proposed adjacency is disproved. Its actual refitted cardinality
+j must obey \(k_R<j<k_L\): a line with slope outside that range would
+contradict one certified endpoint. It need not yet be globally optimal at t.
+If a point solve certifies a new optimum at t, split into two certified-endpoint
+subproblems. If \(k_L-k_R=1\), no intermediate slope exists, and the
+intersection resolves the interval without another optimization query.
+Equal-slope certified endpoint lines coincide and certify the intervening
+interval by the same chord argument.
+
+At a genuine transition,
+\[
+ C_R-C_L=\rho_*(k_L-k_R),\quad k_L-k_R\ge1.
+\]
+Publish parameter and delta, value, cardinality drop, cost exchange, contact
+and certificate gaps, exclusions and certified adjacent segments. Multiple
+lines can meet; intermediate slopes may be optimal only at that single point.
+
+\section{Tracking the next intersection}
+From a current certified line \(C_k+k\rho\) toward larger rho, for each
+possible next slope \(j<k\), maintain
+\[
+ \frac{\underline C_j-C_k}{k-j}\le
+ \rho_{k,j}=\frac{C_j-C_k}{k-j}\le
+ \frac{\overline C_j-C_k}{k-j}.
+\]
+Intersect with the unresolved parameter range. The lines need not actually
+be adjacent, so these are prospective crossings. As long as every competing lower
+line is at least the current line, that line is certified optimal. Higher
+slopes are excluded ahead by its known optimality at the starting point.
+For the reverse direction use the same crossing equation with interval
+arithmetic and sign-aware division. Do not reuse forward inequalities with
+negative denominators unchanged.
+
+Certified surrounding solutions imply possible intermediate slopes and
+costs satisfy \(k_R\le j\le k_L\), \(C_L\le C_j\le C_R\) whenever
+that line is optimal there. Such cost upper restrictions concern potentially
+active lines, not every support. A bound excluding a slope applies to that
+interval, not globally to all parameters.
+
+\section{Ridge geometry and branch information}
+With \(H=A^\top A+\beta I\),
+\[
+ f(x)=C_R+(x-x^R)^\top H(x-x^R)\ge C_R+\beta\|x-x^R\|^2.
+\]
+For node N=(L,F,Z), a paid support of size j must exclude Z and at least
+\(r_j=|L|-(j-|F|)\) entries of L, for \(|F|\le j\le|F|+|L|\).
+Sorting \(|x_i^R|^2\) over L increasingly gives
+\[
+ C_{N,j}\ge C_R+\beta\left(\|x_Z^R\|^2+
+                   \sum_{r=1}^{r_j}|x^R_{L,(r)}|^2\right).
+\]
+Ridge on all allowed coordinates F union L can strengthen the reference
+and costs. Use factorization solves and cached exclusion costs.
+If a possible next cardinality is j below k and its breakpoint is at most b,
+the handshake gives \(C_j\le C_k+b(k-j)\). Combining this budget with
+ridge-growth lower bounds can reject supports/nodes for that transition.
+
+Node-specific certified samples \(l_N(a)\) imply
+\(C_{N,j}\ge l_N(a)-ja\). Global lower intercepts also apply to every
+node support. Thus
+\[
+ l_N(\rho)=\max\{l_N^{\rm inherited}(\rho),
+ l_N^{\rm relaxation}(\rho),
+ \min_{j\in J_N}(\underline C_{N,j}+j\rho)\}
+\]
+is valid with consistent target/offset evidence. Prune at rho if
+\(l_N(\rho)\ge U(\rho)\). Interval pruning requires this throughout
+the stated interval. Piecewise-affine bounds permit verification on a common
+finite refinement of all breakpoints/endpoints; include every crossing needed
+to identify the active max/min expressions. Never infer interval pruning
+from one point or just the two outer endpoints without such an argument.
+
+\section{Relaxation gaps and candidate heuristics}
+At a query, let R be the relaxation primal value at x, L a valid lower bound,
+and \(P_\rho(x)\) the original value. Then
+\[
+ P_\rho(x)-L=[P_\rho(x)-R]+[R-L],
+\quad P_\rho(x)-R=\sum_{i:x_i\ne0}
+ (\sqrt\rho-\sqrt{\kappa_i}|x_i|)_+^2.
+\]
+These formulas assume no added ridge perturbation and matching constants.
+Large inner gap suggests refinement; large contact gap suggests curvature
+improvement, support trials or branching. Compare the incumbent U to L,
+and candidate handshake height h to both, to confirm/refute adjacency.
+
+Before binary branching, try bulk deletion and ridge refits toward larger
+rho, and bulk activation/refits toward smaller rho. Larger allowed supports
+cannot increase ridge cost. For adding one coordinate i to support I,
+\[
+ C_I-C_{I\cup\{i\}}=
+ \frac{(A_i^\top(b-A_Ix_I^R))^2}
+ {\|A_i\|^2+\beta-A_i^\top A_I(A_I^\top A_I+\beta I)^{-1}A_I^\top A_i}.
+\]
+Rank individual additions by this exact gain; group gains are not additive.
+Retain every useful discovered support even if not competitive at the current
+rho. Bulk trials are candidate generation, not permanent fixing without proof.
+Default binary branching chooses the undecided nonzero coordinate with the
+largest contact-gap term. At exact zero its term is zero. Include deterministic
+ties and complete fallback branching if all terms vanish but the node is unresolved.
+
+\section{Relocation events and perturbations}
+For the exact biconjugate at fixed rho,
+\[
+ \arg\min P_\rho^{**}=\operatorname{conv}(\arg\min P_\rho).
+\]
+One proof uses affine separation: if y lies outside that convex hull, choose
+a with \(a^\top y>\max_{x\in\arg\min P}a^\top x=M\). Coercivity implies
+\(\min(P-\epsilon a^\top x)=\min P-\epsilon M+o(\epsilon)\).
+The resulting affine minorant strictly separates y from the minimum of
+\(P^{**}\). The opposite inclusion follows from convexity and the constant
+minorant equal to min P. Hence flat faces can connect competing original
+supports at a handshake. Interior points generally are not original minimizers.
+For weaker relaxations relocation is only a discovery event: extract and
+refit support patterns and test contact/lower bounds. Support changes need
+not be nested, and relocation is not required for every original transition.
+
+Retain unperturbed relaxations as reference. Optional extra ridge can enforce
+uniqueness and remove flat relocation segments, hiding useful geometry.
+Record perturbation identity; a raised perturbed minimum is not automatically
+an original lower bound. Require an explicit correction or unperturbed
+verification. Domain contraction is a different approximation and remains
+governed by its own domain-scoped certificates.
+
+
+\section{Cardinality-indexed geometry and certification}
+Maintain n+1 records, indexed by actual solution cardinality k. Candidate
+support lines, their intercept bounds and scoped proof records are shared
+between all workers. This vector is a view of the support registry, not a
+replacement for alternative supports required by restricted nodes.
+
+\paragraph{Actual cardinality versus paid support size.}
+The earlier quantities \(C_k\) are minima over paid size-k supports and remain
+valid for lower-bound geometry. A restricted ridge refit may have fewer than
+k nonzeros. Such a refit is registered at its actual cardinality, never as a
+size-k solution. In particular, at rho zero a paid line can touch V without
+providing an actual size-k minimizer. To describe actual activity precisely,
+let \(D_k\) be the minimum f among restricted ridge points having exactly k
+nonzeros, with infinity if none exist. There are finitely many such points;
+every original minimizer is one of them. Thus
+\[
+ V(\rho)=\min_k(D_k+k\rho),\qquad C_k\le D_k.
+\]
+Actual-cardinality activity is
+\[
+ I_k=\{\rho\ge0:D_k+k\rho=V(\rho)\}.
+\]
+When \(D_k\) is infinite, \(I_k\) is empty. For finite \(D_k\) it is empty, a closed bounded interval (possibly a singleton), or an unbounded
+closed interval. Indeed it is the intersection of the half-lines
+\(D_k+k\rho\) less than or equal to \(D_j+j\rho\). Any lower bound on \(C_k\) is also
+valid for \(D_k\); an upper witness for \(D_k\) must have actual cardinality k.
+The distinction avoids falsely certifying cardinalities at rho zero.
+
+\begin{proposition}[Localization by certified endpoints]
+Suppose \(x^-\) and \(x^+\) are globally optimal at a less than b, with
+cardinalities \(k_-\) greater than \(k_+\). Every strictly intermediate
+cardinality k has its entire activity inside [a,b].
+\end{proposition}
+\begin{proof}
+Monotonicity gives cardinality at least \(k_-\) for every minimizer before a,
+and at most \(k_+\) for every minimizer after b. This excludes k outside [a,b].
+\end{proof}
+Write the endpoint costs as \(c_-\) and \(c_+\) and let
+\[
+ t=\frac{c_+-c_-}{k_--k_+},\qquad h=c_-+k_-t=c_++k_+t.
+\]
+For a strictly intermediate k, endpoint optimality gives
+\[
+ D_k\ge\max\{c_-+(k_--k)a,\ c_+-(k-k_+)b\}.
+\]
+If k is active at z in [a,b], then
+\[
+ D_k\le\min\{c_-+(k_--k)z,\ c_+-(k-k_+)z\}\le h-kt.
+\]
+These bounds combine with relaxation and ridge-growth information. For
+potentially active k, monotonicity also yields \(c_-\) less than or equal to
+\(D_k\) less than or equal to \(c_+\). The corresponding restrictions are scoped
+to potentially active lines, not arbitrary candidate supports.
+
+\begin{proposition}[Global exclusion at a proposed handshake]
+Let a valid intercept lower bound satisfy \(\underline D_k\) plus k-t greater than h,
+where \(k_+\) less than k less than \(k_-\). Then \(I_k\) is empty globally.
+If the inequality is non-strict, activity is possible only at t.
+\end{proposition}
+\begin{proof}
+At rho less than t, subtract the left endpoint line from the lower line:
+\[
+ (\underline D_k+k\rho)-(c_-+k_-\rho)
+ =(\underline D_k+kt-h)+(k-k_-)(\rho-t).
+\]
+The second term is strictly positive. For rho greater than t compare with
+the right line; the corresponding product (k-\(k_+\))(rho-t) is positive.
+At t strict separation excludes activity; equality leaves only t possible.
+Since both endpoint lines are feasible upper bounds, these comparisons apply
+globally. No claim that the proposed handshake is already certified is needed.
+\end{proof}
+If a candidate actually attains h with cardinality k and the lower bound on
+V(t) also equals h, it is globally optimal there. If its intercept also equals
+h-kt, comparison with the two endpoint lines proves its activity is precisely
+the singleton [t,t]. Without a witness, equality of a lower bound is not an
+existence certificate. Exclusion on the closed [a,b] is global for intermediate
+k; exclusion only on its interior leaves possible endpoint ties.
+
+\section{Vector states and version-one termination}
+\begin{longtable}{p{0.23\textwidth}p{0.69\textwidth}}
+\textbf{State} & \textbf{Meaning}\\\hline
+Initial & No dedicated investigation yet; inherited bounds may exist.\\
+InProgress & Unresolved information still matters to value-path certification.\\
+Solved & An actual-cardinality witness and its complete activity domain are certified.\\
+SolvedEmpty & A proof excludes this actual cardinality for every rho nonnegative.\\
+Unknown & Presence is undecided, but resolving it is unnecessary for the certified path.\\
+\end{longtable}
+An activity domain may have positive length, be a singleton handshake, or be
+empty. Absence of a discovered solution never proves SolvedEmpty. Several
+records may share one handshake. A provisional candidate and locally certified
+activity are stored even before Solved is justified. Numerical proximity is
+not exact equality; retain brackets and arithmetic guarantee metadata.
+
+Whenever one or several solutions are explicitly discovered, register all
+of their actual cardinalities immediately. Version one never forces searches
+solely to find additional tied cardinalities. Keep their feasible handshake
+locations and intercept bounds as Unknown when their uncertainty cannot affect
+the already certified value path. Uncertified open parameter regions cannot
+be hidden by relabelling their records Unknown.
+
+The stopping condition is coverage of [0,infinity) by certified original
+optimal segments and handshake points, with an optimal representative at every
+parameter and the symbolic zero tail. It is not that every vector element
+must be Solved or SolvedEmpty. Return two separate indicators:
+\begin{verbatim}
+path_complete
+cardinality_classification_complete
+\end{verbatim}
+The first may be true while the second is false. A budget-limited incomplete
+path remains explicitly partial. Optional future cardinality-completion
+strategies may resolve Unknown entries after path completion; version one's
+NoCardinalityCompletion performs no such search. Discoveries from ordinary
+path work are always retained independently of that optional strategy.
+
+\section{Parallel certified-interval refinement}
+Certified solutions at ordered parameters split the unresolved domain into
+interval tasks. Each task owns its interior and records both endpoints; shared
+boundary ties are merged. Strictly intermediate cardinalities localize to the
+corresponding interval. Endpoint cardinalities and their activity endpoints
+remain shared records, not independently overwritten worker state.
+
+A new certified interior optimum splits a task into two children which can
+run concurrently. A feasible candidate alone can improve the global upper
+envelope but cannot establish certified child endpoint assumptions. Tasks
+exchange candidates, lower bounds, intercept restrictions and exclusions
+through the common coordinator. Scope checks remain necessary even for
+results obtained in disjoint parameter regions.
+
+When only a few interval tasks remain, parallelize independent support refits,
+relaxation queries or branch nodes under one concurrency budget. Parallel
+execution preserves the mathematical algorithm if every committed certificate
+is sound, no unresolved region is lost, and termination checks include in-flight
+work needed for coverage. It supplies no polynomial-time guarantee. Once the
+path is certified, cancel redundant tasks cooperatively and retain all accepted
+results; do not wait for optional cardinality enumeration in version one.
+
+\section{Cooperative algorithm and completeness scope}
+\begin{enumerate}
+\item Seed endpoint lines and certified ranges. Optionally run continuation
+first, publishing all useful intermediate information immediately.
+\item Maintain a shared registry of supports, lines, samples, intercept bounds,
+interval proofs, relocations and resumable node states.
+\item Ridge and zero workers track inward with the same geometry service.
+Schedule candidate intersections, relocation queries and unresolved-gap tasks.
+\item Run budgeted relaxations, bulk support trials and branch-and-bound.
+Publish improved candidates/certificates without waiting for a task to finish.
+\item Propagate bounds, recompute intersections, certify segments, prune scoped
+branches and retarget/cancel redundant tasks while preserving partial work.
+\item Finish when every finite interval is resolved to the requested guarantee;
+store the zero tail symbolically. Otherwise return a partial path with all
+unresolved intervals and bound evidence.
+\end{enumerate}
+Exact point-oracle intersection refinement discovers finitely many active
+slopes; an upper bound on path pieces is not a practical point-solver complexity
+bound. Cheap endpoint branch-and-bound is a budgeted heuristic expectation.
+Full certification requires sound point/node bounds, complete search when
+necessary and valid numerical comparison. Fixed tolerances produce an
+approximate path with breakpoint uncertainty intervals, not exact algebraic
+breakpoints. Version one returns one representative per certified segment,
+retaining but not exhaustively enumerating tied supports.
+
+\section{Observable progress and geometric replay}
+The horizontal plotting coordinate is \(\rho\), not \(\delta\) or the
+continuation parameter \(\xi\). Thus support lines remain straight with
+integer slopes. Computational progress is a separate discrete clock m,
+counting coordinator-accepted events. Display \(\delta=\sqrt{\rho/\beta}\)
+as auxiliary information. Never confuse the relaxation trajectory with the
+original value envelope.
+
+Let \(\mathcal I_m\) contain the candidates known after event m. Let
+\(L_m\) aggregate only valid lower information available then, with its
+parameter domains respected. Define
+\[
+ U_m(\rho)=\min_{I\in\mathcal I_m}(C_I+|I|\rho),\qquad
+ L_m(\rho)\le V(\rho)\le U_m(\rho).
+\]
+If information is retained for an unchanged target, adding candidates can
+only decrease \(U_m\), and taking maxima with new valid lower bounds can
+only increase \(L_m\) on their domains. Consequently the uncertainty band
+shrinks pointwise wherever both bounds exist. Numerical estimates are
+separate overlays and do not inherit these certified inequalities. Changes
+to arithmetic enclosures must retain earlier valid bounds or explicitly
+record replacement/invalidation; silently relaxing a displayed bound defeats
+this monotonic-history interpretation.
+
+\begin{proposition}[Faithful event replay]
+Suppose the initial state is recorded, each accepted event contains all data
+needed by a deterministic state transition, dependencies precede their use,
+and no accepted state-changing event is missing. Replaying the first m events
+reconstructs the same observable registry and scoped geometric evidence
+as at event m of the recorded run.
+\end{proposition}
+\begin{proof}
+Both processes start at the recorded initial state. Equality of states before
+an event and equality of the event imply equality after the deterministic
+transition. Induction proves the assertion. This does not imply that a fresh
+parallel optimization run generates the same events or timings.
+\end{proof}
+
+\paragraph{Animation semantics.}
+Thin gray lines represent candidates; the blue lower envelope of those
+lines is the original upper bound. Orange represents certified lower bounds,
+with the intervening region shaded. Thick green portions denote certified
+optimal segments. Proposed handshakes are hollow purple markers, certified
+ones filled green markers, and refuted proposals crossed markers. Use line
+styles, marker shapes and labels in addition to color. A proposed intersection
+is not a certified breakpoint. Refutation is accompanied by a candidate line
+strictly below its proposed height. Certification includes the scoped proof
+that resolves the adjoining segments. A nonzero tolerance gap is labelled
+approximate, not exact.
+
+Relocations are marked at fixed rho with their relaxation identity; show their
+support changes in a separate panel. They are not original-path handshakes
+unless independent evidence certifies that interpretation. Two frontier
+markers display current tasks, not a claim that everything behind them is
+resolved. Plot the infinite zero tail with an arrow, not an artificial finite
+endpoint. During replay, reveal only information available in the selected
+event prefix; an optional exhaustive-reference overlay must be explicitly
+labelled and disabled by default.
+
+\paragraph{Observation algorithm.}
+For each accepted event, validate identity and scope, update the registry,
+update affected bound envelopes and proofs, then publish the committed
+observation. A viewer applies the same event order, refreshes the affected
+geometry, and permits inspection of support, slope, intercept, gaps and proof
+status. Observation supplies no additional optimality guarantee and does not
+replace the solver's certificate checks.
+
+\end{document}

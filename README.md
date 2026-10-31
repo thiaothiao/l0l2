@@ -35,6 +35,13 @@ The C++ `BCRNEW<Scalar>` solver adds fixed-anchor piecewise-affine continuation
 from zero or ridge, rank-aware singular regime solves, and optional parallel
 exhaustive boundary search. See [BCRNEW usage and status semantics](l0l2/leastsquares/linear/bcrnew.md).
 
+[`CardinalityPath<Scalar>`](l0l2/leastsquares/cardinality/README.md) certifies the
+original sparse value path in rho using exact arithmetic for binary inputs.
+It supports optional singleton-cardinality completion, serial or bounded pool
+execution, replay and resumable frontier checkpoints. Install Boost headers
+or run `python tools/fetch_cardinality_boost.py`; legacy-only builds can disable
+`L0L2_BUILD_CARDINALITY`. Python exposes `CardinalityPathf` and `CardinalityPathd`.
+
 [`BCRKSI<Scalar>` and `WBCRKSI<Scalar>`](l0l2/leastsquares/linear/ksi.md)
 share that engine, adding fixed-weight coefficients, optional extra ridge,
 explicit relocation, canonical xi queries and static solver backend policies.

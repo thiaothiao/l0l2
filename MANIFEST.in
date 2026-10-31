@@ -1,3 +1,4 @@
 include LICENSE README.md CHANGELOG.md
 recursive-include l0l2 *.hpp *.md
 recursive-include python *.cpp *.hpp *.md
+include tools/fetch_cardinality_boost.py

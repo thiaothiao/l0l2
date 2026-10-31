@@ -7,6 +7,16 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Cardinality-indexed original sparse full paths with exact binary-input
+  certificates, separate value/classification completion, optional singleton
+  completion, bounded interval thread pools, resumable budgets/cancellation,
+  recording/replay and target-checked frontier checkpoints. Includes float/double
+  Python bindings and independent exhaustive-support comparisons.
+- BCRNEW `fitObserved` streams accepted continuation and relocation segments
+  to original-target candidate refits without promoting numerical lower estimates.
+- Optional cardinality builds use Boost.Multiprecision headers; a checksum-pinned
+  bootstrap helper and a legacy-only build switch are provided.
+
 - Pinned clang-format 18 checks for changed C++ lines in CI, local read-only
   formatting checks, and optional CMake formatting targets.
 

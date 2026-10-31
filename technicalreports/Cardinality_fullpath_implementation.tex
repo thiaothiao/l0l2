@@ -1,0 +1,676 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,array,longtable}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Cardinality-indexed cooperative full-path engine\\C++20/Eigen algorithms and implementation handoff}
+\author{Project specification for Mamadou THIAO}
+\date{31 October 2026}
+\begin{document}
+\sloppy
+\maketitle
+\begin{abstract}
+Implement a cooperative ridge-side/zero-side original sparse path solver
+in the existing project. Reuse BCR/WBCR/OTR point/continuation engines and
+the corrected resumable branch-and-bound solver. Add shared affine geometry,
+support and proof registries, event propagation and interchangeable scheduling.
+Use concepts/templates/composition, no CRTP. This is a specification, not a
+claim that the actual repository was edited or C++ tests were executed.
+\end{abstract}
+\paragraph{Replacement specification.}
+This document supersedes the earlier Cooperative sparse fullpath handoff of
+the same kind. Use this pair as the current full-path specification. It retains
+the relaxation, branch-and-bound and zero-overhead observation contracts and
+adds the cardinality vector, Unknown state, optional completion policy and
+thread-pool interval execution. Version one certifies the value path without
+requiring enumeration of all tied cardinalities.
+
+\tableofcontents
+\section{Codex entry instructions and scope}
+Read \texttt{Cardinality\_fullpath\_mathematics.tex}. Use the
+previous direct-curvature, CCD, OTR/saddle and branch-and-bound handoffs and
+inspect the real repository instructions, solver APIs, Eigen conventions,
+build system and tests before changing code. The target is the original
+\(\min_x f(x)+\rho\|x\|_0\), with beta fixed, not merely a relaxation path.
+Keep unperturbed relaxations as reference and retain relocation events.
+Version one returns one representative per certified interval, breakpoint
+ties found so far, the zero tail, and unresolved interval metadata if incomplete.
+Do not claim enumeration of every tied global minimizer.
+
+
+\section{Primary cardinality vector and state machine}
+The primary public path view is a vector of n+1 CardinalityRecord objects.
+This is core solver state, not optional animation state. Keep support alternatives
+in the existing registry. All entries use actual nonzero cardinality; paid
+support intercept bounds may be reused as lower bounds, but paid size alone
+is never a solution witness (especially at rho zero).
+\begin{small}\begin{verbatim}
+enum class CardinalityStatus {
+  Initial, InProgress, Solved, SolvedEmpty, Unknown
+};
+struct CardinalityRecord {
+  CardinalityStatus status;
+  OptionalCandidate best_actual_candidate;
+  InterceptBounds intercept;
+  OptionalParameter query_rho;
+  ParameterRegion possible_activity;
+  CertifiedRegion certified_activity;
+  OptionalCertifiedInterval complete_activity;
+  ProofReferences evidence;
+  Version version;
+};
+std::vector<CardinalityRecord> cardinalities; // n + 1
+\end{verbatim}\end{small}
+These are schematic project-adapted types. Store the objective as intercept
+plus integer slope times rho, not a stale single value. Intercept bounds and
+activity regions carry scope, uncertainty and source. Partial certified regions
+may be a collection; complete actual activity is an interval or singleton,
+with infinity explicitly represented for the zero tail. Unknown retains bounds,
+possible handshake points and any candidates. SolvedEmpty requires a global
+exclusion proof; it does not imply knowledge of the exact restricted intercept.
+A lower bound on paid C-k can serve as a lower bound on actual D-k. An upper
+candidate must have actual size k after refitting and canonicalizing zeros.
+
+At a committed discovery, update every explicitly found cardinality, including
+multiple solutions in one event. Candidate discovery alone is not Solved.
+Certify its full activity using endpoint geometry and bounds when possible;
+otherwise retain provisional fields and appropriate status. Once the value
+path is covered, remaining entries become Unknown only after confirming that
+their uncertainty cannot invalidate coverage. Solved and SolvedEmpty are
+terminal for a fixed target and valid exact evidence; changing the target
+requires new records. Unknown may later become InProgress under an enabled
+completion strategy, then Solved or SolvedEmpty. Preserve all proof provenance.
+
+\section{Completion policy extension without version-one search}
+\begin{small}\begin{verbatim}
+template<class P>
+concept CardinalityCompletionPolicy = requires(
+    P& policy, CompletionContext const& context) {
+  typename std::bool_constant<P::enabled>;
+  { policy.propose(context) } -> std::same_as<CompletionTasks>;
+};
+struct NoCardinalityCompletion {
+  static constexpr bool enabled = false;
+  CompletionTasks propose(CompletionContext const&) const;
+};
+// Normal path discovery updates are unconditional core work.
+if constexpr (CompletionPolicy::enabled) {
+  auto context = build_completion_context(snapshot);
+  enqueue(completion_policy.propose(context));
+}
+\end{verbatim}\end{small}
+This is static polymorphism through concepts/composition, no CRTP. The default
+builds no completion context, launches no tie-enumeration tasks and performs
+no optional bookkeeping in hot paths. It still maintains core vector entries
+and updates actual discoveries. Future policies can schedule fixed-handshake
+cardinality searches through the same executor and certificates. Keep their
+completion budget and stopping contract distinct from value-path completion.
+
+Do not use an unresolved-record counter as the version-one stop criterion.
+Maintain a certified coverage structure, with scoped interval proofs and an
+analytic zero tail. Stop successfully when it covers the full domain with
+representatives, even if Unknown entries remain. Set path-complete separately
+from cardinality-classification-complete; the latter requires every entry
+Solved or SolvedEmpty. Unknown is not a synonym for budget-exhausted unresolved
+value-path work. Return partial coverage if such work remains.
+
+\section{Thread-pool execution of disjoint parameter tasks}
+Provide concept-constrained SequentialExecution and ThreadPoolExecution using
+the same task contracts. An interval task contains endpoints and their certified
+line/proof IDs, allowable slope range, geometry version, priority, budget and
+cancellation token. Disjoint interiors permit concurrent refinement; shared
+endpoint records and singleton ties are merged by the coordinator.
+
+Dispatch algorithm:
+\begin{enumerate}
+\item Seed endpoint certificates, vector entries and initial unresolved tasks.
+\item Workers take immutable task snapshots, compute intersection geometry,
+run budgeted point solves and publish discoveries immediately.
+\item The coordinator checks scope and dependencies, merges candidates/bounds,
+updates vector records, and certifies or refutes proposed handshakes.
+\item Only a certified interior optimum creates two certified-endpoint child
+tasks. Use task ownership/version checks to avoid duplicate splitting.
+\item Propagate useful information globally, tighten each task's possible
+cardinalities, and cancel redundant tasks at numerical checkpoints.
+\item Test coverage, finalize statuses and return or suspend with unresolved
+work. Version one never waits for optional Unknown-cardinality searches.
+\end{enumerate}
+The coordinator owns mutable vector and geometry state. Worker-local CCD
+buffers, LP bases, factorizations and branch queues must not alias mutable
+state across threads. Read-only data can be shared. Use stable task/event IDs
+and dependency validation for stale results; stale geometry does not invalidate
+a feasible candidate for an unchanged target. Avoid a global lock around
+numerical work and prevent blocking waits that exhaust the pool when tasks
+spawn children. Work stealing or a central queue are interchangeable strategies.
+
+One global concurrency budget covers interval tasks, branch nodes, support
+trials and numerical-library parallelism. Do not let each interval launch a
+full private thread team. Use coarse tasks first and smaller independent work
+when interval parallelism decreases. Allow thresholds to avoid parallelizing
+work cheaper than scheduling. Priority policies can choose uncertainty, cost
+estimates or ridge/zero balancing. Scheduling affects speed and discovery order,
+not the validity of committed certificates. Optional animation is downstream
+of these essential coordinator messages and can be compiled out as specified.
+
+\section{Updated result contract, events and acceptance tests}
+Result includes the cardinality vector, certified representative segments,
+shared handshake records, unresolved value domains, zero tail, and the two
+completion flags. Append CardinalityUpdated, CardinalityExcluded and
+CardinalityUnknown events to the existing typed event schema, carrying old/new
+status, record version, witness IDs, activity domain and evidence. A handshake
+can reference many cardinalities; do not overwrite previously found ties.
+Disabled observation must not suppress core record updates or task messages.
+
+Required additional tests:
+\begin{enumerate}
+\item Three slopes meeting at one parameter: record discovered singleton
+cardinalities; leave undiscovered possibilities Unknown without extra solves.
+\item Strict intercept separation proves SolvedEmpty globally; equality alone
+leaves Unknown unless a witness or independent exclusion settles it.
+\item Paid-support ridge refits with zero coefficients, including rho zero,
+never create false actual-cardinality witnesses.
+\item Local exclusions become global only with valid localization or a global
+line-domination proof; preserve endpoint ties.
+\item A complete value envelope can return path-complete true and cardinality
+classification false; an uncovered interval prevents path-complete regardless
+of vector labels. No counter of Unknown entries blocks default termination.
+\item Multiple discoveries update all corresponding records. Default completion
+policy schedules no tasks and builds no optional contexts. A mock enabled
+policy uses the common queue and can refine Unknown without changing V.
+\item Concurrent disjoint tasks and shared boundaries merge without races,
+lost updates or double splitting; delayed results and cancellation retain
+valid discoveries and coverage. Check small completed runs against exhaustive
+support enumeration, including singleton activity.
+\item Respect a single concurrency budget; benchmark pool granularity and
+nested numerical threading. Check optional recording disabled against the
+instrumentation-free baseline as specified earlier.
+\end{enumerate}
+These tests are implementation requirements for Codex in the existing project,
+not claims that repository code has been executed during document generation.
+
+\section{Major components}
+\begin{enumerate}
+\item Support registry: deduplicated supports, ridge refits, actual cardinality,
+cost C, model identity and reusable factorization metadata.
+\item Affine geometry service: candidate lines, upper hull/envelope,
+integer-slope intercept bounds, certified samples/chords, intersections and
+interval certificates.
+\item Point-oracle adapters: relaxation point solves, continuation/relocation
+events, bulk support trials and resumable branch-and-bound.
+\item Cooperative coordinator: interval tasks, event consumption, two frontiers,
+retargeting, cancellation and completion tracking.
+\item Certificate/numerical policy: bounds with scope/provenance, arithmetic
+uncertainty, exact-versus-approximate path reporting.
+\end{enumerate}
+Build these around existing solver facilities, not duplicate objective kernels.
+
+\section{Static polymorphism and strategy contracts}
+\begin{small}\begin{verbatim}
+template<class Oracle, class Workspace>
+concept OriginalPointOracle = requires(
+    Oracle& o, Query const& q, QueryBudget const& b, Workspace& w) {
+  { o.advance(q, b, w) } -> std::same_as<PointProgress>;
+};
+
+template<class Policy>
+concept BranchingStrategy = requires(
+    Policy const& p, BranchContext const& ctx) {
+  { p.select(ctx) } -> std::same_as<BranchDecision>;
+};
+
+template<class Policy>
+concept BulkSupportStrategy = requires(
+    Policy& p, CandidateContext const& ctx) {
+  { p.propose(ctx) } -> std::same_as<SupportTrialBatch>;
+};
+
+template<class Policy>
+concept QueryScheduler = requires(
+    Policy& p, RegistrySnapshot const& state) {
+  { p.next(state) } -> std::same_as<ScheduledTask>;
+};
+\end{verbatim}\end{small}
+Sketches require actual repository type definitions and scalar conventions.
+Use separate capabilities for certified inner bounds, continuation, relocation,
+incremental refits, interval proof arithmetic and parallel execution. Typed
+workspaces remain concrete: CCD caches, LP bases, outer curvature state and
+branch frontiers are not forced into one generic vector. The coordinator
+must not assume simplex parameterization or a particular relaxation engine.
+
+Strategy implementations include continuation-first/interleaved schedules,
+ridge/zero/frontier balancing, relaxation families, inner minimizers, outer
+curvature optimization, branch selection, bulk deletion/activation, refits,
+tie-breaking, accuracy, budget escalation, cache eviction, certificates and
+observation. Do not turn trivial helpers into strategies without a meaningful
+alternative implementation. No CRTP or virtual strategy hierarchy.
+
+\section{Registry and identity design}
+Each target identity includes data/centering/loss convention and beta. Rho
+identifies a query, while delta is derived by \(\sqrt{\rho/\beta}\).
+Keep rho affine geometry separate from delta-affine relaxation continuation
+and the xi parameter used for fixed-threshold relocation segments.
+
+Store immutable support records with sorted indices or bitsets and collision
+checked hashes. Refit supports with the original beta and reconstruct intercept
+consistently. If exact-zero coefficients reduce actual support, canonicalize
+and refit/check it. A numeric threshold must actually zero entries before
+original objective evaluation; never merely exclude them from counting.
+Store outward cost bounds where rigorous arithmetic is available. Scalar
+central estimates alone do not prove exact intersection comparisons.
+
+Maintain one best global upper candidate per cardinality but preserve
+alternative same-cardinality supports in a separate pool for node compatibility,
+warm starts and local heuristics. A worse intercept at the same cardinality
+cannot improve the global upper envelope; it may still help a restricted node.
+
+Lower samples carry point parameter, bound value, target identity, numerical
+or certified status and source. Intercept bounds carry cardinality, scope
+(global/node/interval), provenance and dependency versions. Original optimal
+cost monotonicity applies to potential active lines, not arbitrary support
+records. Do not globally discard every record outside an active interval's
+cost or slope range.
+
+\section{Affine geometry algorithms}
+\paragraph{Upper envelope.}
+For lines \(C+k\rho\), remove globally dominated same-slope candidates
+from the envelope view. Sort by slope, compute surviving intersections and
+restrict to rho nonnegative. Keep line IDs and arithmetic evidence. Preserve
+multiway ties; do not merge nearly coincident breakpoints without a tolerance
+or certified interval policy. Geometry objects are versioned snapshots.
+
+\paragraph{Lower information.}
+For each new valid sample \(L(a)\), update
+\(\underline C_j\leftarrow\max(\underline C_j,L(a)-ja)\).
+Combine with ridge growth/node bounds and concavity chord bounds. The sampled
+lower concave hull uses the upper boundary of the samples' convex hull and
+is valid only on its sampled interval. Record original-target provenance;
+a relaxation primal value or saddle upper value must never enter this registry
+as an original lower certificate.
+
+\paragraph{Intersection tasks.}
+For certified endpoint lines with differing slopes, query
+\(t=(C_R-C_L)/(k_L-k_R)\). If a valid lower bound reaches their common
+height, certify both adjacent segments by the chord argument. A candidate
+below that height refutes adjacency immediately and is published before
+point certification finishes. Exact point certification below it splits the
+interval into two certified-endpoint tasks. Consecutive integer slopes and
+coincident equal-slope endpoint lines have direct geometric resolutions.
+
+When line intercepts have interval uncertainty, use interval arithmetic for
+intersection bounds, sign-aware division and inclusion tests. If comparisons
+are inconclusive refine arithmetic or return uncertainty, not a false exact
+handshake. A tolerance path reports breakpoint brackets and value gaps.
+Changing target beta invalidates these geometry histories.
+
+\section{Endpoint setup and continuation-first seeding}
+Compute and refit unrestricted ridge. Use BCR endpoint formulas from the
+mathematical file as sufficient certified seed ranges when the arithmetic
+and optimality evidence support them. Zero tail is symbolic, not a loop
+over arbitrarily large rho. For A-transpose b zero return the trivial path.
+
+Default version-one scheduler may run a relaxation continuation pass first:
+\begin{enumerate}
+\item Start fixed-model continuation from ridge and/or zero, using the
+existing BCRKSI/WBCRKSI contracts.
+\item At each accepted segment/event, extract supports and refit them,
+publish contact-gap information and valid lower samples when available.
+\item On relocation publish endpoints and useful interior support patterns,
+the fixed rho/delta, solver state and certificate strength.
+\item Stop on completion, budget or stall. Preserve partial-path status
+and transition to original-path certification with all collected information.
+\end{enumerate}
+Do not block publication until the pass finishes. An interleaved scheduler
+uses exactly the same events and registries. Fixed-q segments must not be
+stitched across outer-q updates as one proven affine relaxation path.
+
+\section{Point solve, bulk trials and branch-and-bound}
+Each query begins with registered upper candidates, relaxation warm starts
+and reusable compatible state. Return progress incrementally, including
+relaxation primal R, numerical/certified lower L, original candidate value,
+support line and per-coordinate contact gaps. Separate R-minus-L (inner
+accuracy) from P-minus-R (contact). Additional ridge perturbations require
+explicit original-target correction or unperturbed verification.
+
+Before binary branching, run budgeted bulk deletion/refits for increasing-rho
+tasks and activation/refits for decreasing-rho tasks. Addition proposals may
+rank exact one-coordinate ridge gains, but groups require a joint refit.
+Publish lower-cardinality or lower-cost supports even when worse at the
+current query; they may improve a future line. Bulk proposals are heuristic
+candidate generation and cannot fix coordinates permanently without proof.
+
+Default branching is largest contact gap among undecided coordinates:
+\[
+ d_i=\begin{cases}(\sqrt\rho-\sqrt{\kappa_i}|x_i|)_+^2,&x_i\ne0,\\
+ 0,&x_i=0.\end{cases}
+\]
+Use deterministic tie-breaking and a complete first-undecided fallback if
+all gaps vanish but the node is unresolved. Refine a large inner error when
+useful; do not discard an unresolved node because it looks integral.
+
+Reuse the corrected node-reduction/certificate engine from the BB handoff.
+Its multiset preserves equal-bound children; selected rho costs are unconditional
+in the paid-support node model. Keep actual lower bounds, not generic
+primal-times-relative-gap reconstructions. For each node maintain cardinality
+range, intercept lower array, inherited samples and scoped interval exclusions.
+Combine valid relaxation, geometry and ridge-growth bounds before pruning.
+
+For a different rho, reuse point bounds only through a valid parameter-dependent
+representation or safe transformed bound, not the unchanged scalar value.
+Resume queues/bases only after target/model validation. Track canceled,
+suspended and in-flight nodes in the global point lower bound. A cheap BB
+query is budget-limited; incomplete certification is a normal resumable result.
+
+\section{Cooperation and event propagation}
+Use a common event contract with target ID, source task, sequence/version,
+scope, payload and certificate status. Event types include candidate found,
+lower bound improved, intercept improved, handshake proposed/refuted/certified,
+segment certified, relocation observed, node interval excluded, task completed,
+task suspended and failure. A candidate line can update the opposite frontier
+before becoming certified optimal anywhere.
+
+A simple robust implementation has one coordinator own mutable geometry and
+registry state. Workers submit immutable events and consume versioned task
+snapshots; worker-local numerical state remains private. Batch independent
+updates when useful. Recompute only affected envelope/intersection regions.
+Sequential execution uses the same event path and is the first correctness
+reference. Parallel execution is an interchangeable policy, not a second
+mathematical algorithm.
+
+On each useful event, propagate intercept bounds, check unresolved tasks,
+retarget intervals and cancel redundant work. Cancellation is cooperative
+at solver checkpoints; flush useful partial information and retain pending
+search evidence. A stale task result may still contain valid candidates or
+bounds for the unchanged target; validate its scope before accepting it.
+Prevent duplicate work with task IDs and ownership, not by discarding
+distinct supports or equal-bound nodes. Avoid nested thread oversubscription.
+
+\section{Interval pruning and proof graph}
+Store proofs as dependency records: endpoint optimality plus intersection
+certificate implies segment certificates; a lower sample implies intercept
+bounds; a node bound dominating U throughout an interval implies scoped
+exclusion. Proof records allow inspection, safe invalidation and replay.
+Numeric-mode evidence must not silently become certified through propagation.
+
+Interval pruning evaluates piecewise-affine differences on a complete common
+refinement of active line/crossing breakpoints. Do not test only interval
+endpoints for arbitrary max/min combinations. Infinite zero-tail handling
+requires analytic slope arguments or an explicit tail certificate.
+Recompute interval validity when a bound's domain/target changes; global
+valid lower bounds survive unrelated upper-envelope improvements.
+
+\section{Output, stopping and persistence}
+Return ordered original-path segments with representative support/vector,
+ridge intercept and integer slope, certified domain or tolerance metadata,
+breakpoint brackets and ties found, zero tail, unresolved intervals and
+global per-interval bounds. Do not return only a list of relaxation samples.
+Completeness requires coverage from rho zero through the certified zero tail,
+including every unresolved gap. If budgeting stops earlier, return a partial
+path and resumable registry/tasks rather than claiming full-path completion.
+
+Persistence/checkpointing should save target hashes, supports/refits,
+geometry/proof records, task frontiers and compatible serialized warm-start
+state. Rebuild nonportable solver objects on load. Verify versions and target
+identity. Memory eviction may drop heuristic candidates/caches but must not
+drop the only proof or unresolved work required for completeness.
+
+\section{Tests and implementation sequence}
+\begin{enumerate}
+\item Geometry unit tests: same slopes, negative intersections, multiway ties,
+integer-adjacent slopes, handshake success/refutation and uncertain comparisons.
+\item Small-n exhaustive support oracle: construct the entire exact/reference
+line envelope and compare every returned piece, breakpoint and representative.
+Include nonnested supports and cardinalities active only at a single point.
+\item Bound tests: sampled chords, intercept propagation, ridge exclusion
+budgets, node cardinality bounds and parameter-scoped interval pruning.
+\item Heuristic tests: bulk deletion/activation keeps valid original candidates,
+exact refit caching and future-useful supports. Do not expect greedy proposals
+to find the globally best support.
+\item Continuation/relocation tests: partial pass publication, contact gaps,
+candidate handshake discovery and optional perturbation target checks.
+\item Cooperative replay: replaying one committed log reconstructs its observable
+states exactly. Independent parallel schedules need not discover the same
+candidates or give the same budget-limited coverage. Test soundness for each
+schedule, and reference-envelope agreement for completed certified runs.
+Cancellation/budget exits preserve unresolved tasks.
+\item Integration regression: all BB corrections remain, no upper bound enters
+pruning as a lower value, no certifying unresolved interval from numeric proximity.
+\item Benchmark setup, continuation, ridge refits, geometry, BB and messaging
+separately; compare continuation-first and interleaved scheduling at equal
+accuracy and certificate scope.
+\end{enumerate}
+Implement geometry/registry and exhaustive-reference tests first, then endpoint
+and continuation adapters, point/BB integration, cooperative sequential scheduling,
+and parallel execution last. All policies remain concept-constrained. Report
+actual changed APIs/files, tests executed, dependencies and limitations. These
+tests are requirements, not claims of execution during document generation.
+
+\section{Version-one event recording and visualization interface}
+Version one includes concept-based observation, a no-op sink, a recording
+sink and a deterministic replay reducer. A live graphical viewer is a separate
+consumer; streaming and composite sinks remain optional interchangeable
+implementations. This handoff specifies their integration; it does not claim
+that a viewer or repository code has already been implemented.
+
+\subsection{Static contracts and ownership}
+\begin{small}\begin{verbatim}
+template<class S>
+concept EventSink = requires(S& sink, Event const& event) {
+  { sink.publish(event) } -> std::same_as<SinkResult>;
+  { sink.flush() } -> std::same_as<SinkResult>;
+};
+
+struct NullEventSink {
+  static constexpr bool enabled = false;
+  SinkResult publish(Event const&) noexcept;
+  SinkResult flush() noexcept;
+};
+
+// RecordingEventSink: durable versioned event log.
+// StreamingEventSink: optional live transport.
+// CompositeEventSink<Sinks...>: ordered fan-out.
+// FullPathEngine<..., Sink>: concepts/templates; no CRTP.
+\end{verbatim}\end{small}
+Define the concrete types using existing project conventions and include
+\texttt{<concepts>}. SinkResult reports success or an observation failure;
+it never represents an optimization certificate. Use a compile-time capability
+trait and lazy payload construction to avoid expensive serialization, vector
+copies and timestamps when observation is disabled. The coordinator calls
+the sink after committing a validated event. Sinks cannot mutate solver state
+or participate in branching decisions. Numerical workers submit immutable
+proposals to the coordinator; they do not write directly into the ordered log.
+
+Support records and proof objects are immutable with stable IDs. A sink that
+queues asynchronously must own its event or retain owned referenced data;
+never queue dangling Eigen views, borrowed vectors or workspace pointers.
+A composite sink attempts each configured sink and reports individual failures,
+so a failed optional viewer does not prevent recording.
+
+
+\subsection{Mandatory disabled-mode performance contract}
+Animation and recording are independent, opt-in observation features. The
+production default disables both. This mode must introduce no observation
+work into solver hot paths: no event or payload construction, vector copies,
+allocation, serialization, clock reads, observation counters, atomics, locks,
+queues, I/O, background threads or graphics initialization. Core cooperative
+messages, bounds, proof records and solver budget checks remain necessary
+algorithmic work; they must not be removed when visualization is disabled.
+The core algorithm must never depend on an observer's existence.
+
+A no-op publish function is insufficient if its arguments are evaluated first.
+Put all observation-only work inside a compile-time discarded branch:
+\begin{small}\begin{verbatim}
+template<class S>
+concept StaticEventSink = EventSink<S> && requires {
+  typename std::bool_constant<S::enabled>;
+};
+
+// At an existing solver commit point:
+if constexpr (Sink::enabled) {
+  auto event = build_observation(committed_change);
+  handle_sink_result(sink.publish(event));
+}
+\end{verbatim}\end{small}
+Include \texttt{<type\_traits>}. Every sink provides a compile-time enabled
+flag; a composite enables observation only if at least one component needs it.
+Guard flush, header construction, diagnostic snapshots and observation-only
+initialization in the same way. Do not compute captures or helper arguments
+before entering the guarded branch. Keep NullEventSink empty, store it with
+\texttt{[[no\_unique\_address]]}, and require no separate observation state in
+the disabled specialization. Keep graphics/transport headers and dependencies
+out of the numerical engine; an observation-free build must not link them.
+
+If configuration is selected at runtime, dispatch once at the public solve
+entry to concrete template instantiations: disabled, recording-only, or live
+observation. Do not test a runtime animation flag in every iteration. Turning
+animation off while keeping recording on retains recording costs, which must
+be explicitly reported. Pausing the viewer is not equivalent to disabling
+observation. A request to change mode during a run is applied at a solver
+checkpoint by dispatching the next execution phase; version one need not
+support hot switching inside a numerical kernel.
+
+\paragraph{Verification before claiming performance neutrality.}
+Compare optimized builds of the disabled specialization and a baseline with
+observation hooks absent, using identical compiler flags, solver strategies,
+inputs and deterministic work budgets. Inspect generated hot-loop code for
+residual observation branches/calls and check allocation counts, clock calls,
+threads and I/O. Where practical compare generated kernel instructions;
+identical wall times cannot be promised because timing is noisy and binary
+layout/compiler choices can differ. Use repeated interleaved benchmarks,
+report distributions and investigate a reproducible regression beyond measured
+noise. Test endpoint, continuation, geometry and branch-and-bound workloads,
+including parallel execution. Disabled observation must preserve decisions,
+iteration counts and results for deterministic schedules. Wall-time budgets
+and independent parallel schedules require separate comparison.
+
+The acceptance requirement is zero observation work on the disabled path and
+no demonstrated performance regression relative to the baseline. This remains
+a requirement to verify in the actual C++ repository, not a performance claim
+established by compiling this handoff. Enabled recording and animation have
+separately measured overhead and must never be included in a disabled-mode
+benchmark by accident.
+
+\subsection{Header, envelope and typed payloads}
+The log header contains schema version, run ID, target identity, data dimensions
+and hash, centering/loss convention, beta, scalar representation, arithmetic
+mode, tolerances, strategy identifiers, seeds and build identification when
+available. Store the initial observable state or events reconstructing it.
+Record parameter domains and the symbolic zero tail explicitly.
+
+Every committed event has a unique event ID, strictly increasing coordinator
+sequence, worker/task IDs, task-local sequence, target ID, geometry version,
+causal dependencies, payload type and evidence category. Optional wall and
+monotonic timestamps measure performance; sequence controls replay. Evidence
+categories distinguish candidate, numerical estimate and certified statement;
+certified statements carry exact scope and guarantee (including any tolerance).
+A candidate's feasible upper bound may itself have a rigorous enclosure:
+classify each bound field explicitly rather than implying that the support is
+optimal merely because its value was validated.
+
+\begin{longtable}{p{0.30\textwidth}p{0.62\textwidth}}
+\textbf{Event} & \textbf{Required payload}\\\hline
+CandidateRegistered & Support ID, indices or prior definition reference,
+ridge cost/enclosure, actual cardinality, line ID and refit status.\\
+LowerBoundUpdated & Value/enclosure or bound-function definition, rho point
+or interval, global/node scope, method and proof reference.\\
+InterceptBoundUpdated & Cardinality, lower/upper side, value, scope and dependencies.\\
+HandshakeProposed & Endpoint line IDs, query rho or bracket, height and task ID.\\
+HandshakeRefuted & Proposal ID, improving candidate and strict comparison evidence.\\
+HandshakeCertified & Proposal ID, certified parameter/value, proof and resolved intervals.\\
+SegmentCertified & Line/support ID, interval, endpoint convention, guarantee and proof.\\
+RelocationObserved & Relaxation/model identity, fixed rho, endpoint supports
+and optional coefficient snapshots; no implied original certificate.\\
+NodeIntervalExcluded & Node ID, excluded domain and bound-comparison proof.\\
+TaskProgress / TaskFinished & Frontier, status, gaps, counters, unresolved work
+and reason (completed, suspended, cancelled or failed).\\
+RunFinished & Coverage, symbolic tail, unresolved intervals, result guarantee
+and log-completeness status.\\
+\end{longtable}
+Definitions of supports, bounds and proofs precede references. Use a tagged
+variant rather than an untyped dictionary inside C++. Keep solver diagnostic
+samples distinct from committed mathematical state transitions.
+
+\subsection{Recording format and deterministic reduction}
+A versioned JSON Lines format is suitable for version one. Choose a project
+serialization dependency after inspecting the repository. Encode floating-point
+values with round-trip precision or exact bit strings, retain enclosure endpoints,
+and represent infinity symbolically (JSON has no native infinity). Use explicit
+units/parameter names and sorted support indices. Store large immutable payloads
+in a self-contained sidecar with stable content hashes if necessary; log replay
+must not depend on mutable solver caches or unavailable source files.
+
+Replay algorithm:
+\begin{enumerate}
+\item Validate header/schema and initialize the observable registry.
+\item Read committed events in sequence; check uniqueness, identity and dependencies.
+\item Apply a deterministic reducer to update supports, bound geometry, proof
+status, tasks and counters. Prefer recorded accepted numerical results over
+rerunning numerical solvers. Fix tie ordering by stable IDs.
+\item Render only that event prefix. Checkpoints may accelerate seeking, but
+each checkpoint carries its sequence and state digest and must match replay.
+\item At end, expose incomplete/truncated logs explicitly; never infer full
+optimization completion from end-of-file.
+\end{enumerate}
+Deterministic replay means reconstructing the recorded observable history,
+not reproducing a new parallel run or guaranteeing bitwise pixel rendering.
+A solver restart additionally needs the existing checkpoint/frontier machinery;
+an event log alone does not serialize every numerical workspace.
+
+For version one, coordinator-only synchronous writes give a simple ordering
+reference. Configure flush frequency and bound record sizes. On write failure,
+report the recording failure and mark the trace incomplete; the default policy
+continues solving without claiming complete replay. An optional strict-recording
+policy suspends cleanly at a checkpoint. Neither policy alters bound validity.
+Optional live transport may coalesce visual refreshes, but not silently drop
+state-changing events required for replay. On disconnect, resume from a known
+sequence or snapshot plus its suffix. Bound buffering to avoid exhausting memory.
+
+\subsection{Viewer behavior and animation timeline}
+Plot rho horizontally and original objective vertically. Display candidate
+lines in thin gray, upper envelope blue, certified lower information orange,
+uncertainty shading, and certified optimal segments thick green. Use hollow
+purple proposed handshakes, filled green certified markers and crossed refuted
+markers; distinguish statuses by shapes and text as well as color. Numerical
+lower estimates use a separate dashed overlay and never form the certified band.
+Do not interpolate lower samples into a purported bound except using a valid
+recorded construction, such as scoped concavity chords.
+
+Provide pause/play, single-event and handshake stepping, speed control,
+sequence-based seeking and optional wall-time playback. Select a line to inspect
+support, cardinality, ridge cost, provenance and guarantee. A support heatmap
+uses the original coordinate indexing and highlights entering/leaving coordinates.
+Show worker frontiers, queue sizes, query gaps and proof dependencies in panels.
+A fixed-rho relocation is a separate event marker, not an affine original segment.
+A fitted graph viewport clips the symbolic infinite tail with an arrow.
+
+Animate a proposal, then a lower-bound improvement or an improving candidate,
+then its certified connection or refutation. Cosmetic interpolation is labelled
+as animation and cannot invent intermediate certified values. Never preload the
+final solution envelope into an earlier replay state. An optional small-instance
+reference envelope is labelled ground truth and disabled in normal replay.
+
+\subsection{Integration order and acceptance checks}
+Implement the event envelope and coordinator commit hook, NullEventSink,
+RecordingEventSink, reducer and log validation before any graphical consumer.
+Add streaming/composition after the recording contract is stable. Retain all
+solver strategy concepts and use the same event path for sequential and parallel
+execution. Suggested logical modules are event types, sinks, serialization,
+replay and viewer adapters; adapt actual paths to the existing repository.
+
+Required tests include: no-op versus recording with a fixed deterministic
+work budget yields the same solver decisions/results; disabled recording does
+not build heavy payloads; round-trip serialization preserves scalar values and
+scope; every replay prefix matches the coordinator's recorded state digest;
+no future candidate appears early; a three-line fixture refutes the initial
+two-line handshake; certified connections and multiway ties retain their proofs;
+partial logs, malformed records, missing dependencies and sink failure are
+reported; cancellation preserves unresolved tasks; parallel accepted events
+have unique ordered sequences and replay correctly. Test lower-bound domains,
+infinite tails, zero rho, relocation labels and numerical-versus-certified
+rendering. Compare independent completed small-instance runs against exhaustive
+support enumeration, not against identical event timing or discovery order.
+Benchmark recording overhead separately; time-limited runs may legitimately
+differ because observation consumes time. These are future repository tests,
+not tests claimed by compiling this document.
+
+\end{document}

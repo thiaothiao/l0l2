@@ -6,6 +6,18 @@
 
 namespace l0l2::python
 {
+    /** @brief Register shared exact cardinality state and arithmetic once.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindCardinalityCommon(pybind11::module_ &module);
+    /** @brief Register single-precision exact cardinality paths.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindCardinalityFloat(pybind11::module_ &module);
+    /** @brief Register double-precision exact cardinality paths.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindCardinalityDouble(pybind11::module_ &module);
     /** @brief Fixed coefficient adapter used by the shared continuation facade.
      */
     enum class PathModelKind

@@ -18,6 +18,7 @@ and names remain available.
 | Canonical OTR continuation | `OTRKSI(kappa, param)` |
 | OTR vertex-hull optimization | `OTROptimizer`, alias `OTRVertexSolver`, with `OTROptions` |
 | Composed BCR/WBCR/OTR branch and bound | `BranchAndBound`, `BBOptions` |
+| Exact original cardinality full path | `CardinalityPath`, `CardinalityPathOptions` |
 | Legacy branch-and-bound adapter | `SimpleBranchAndBound`, now also `fitDetailed` |
 | Fixed / optimized SPCA | `SPCA`, `SPCAOptions`, as described in the SPCA guide |
 
@@ -27,6 +28,50 @@ after construction does not reconfigure an existing solver; set its `param` or
 `options` explicitly between calls. Result arrays and nested solution vectors
 are returned as independent copies, so editing them cannot invalidate stored
 diagnostics. Optional values map to `None`. Legacy method behavior is preserved.
+
+## Exact original cardinality paths
+
+```python
+options = l0l2.linearmodel.CardinalityPathOptionsd()
+options.beta = 1.0
+engine = l0l2.linearmodel.CardinalityPathd(A, b, options, workers=2)
+path = engine.advance(valueBudget=10000)
+solution = path.solutionAt("3/2")  # exact rho; None across unresolved gaps
+```
+
+These bindings require Boost headers at build time. Exact costs, coefficients,
+and breakpoints use `CardinalityRational`; `str(value)` preserves the rational,
+and `float(value)` explicitly rounds. Queries accept rational strings, integers,
+`fractions.Fraction`, or finite binary floats. `solution.x` is an approximate
+NumPy vector (or `None` if nonzero coefficients cannot be represented).
+Use `rho = beta*delta**2` to translate a threshold query.
+
+The primary `cardinalities` vector has n+1 actual-size records. `pathComplete`
+can be true while `cardinalityClassificationComplete` is false: undiscovered
+singleton ties remain `Unknown`. The default does no extra tie searches.
+Construct with `completeUnknown=True` and pass a separate `completionBudget`
+to investigate them. `pending` exposes uncovered original intervals and valid
+fixed-query bounds. Repeated `advance` calls resume the same work. `cancel()`
+can be called from another thread; call `resume()` before advancing again.
+State mutation is rejected while an advance call is active.
+
+`addCandidate(x)` refits a proposed support in the unchanged original model.
+`seedContinuation(existing_solver)` streams accepted segments from an existing
+`BCRNEW`, `WBCRKSI`, `WBCRKSIQ` or `OTRKSI` configuration and returns its own
+continuation result, including partial status. Its worker count must fit the
+engine's global budget. Only exact original-target refits enter the candidate
+registry; numerical relaxation values never become original lower certificates.
+The Python point-search facade uses BCR node proposals; native C++ also composes
+WBCR/OTR node policies. All four continuation families can seed the Python path.
+
+`logPath="events.txt"` enables synchronous exact-text recording, selected once
+at construction. `replayCardinalityf/d(filename)` reconstructs the recorded
+prefix and exposes `traceComplete`. `strictRecording` suspends on a sink failure;
+otherwise solving continues with an incomplete trace. With recording disabled,
+`saveCheckpoint(filename)` / `restoreCheckpoint(filename)` preserve exact pending
+frontiers; restore verifies the full target and completion capability, while
+allowing a different worker count. See the [native guide](../l0l2/leastsquares/cardinality/README.md)
+for certificate scope, dependency setup and scaling limitations.
 
 ## Point solves and curvature
 

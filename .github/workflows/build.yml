@@ -13,7 +13,7 @@ jobs:
       - name: Install documentation dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes doxygen libeigen3-dev
+          sudo apt-get install --yes doxygen libeigen3-dev libboost-dev
       - name: Configure documentation
         run: cmake -S . -B build-docs -DL0L2_BUILD_DOCS=ON -DL0L2_BUILD_PYTHON=OFF -DL0L2_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
       - name: Check API documentation coverage
@@ -69,6 +69,8 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write('EIGEN3_INCLUDE_DIR=' + (root / 'eigen-3.4.0').as_posix() + '\n')
           PY
+      - name: Download checksum-pinned Boost headers
+        run: python tools/fetch_cardinality_boost.py
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DL0L2_USE_OPENMP=${{ matrix.openmp }} ${{ matrix.args }}
       - name: Build examples, extension, and tests
@@ -78,6 +80,7 @@ jobs:
       - name: Build source distribution and wheel
         env:
           L0L2_USE_OPENMP: 'OFF'
+          BOOST_INCLUDE_DIR: ${{ github.workspace }}/build/cardinality-deps/boost_1_85_0
         run: python -m build
       - name: Test installed wheel
         run: |

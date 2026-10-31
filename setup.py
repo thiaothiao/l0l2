@@ -54,6 +54,18 @@ if not EIGEN3_INCLUDE_DIR or not (Path(EIGEN3_INCLUDE_DIR) / 'Eigen' / 'Core').i
     raise RuntimeError('Install Eigen >= 3.4 and set EIGEN3_INCLUDE_DIR to the directory containing Eigen/Core')
   
 __version__ = "0.1.0"
+CARDINALITY = os.environ.get('L0L2_BUILD_CARDINALITY', 'ON').upper() not in {'OFF', '0', 'FALSE'}
+BOOST_INCLUDE_DIR = None
+if CARDINALITY:
+    BOOST_INCLUDE_DIR = next((str(path) for path in (
+        Path(os.environ.get('BOOST_INCLUDE_DIR', '/nonexistent')),
+        Path(os.environ.get('BOOST_ROOT', '/nonexistent')),
+        Path(os.environ.get('BOOST_ROOT', '/nonexistent')) / 'include',
+        Path(CURRENT_DIR) / 'build/cardinality-deps/boost_1_85_0',
+        Path('/usr/include'), Path('/usr/local/include'), Path('/opt/homebrew/include'))
+        if (path / 'boost/multiprecision/cpp_int.hpp').is_file()), None)
+    if not BOOST_INCLUDE_DIR:
+        raise RuntimeError('Cardinality paths need Boost headers: set BOOST_INCLUDE_DIR, run python tools/fetch_cardinality_boost.py, or set L0L2_BUILD_CARDINALITY=OFF')
 
 ext_modules = [
     Pybind11Extension(
@@ -62,12 +74,13 @@ ext_modules = [
                  "python/spca_float.cpp", "python/spca_double.cpp", "python/solver_enums.cpp"]
                 + [f"python/solver_{group}_{precision}.cpp"
                    for group in ("diagnostics", "point", "path", "otr", "bb")
-                   for precision in ("float", "double")],
-        include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR],
+                   for precision in ("float", "double")]
+                + (["python/cardinality_common.cpp", "python/cardinality_float.cpp", "python/cardinality_double.cpp"] if CARDINALITY else []),
+        include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR] + ([BOOST_INCLUDE_DIR] if CARDINALITY else []),
         language='c++',
         cxx_std='latest' if os.name == 'nt' else 23,
         define_macros = ([('_CRT_SECURE_NO_WARNINGS', None), ('_SILENCE_ALL_CXX23_DEPRECATION_WARNINGS', None)]
-                         if os.name == 'nt' else []),
+                         if os.name == 'nt' else []) + ([('L0L2_HAS_CARDINALITY', '1')] if CARDINALITY else []),
     ),
 ]
 

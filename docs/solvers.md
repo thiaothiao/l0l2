@@ -14,6 +14,7 @@ Python names use `f` and `d` suffixes for float and double precision.
 | Canonical and weighted continuation | `BCRKSI`, `WBCRKSI`, `WBCRKSIQ` | [KSI](../l0l2/leastsquares/linear/ksi.md), [direct-q extension](../l0l2/leastsquares/linear/ksi_q.md) |
 | OTR relaxation and outer optimization | `OTRKSI` and OTR saddle/vertex policies | [OTR guide](../l0l2/leastsquares/otr.md) |
 | Global sparse optimization | Branch-and-bound engine and compatibility solver | [Bounds, certificates and search](../l0l2/leastsquares/branchandbound/branchandbound.md) |
+| Original cardinality full path | `CardinalityPath`, exact rho geometry, optional completion, sequential/pool execution | [Cardinality state, certificates and restart](../l0l2/leastsquares/cardinality/README.md) |
 | Sparse PCA | `SPCA` with BCR, weighted, direct-q, OTR and branch-and-bound loading policies | [SPCA input formats and policies](../l0l2/pca/spca.md) |
 | Python | All registered solver families and diagnostic/result types | [Python solver guide](../python/solvers.md) |
 
@@ -24,7 +25,7 @@ the [performance notes](../technicalreports/solver-performance.md) and
 
 ## Generate and validate
 
-Install Doxygen, Python 3, CMake, and Eigen, then run:
+Install Doxygen, Python 3, CMake, Eigen and Boost headers, then run:
 
 ```sh
 cmake -S . -B build-docs -DL0L2_BUILD_DOCS=ON \
