@@ -25,8 +25,7 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam ScalarType Floating-point coefficient and data type.
      */
     template <std::floating_point ScalarType>
-    class WeightedBCRImplementation final
-        : public ImplementationBase<ScalarType>
+    class WeightedBCRGeometry final : public ImplementationBase<ScalarType>
     {
       public:
         /** @brief Underlying base implementation type. */
@@ -60,6 +59,10 @@ namespace l0l2::linearmodel::leastsquares
              * initialization.
              * @param innerMaximumNumberOfIterationsInput Nonzero iteration
              * limit for ridge initialization.
+             * @param recordHistoryInput Retain initial and completed-sweep
+             * objectives.
+             * @param allowChangedModelWarmStartInput Reuse a same-data primal
+             * seed after a penalty change.
              */
             Param(Vector<Scalar> weightsInput, Scalar deltaInput = Scalar(0),
                   Scalar betaInput = Scalar(1), bool hasInterceptInput = false,
@@ -67,14 +70,18 @@ namespace l0l2::linearmodel::leastsquares
                   Scalar toleranceInput = Scalar(1e-4),
                   unsigned int maximumNumberOfIterationsInput = 10000U,
                   Scalar innerEpsilonInput = Scalar(1e-6),
-                  unsigned int innerMaximumNumberOfIterationsInput = 100000U)
+                  unsigned int innerMaximumNumberOfIterationsInput = 100000U,
+                  bool recordHistoryInput = false,
+                  bool allowChangedModelWarmStartInput = false)
                 : weights{std::move(weightsInput)}, delta{deltaInput},
                   beta{betaInput}, hasIntercept{hasInterceptInput},
                   strategy{strategyInput}, tolerance{toleranceInput},
                   maximumNumberOfIterations{maximumNumberOfIterationsInput},
                   innerEpsilon{innerEpsilonInput},
                   innerMaximumNumberOfIterations{
-                      innerMaximumNumberOfIterationsInput}
+                      innerMaximumNumberOfIterationsInput},
+                  recordHistory{recordHistoryInput},
+                  allowChangedModelWarmStart{allowChangedModelWarmStartInput}
             {
                 detail::validateControls(
                     tolerance, maximumNumberOfIterations, innerEpsilon,
@@ -104,7 +111,7 @@ namespace l0l2::linearmodel::leastsquares
             const bool hasIntercept;
             /** @brief Selected initialization or path traversal strategy. */
             const Strategy strategy;
-            /** @brief Coordinate-change stopping tolerance. */
+            /** @brief Absolute/normalized global KKT stopping tolerance. */
             const Scalar tolerance;
             /** @brief Maximum permitted outer solver iterations. */
             const unsigned int maximumNumberOfIterations;
@@ -112,13 +119,17 @@ namespace l0l2::linearmodel::leastsquares
             const Scalar innerEpsilon;
             /** @brief Iteration limit for ridge initialization. */
             const unsigned int innerMaximumNumberOfIterations;
+            const bool recordHistory; ///< Record completed-iterate objectives.
+            const bool
+                allowChangedModelWarmStart; ///< Permit a same-data primal seed
+                                            ///< after penalty changes.
         };
 
         /** @brief Store validated weights and penalty controls for preparation.
          * @param paramInput Validated parameters copied into this
          * implementation.
          */
-        explicit WeightedBCRImplementation(const Param &paramInput)
+        explicit WeightedBCRGeometry(const Param &paramInput)
             : param{paramInput}
         {
         }
@@ -264,6 +275,113 @@ namespace l0l2::linearmodel::leastsquares
         Vector<Scalar> tau;
     };
 
+    /** @brief Detailed fixed-weight model using the existing direct-q worker.
+     * @tparam ScalarType Floating-point type.
+     */
+    template <std::floating_point ScalarType>
+    class WeightedBCRImplementation final
+        : public ImplementationBase<ScalarType>
+    {
+      public:
+        using Scalar = ScalarType; ///< Floating-point type.
+        using Geometry =
+            WeightedBCRGeometry<Scalar>; ///< Explicit projected-curvature
+                                         ///< workspace.
+        using Param =
+            typename Geometry::Param; ///< Existing immutable weighted controls.
+        using Direct = DirectQWeightedBCRImplementation<
+            Scalar, ZeroCurvatureTie>; ///< Shared point worker.
+        using Result =
+            typename Direct::Result; ///< Detailed curvature diagnostics.
+        using Status = typename Direct::Status; ///< Detailed stopping status.
+        /** @brief Fixed projected model and immutable worker geometry. */
+        struct Prepared
+        {
+            Direct model; ///< Immutable direct-q model.
+            typename Direct::Prepared
+                geometry; ///< Centered data and coefficient identities.
+        };
+        /** @brief Own the validated weighted configuration.
+         * @param options Existing weighted controls.
+         */
+        explicit WeightedBCRImplementation(const Param &options)
+            : param(options)
+        {
+        }
+        /** @brief Compute projected curvature once, then prepare the direct-q
+         * model.
+         * @param data Original finite design.
+         * @param targets Original finite targets.
+         * @param states Must be empty; weighted BCR does not support
+         * paid-support restrictions.
+         * @return Fixed coefficients/geometry shared by independent start
+         * workers.
+         */
+        Prepared prepare(const Matrix<Scalar> &data,
+                         const Vector<Scalar> &targets,
+                         const CoordinateStates &states = {}) const
+        {
+            if (states.size())
+                throw std::invalid_argument(
+                    "weighted BCR does not support coordinate constraints");
+            Geometry projection(param);
+            projection.prepare(data, targets);
+            typename Direct::Param options;
+            options.q = projection.q;
+            options.delta = param.delta;
+            options.beta = param.beta;
+            options.withIntercept = param.hasIntercept;
+            options.strategy = param.strategy;
+            options.absoluteTolerance = options.relativeTolerance =
+                param.tolerance;
+            options.maximumSweeps = param.maximumNumberOfIterations;
+            options.recordHistory = param.recordHistory;
+            options.allowChangedModelWarmStart =
+                param.allowChangedModelWarmStart;
+            Direct model(std::move(options));
+            auto geometry = model.prepare(data, targets);
+            return {std::move(model), std::move(geometry)};
+        }
+        /** @brief Report the configured independent-start strategy.
+         * @return Zero, ridge or parallel initialization.
+         */
+        Strategy initializationStrategy() const { return param.strategy; }
+        /** @brief Delegate analytic endpoint detection to the fixed model.
+         * @param prepared Fixed projected model.
+         * @return True at an analytic ridge-only endpoint.
+         */
+        bool requiresRidge(const Prepared &prepared) const
+        {
+            return prepared.model.requiresRidge(prepared.geometry);
+        }
+        /** @brief Delegate worker-local residual solving to direct-q CCD.
+         * @param prepared Fixed projected model and geometry.
+         * @param data Original finite design.
+         * @param targets Original finite targets.
+         * @param ridge Select ridge initialization.
+         * @param warm Optional previous detailed result.
+         * @param initial Optional explicit primal seed.
+         * @return Detailed actual worker result.
+         */
+        Result run(const Prepared &prepared, const Matrix<Scalar> &data,
+                   const Vector<Scalar> &targets, bool ridge,
+                   const Result *warm, const Vector<Scalar> *initial) const
+        {
+            return prepared.model.run(prepared.geometry, data, targets, ridge,
+                                      warm, initial);
+        }
+        /** @brief Select usable/converged results before comparing residuals.
+         * @param candidate Candidate worker result.
+         * @param current Current worker result.
+         * @return True if candidate should replace current.
+         */
+        bool prefer(const Result &candidate, const Result &current) const
+        {
+            return detail::preferCoordinateResult(candidate, current);
+        }
+        const Param param; ///< Owned immutable configuration.
+    };
+
     /** @brief Cyclic coordinate descent for the fixed-weight BCR problem.
      * @details Uses the Param/fit/Solution interface of the other regressors.
      * Inputs are borrowed during fit and must not be modified concurrently.
@@ -285,6 +403,10 @@ namespace l0l2::linearmodel::leastsquares
         using Scalar = ScalarType;
         /** @brief Configuration type accepted by this solver. */
         using Param = typename Implementation::Param;
+        using Result = typename Implementation::Result; ///< Detailed curvature
+                                                        ///< point result.
+        using Status =
+            typename Implementation::Status; ///< Detailed stopping status.
         /** @brief Canonical direct-q CCD type, with closest-to-current flat
          * ties. */
         using DirectQ = DirectQWeightedBCRRegressor<Scalar>;
@@ -312,26 +434,28 @@ namespace l0l2::linearmodel::leastsquares
          * @throws std::invalid_argument On invalid dimensions or nonfinite
          * data.
          */
-        Solution<Scalar> fit(const Matrix<Scalar> &a, const Vector<Scalar> &b)
+        Solution<Scalar> fit(const Matrix<Scalar> &a,
+                             const Vector<Scalar> &b) const
         {
-            if (a.cols() != this->m_Param.weights.size())
-                throw std::invalid_argument(
-                    "invalid weighted BCR weight dimensions");
-            detail::validateData(a, b);
-            Implementation geometry(this->m_Param);
-            geometry.prepare(a, b);
-            using Direct =
-                DirectQWeightedBCRRegressor<Scalar, ZeroCurvatureTie>;
-            typename Direct::Param options;
-            options.q = geometry.q;
-            options.delta = this->m_Param.delta;
-            options.beta = this->m_Param.beta;
-            options.withIntercept = this->m_Param.hasIntercept;
-            options.strategy = this->m_Param.strategy;
-            options.absoluteTolerance = this->m_Param.tolerance;
-            options.relativeTolerance = this->m_Param.tolerance;
-            options.maximumSweeps = this->m_Param.maximumNumberOfIterations;
-            return Direct(std::move(options)).fit(a, b);
+            return Base::fit(a, b, {});
+        }
+        /** @brief Solve with explicit KKT, objective, work and warm-start
+         * diagnostics.
+         * @param data Original finite design.
+         * @param targets Original finite targets.
+         * @param warm Optional previous weighted point result.
+         * @param initial Optional explicit primal seed.
+         * @param states Must be empty; weighted BCR does not support
+         * paid-support restrictions.
+         * @return Selected detailed worker result, including failure/work
+         * statuses.
+         */
+        Result solve(const Matrix<Scalar> &data, const Vector<Scalar> &targets,
+                     const Result *warm = nullptr,
+                     const Vector<Scalar> *initial = nullptr,
+                     const CoordinateStates &states = {}) const
+        {
+            return Base::solve(data, targets, warm, initial, states);
         }
     };
 } // namespace l0l2::linearmodel::leastsquares

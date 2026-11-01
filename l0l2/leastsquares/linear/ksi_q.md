@@ -134,7 +134,8 @@ ridge or independent parallel starts. Each direct-q worker owns its residual
 cache and retains its KKT stopping, history, refresh and scalar-safeguard
 diagnostics. The coordinate traversal is shared with the original BCR, weighted
 BCR, Lasso and Elastic Net engines. Coordinate restrictions remain a capability
-of the original state-aware implementations, not the direct-q point API.
+of the BCR implementation, not the direct-q point API. All families now use
+the [same detailed engine contract](../cycliccoordinatedescent/README.md).
 
 ## Independent curvature selection
 

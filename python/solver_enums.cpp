@@ -14,6 +14,11 @@ namespace l0l2::python
         namespace py = pybind11;
         namespace ls = linearmodel::leastsquares;
         using P = PythonPath<double>;
+        py::enum_<ls::CoordinateDescentStatus>(module, "CoordinateDescentStatus")
+            .value("Converged", ls::CoordinateDescentStatus::Converged)
+            .value("SweepLimit", ls::CoordinateDescentStatus::SweepLimit)
+            .value("Stagnated", ls::CoordinateDescentStatus::Stagnated)
+            .value("NumericalFailure", ls::CoordinateDescentStatus::NumericalFailure);
         using Point =
             ls::DirectQWeightedBCRRegressor<double, PythonCurvatureTie>;
         py::enum_<Point::Status>(module, "CurvatureSolveStatus")

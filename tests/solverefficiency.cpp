@@ -1,9 +1,11 @@
+#include <atomic>
 #include <iostream>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/lasso.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/paramconverter.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
+#include <memory>
 
 using namespace l0l2;
 using namespace l0l2::linearmodel::leastsquares;
@@ -28,15 +30,18 @@ struct ProbeImplementation : ImplementationBase<double>
 {
     struct Param
     {
-        static constexpr double beta = 0.7, tolerance = 1e-12,
+        static constexpr double beta = .7, delta = 0, tolerance = 1e-12,
                                 innerEpsilon = 1e-12;
-        static constexpr bool hasIntercept = false;
-        static constexpr unsigned int maximumNumberOfIterations = 1000,
-                                      innerMaximumNumberOfIterations = 1000;
+        static constexpr unsigned maximumNumberOfIterations = 1000,
+                                  innerMaximumNumberOfIterations = 1000;
+        static constexpr bool hasIntercept = false, recordHistory = false,
+                              allowChangedModelWarmStart = false;
         const Strategy strategy;
         const double *design;
         const double *targets;
         bool constrainedOnly;
+        std::shared_ptr<std::atomic<int>> preparations =
+            std::make_shared<std::atomic<int>>(0);
         Param(const Matrix<double> &a, const Vector<double> &b,
               Strategy strategyInput, bool only = false)
             : strategy(strategyInput), design(a.data()), targets(b.data()),
@@ -46,10 +51,21 @@ struct ProbeImplementation : ImplementationBase<double>
     };
     const Param param;
     explicit ProbeImplementation(const Param &p) : param(p) {}
-    void prepare(const Matrix<double> &a, const Vector<double> &b)
+    Prepared prepare(const Matrix<double> &a, const Vector<double> &b,
+                     const CoordinateStates &states = {}) const
     {
         require(a.data() == param.design && b.data() == param.targets,
                 "parallel dispatch copied input buffers");
+        ++*param.preparations;
+        return detail::prepareCoordinateDescent(a, b, param, 4., states);
+    }
+    Strategy initializationStrategy() const { return param.strategy; }
+    Result run(const Prepared &prepared, const Matrix<double> &a,
+               const Vector<double> &b, bool ridge, const Result *warm,
+               const Vector<double> *initial) const
+    {
+        return detail::runCoordinateDescent(*this, prepared, a, b, ridge, warm,
+                                            initial);
     }
     double stepJ(double z, double u, Index) const
     {
@@ -60,11 +76,17 @@ struct ProbeImplementation : ImplementationBase<double>
     {
         return u / (z + param.beta);
     }
-    double computeDualityGap(const Matrix<double> &, const Vector<double> &,
-                             const CoordinateStates &,
-                             const Solution<double> &) const
+    double optimalityResidual(double gradient, double x, CoordinateState) const
     {
-        return 0;
+        return std::abs(gradient + param.beta * x);
+    }
+    BCRImplementation<double>::Certificate
+    computeCertificate(const Matrix<double> &a, const Vector<double> &b,
+                       const CoordinateStates &states,
+                       const Solution<double> &solution) const
+    {
+        return BCRImplementation<double>({0, param.beta})
+            .computeCertificate(a, b, states, solution);
     }
 };
 
@@ -99,9 +121,12 @@ void coordinateStrategies()
                     "Elastic Net solution");
         }
     }
-    ProbeSolver parallel({a, b, Strategy::Parallel});
+    const ProbeImplementation::Param parallelParam(a, b, Strategy::Parallel);
+    ProbeSolver parallel(parallelParam);
     require((parallel.fit(a, b, {}).x - b / 1.7).norm() < 1e-10,
             "borrowed parallel data");
+    require(*parallelParam.preparations == 1,
+            "parallel geometry prepared more than once");
     ProbeSolver constrained({a, b, Strategy::SequentialFromZeroSolution, true});
     const CoordinateStates states =
         CoordinateStates::Constant(3, CoordinateState::Nonzero);

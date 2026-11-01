@@ -19,7 +19,7 @@ message(STATUS "Using pybind11 found at: ${pybind11_DIR}")
 # Create Python module
 pybind11_add_module(l0l2 MODULE pybindwrapper.cpp spca_common.cpp spca_float.cpp spca_double.cpp)
 target_sources(l0l2 PRIVATE solver_enums.cpp)
-foreach(solver_group diagnostics point path otr bb)
+foreach(solver_group diagnostics ccd point path otr bb)
     target_sources(l0l2 PRIVATE solver_${solver_group}_float.cpp solver_${solver_group}_double.cpp)
 endforeach()
 target_link_libraries(l0l2 PRIVATE l0l2::headers)

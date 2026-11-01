@@ -55,6 +55,15 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Changed
 
+- Migrated BCR, weighted BCR, Lasso and Elastic Net CCD to the sole detailed
+  prepared-worker design; removed the scalar-only engine and atomic parallel
+  early-exit path. Added const `solve`, warm starts, optional histories, global
+  first-order stopping and exact per-worker sweep budgets while preserving
+  `fit`, parameter defaults, objective/gap scaling and BCR paid restrictions.
+  Weighted projection workspaces are now explicit `WeightedBCRGeometry` objects.
+  Python exposes the detailed APIs for both precisions in split binding units.
+  Independent exhaustive regressions passed before migration and remain enabled.
+
 - Direct-q CCD now uses `DirectQWeightedBCRImplementation` behind the shared
   `GenericCyclicCoordinateDescent` regressor, matching the BCR regressor pattern.
   Shared coordinate traversal and detailed start orchestration preserve static

@@ -16,7 +16,7 @@ static_assert(std::same_as<CCD, GenericCyclicCoordinateDescent<
                                     DirectQWeightedBCRImplementation<double>>>);
 static_assert(
     DetailedCyclicCoordinateDescentImplementationLike<CCD::Implementation>);
-static_assert(LegacyCyclicCoordinateDescentImplementationLike<
+static_assert(CyclicCoordinateDescentImplementationLike<
               BCRRegressor<double>::Implementation>);
 static_assert(!CyclicCoordinateDescentImplementationLike<int>);
 static_assert(std::is_copy_assignable_v<CCD> &&

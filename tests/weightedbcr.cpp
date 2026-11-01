@@ -25,7 +25,9 @@ template <class F> void mustThrow(F f)
     }
     require(threw, "missing parameter/data exception");
 }
-using Implementation = WeightedBCRImplementation<double>;
+using Implementation = WeightedBCRGeometry<double>;
+static_assert(CyclicCoordinateDescentImplementationLike<
+              WeightedBCRImplementation<double>>);
 using Regressor = WeightedBCRRegressor<double>;
 using Param = Regressor::Param;
 

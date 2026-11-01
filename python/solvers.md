@@ -82,6 +82,23 @@ for certificate scope, dependency setup and scaling limitations.
 
 ## Point solves and curvature
 
+All CCD families now support `solve(A, b, warm=None, initial=None, states=None)`
+alongside their existing `fit`. BCR/Lasso/Elastic Net return
+`CoordinateDescentResultf/d`; weighted BCR returns `WeightedBCRSolveResultf/d`.
+Their Python status is `CoordinateDescentStatus` (`Converged`, `SweepLimit`,
+`Stagnated`, `NumericalFailure`). Weighted results retain curvature evaluations;
+the other three supply primal/absolute-gap/first-order evaluation fields.
+Direct-q retains its existing result type and `CurvatureSolveStatus`.
+
+Existing parameter constructors append the optional `recordHistory=False` and
+`allowChangedModelWarmStart=False` keywords. Parameters remain immutable.
+BCR/Lasso/Elastic Net `tolerance` now checks normalized global first-order
+optimality, and their sweep limit is exact. `fit` throws on numerical failure;
+`solve` returns its explicit status. Work exhaustion never implies convergence.
+Only BCR accepts a nonempty `states` sequence of `CoordinateState` values.
+See the [detailed CCD guide](../l0l2/leastsquares/cycliccoordinatedescent/README.md)
+for normalization, initialization, cache identities and numerical limitations.
+
 ```python
 import numpy as np
 from l0l2 import linearmodel as lm

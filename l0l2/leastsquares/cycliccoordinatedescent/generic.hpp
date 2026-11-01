@@ -7,6 +7,7 @@
 #include <concepts>
 #include <l0l2/leastsquares/cycliccoordinatedescent/details.hpp>
 #include <l0l2/leastsquares/utils.hpp>
+#include <type_traits>
 #include <utility>
 
 namespace l0l2
@@ -44,30 +45,19 @@ namespace l0l2
                   constructor.
                   \param param underlying implementation parameters.
                 */
-                GenericCyclicCoordinateDescent(const Param &param)
-                    requires(!DetailedCyclicCoordinateDescentImplementationLike<
-                             Implementation>)
-                    : Base{param}
+                GenericCyclicCoordinateDescent(Param param)
+                    requires std::is_convertible_v<const Param &,
+                                                   Implementation>
+                    : Base(std::move(param))
                 {
                 }
 
                 /** @brief Explicit construction of a detailed-model regressor.
                  * @param param Owned implementation configuration.
                  */
-                explicit GenericCyclicCoordinateDescent(const Param &param)
-                    requires DetailedCyclicCoordinateDescentImplementationLike<
-                        Implementation>
-                    : Base{param}
-                {
-                }
-
-                /** @brief Move owned configuration into a detailed
-                 * implementation.
-                 * @param param Implementation configuration to own.
-                 */
-                explicit GenericCyclicCoordinateDescent(Param &&param)
-                    requires DetailedCyclicCoordinateDescentImplementationLike<
-                        Implementation>
+                explicit GenericCyclicCoordinateDescent(Param param)
+                    requires(
+                        !std::is_convertible_v<const Param &, Implementation>)
                     : Base(std::move(param))
                 {
                 }
@@ -107,17 +97,18 @@ namespace l0l2
                  * @param warm Optional prior detailed result, checked by the
                  * implementation.
                  * @param initial Optional primal-only seed.
+                 * @param states Model-supported coordinate restrictions, or
+                 * empty.
                  * @return Model-specific result, including work and numerical
                  * failure statuses.
                  */
                 Result solve(const Matrix<Scalar> &data,
                              const Vector<Scalar> &targets,
                              const Result *warm = nullptr,
-                             const Vector<Scalar> *initial = nullptr) const
-                    requires DetailedCyclicCoordinateDescentImplementationLike<
-                        Implementation>
+                             const Vector<Scalar> *initial = nullptr,
+                             const CoordinateStates &states = {}) const
                 {
-                    return Base::solve(data, targets, warm, initial);
+                    return Base::solve(data, targets, warm, initial, states);
                 }
 
                 /*! \brief Fit model.
@@ -137,25 +128,9 @@ namespace l0l2
                    For nonfinite iterates or certificates.
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
-                                     const Vector<Scalar> &vectData)
-                    requires(!DetailedCyclicCoordinateDescentImplementationLike<
-                             Implementation>)
+                                     const Vector<Scalar> &vectData) const
                 {
                     return Base::fit(matData, vectData, {});
-                }
-
-                /** @brief Const compatibility fitting for immutable detailed
-                 * implementations.
-                 * @param data Original finite design.
-                 * @param targets Original finite targets.
-                 * @return Actual finite solution; numerical failure throws.
-                 */
-                Solution<Scalar> fit(const Matrix<Scalar> &data,
-                                     const Vector<Scalar> &targets) const
-                    requires DetailedCyclicCoordinateDescentImplementationLike<
-                        Implementation>
-                {
-                    return Base::fit(data, targets, {});
                 }
             };
         } // namespace leastsquares

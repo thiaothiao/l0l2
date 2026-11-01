@@ -28,9 +28,10 @@ For measured Python SPCA comparisons against scikit-learn, see the
 Separate [regression experiments](../tools/regression_benchmark.md) compare
 BCR/WBCR/OTR against scikit-learn Lasso/Elastic Net, including sample-count links.
 
-Original and direct-q CCD regressors use the generic implementation/wrapper
-pattern; [direct-q architecture and diagnostics](../l0l2/leastsquares/linear/ksi_q.md)
-describe the detailed point interface and static numerical policies.
+All CCD regressors use one [detailed prepared-worker design](../l0l2/leastsquares/cycliccoordinatedescent/README.md),
+with const point solves, explicit stopping statuses and worker-local caches.
+The [direct-q guide](../l0l2/leastsquares/linear/ksi_q.md) describes curvature-specific
+diagnostics and static numerical policies.
 
 ## Generate and validate
 

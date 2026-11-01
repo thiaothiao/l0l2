@@ -54,6 +54,14 @@ namespace l0l2::python
      * @param module Existing linearmodel submodule.
      */
     void bindSolverEnums(pybind11::module_ &module);
+    /** @brief Register single-precision detailed coordinate descent and immutable parameters.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindSolverCCDFloat(pybind11::module_ &module);
+    /** @brief Register double-precision detailed coordinate descent and immutable parameters.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindSolverCCDDouble(pybind11::module_ &module);
     /** @brief Register common single-precision coefficients, validation and
      * bound diagnostics.
      * @param module Existing linearmodel submodule.

@@ -533,11 +533,17 @@ namespace l0l2::linearmodel::leastsquares
         /** @brief Prepare geometry once for the shared CCD start orchestration.
          * @param data Original validated finite design.
          * @param targets Original validated finite targets.
+         * @param states Must be empty; direct-q supports unrestricted
+         * coordinates.
          * @return Owned geometry and fixed model identities.
          */
         Prepared prepare(const Matrix<Scalar> &data,
-                         const Vector<Scalar> &targets) const
+                         const Vector<Scalar> &targets,
+                         const CoordinateStates &states = {}) const
         {
+            if (states.size())
+                throw std::invalid_argument(
+                    "direct-q CCD does not support coordinate restrictions");
             Prepared prepared;
             auto &A = prepared.data;
             auto &b = prepared.targets;
@@ -584,11 +590,7 @@ namespace l0l2::linearmodel::leastsquares
          */
         bool prefer(const Result &candidate, const Result &current) const
         {
-            return (candidate.status == Status::Converged &&
-                    current.status != Status::Converged) ||
-                   (candidate.status == current.status &&
-                    candidate.evaluation.normalizedKkt <
-                        current.evaluation.normalizedKkt);
+            return detail::preferCoordinateResult(candidate, current);
         }
         /** @brief Run a worker with local residual/cache state and fixed
          * prepared geometry.

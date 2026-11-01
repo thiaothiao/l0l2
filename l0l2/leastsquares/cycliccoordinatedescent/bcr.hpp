@@ -28,6 +28,8 @@ namespace l0l2
                 /** @brief Underlying base implementation type. */
                 using Base = ImplementationBase<ScalarType>;
                 /** @brief Floating-point scalar type. */
+                using typename Base::Prepared;
+                using typename Base::Result;
                 using typename Base::Scalar;
 
                 /** @brief State-aware paid-support objective and numerical
@@ -65,6 +67,10 @@ namespace l0l2
                       nonpositive, or strategy is invalid. \throws
                       std::overflow_error If the derived BCR threshold
                       overflows.
+                      \param recordHistoryInput Retain initial and
+                      completed-sweep objectives. \param
+                      allowChangedModelWarmStartInput Reuse a matching-data
+                      primal seed after a penalty change.
                     */
                     constexpr Param(
                         Scalar deltaInput = static_cast<Scalar>(0),
@@ -76,7 +82,9 @@ namespace l0l2
                         unsigned int maximumNumberOfIterationsInput = 10000U,
                         Scalar innerEpsilonInput = static_cast<Scalar>(1e-6),
                         unsigned int innerMaximumNumberOfIterationsInput =
-                            100000U)
+                            100000U,
+                        bool recordHistoryInput = false,
+                        bool allowChangedModelWarmStartInput = false)
                         : delta{deltaInput}, beta{betaInput},
                           hasIntercept{hasInterceptInput},
                           strategy{strategyInput}, tolerance{toleranceInput},
@@ -85,7 +93,10 @@ namespace l0l2
                           innerEpsilon{innerEpsilonInput},
                           innerMaximumNumberOfIterations{
                               innerMaximumNumberOfIterationsInput},
-                          deltaBeta{deltaInput * betaInput}
+                          deltaBeta{deltaInput * betaInput},
+                          recordHistory{recordHistoryInput},
+                          allowChangedModelWarmStart{
+                              allowChangedModelWarmStartInput}
                     {
                         detail::validateControls(
                             tolerance, maximumNumberOfIterations, innerEpsilon,
@@ -129,7 +140,8 @@ namespace l0l2
                     /** @brief Selected initialization or path traversal
                      * strategy. */
                     const Strategy strategy;
-                    /** @brief Coordinate-change stopping tolerance. */
+                    /** @brief Normalized global first-order stopping tolerance.
+                     */
                     const Scalar tolerance;
                     /** @brief Maximum permitted outer solver iterations. */
                     const unsigned int maximumNumberOfIterations;
@@ -140,6 +152,12 @@ namespace l0l2
                     /** @brief Cached product beta*delta used in scalar BCR
                      * updates. */
                     const Scalar deltaBeta;
+                    const bool
+                        recordHistory; ///< Record completed-iterate objectives.
+                    const bool
+                        allowChangedModelWarmStart; ///< Permit a same-data
+                                                    ///< primal seed after
+                                                    ///< penalty changes.
                 };
 
                 /** @brief Store validated BCR parameters for scalar coordinate
@@ -154,17 +172,70 @@ namespace l0l2
 
                 using Base::stepIntercept;
 
-                /** @brief Provide the no-op preparation hook required by
-                 * generic coordinate descent.
+                /** @brief Prepare shared norms, restrictions and warm-start
+                 * identities.
                  * @param matData Finite design matrix with one row per sample
-                 * and one column per feature. Unused: this implementation has
-                 * no preparation step.
+                 * and one column per feature.
                  * @param vectData Finite target vector with one entry per
-                 * sample. Unused: this implementation has no preparation step.
+                 * sample.
+                 * @param states Paid-support restrictions, or empty.
+                 * @return Immutable geometry shared by independent workers.
                  */
-                void prepare([[maybe_unused]] const Matrix<Scalar> &matData,
-                             [[maybe_unused]] const Vector<Scalar> &vectData)
+                Prepared prepare(const Matrix<Scalar> &matData,
+                                 const Vector<Scalar> &vectData,
+                                 const CoordinateStates &states = {}) const
                 {
+                    detail::validateStates(states, matData.cols());
+                    return detail::prepareCoordinateDescent(
+                        matData, vectData, param, Scalar(1), states);
+                }
+
+                /** @brief Report the independent-start strategy.
+                 * @return Configured zero, ridge or parallel strategy.
+                 */
+                Strategy initializationStrategy() const
+                {
+                    return param.strategy;
+                }
+
+                /** @brief Run the shared detailed residual worker.
+                 * @param prepared Fixed geometry and restrictions.
+                 * @param data Borrowed original design.
+                 * @param targets Borrowed original targets.
+                 * @param ridge Select ridge initialization.
+                 * @param warm Optional identity-checked previous result.
+                 * @param initial Optional explicit primal seed.
+                 * @return Last evaluated point and actual termination status.
+                 */
+                Result run(const Prepared &prepared, const Matrix<Scalar> &data,
+                           const Vector<Scalar> &targets, bool ridge,
+                           const Result *warm,
+                           const Vector<Scalar> *initial) const
+                {
+                    return detail::runCoordinateDescent(
+                        *this, prepared, data, targets, ridge, warm, initial);
+                }
+
+                /** @brief Distance from the scalar BCR subgradient condition.
+                 * @param gradient Half squared-loss gradient at this
+                 * coordinate.
+                 * @param x Current coefficient.
+                 * @param state Paid/excluded/unrestricted coordinate branch.
+                 * @return Nonnegative first-order residual.
+                 */
+                Scalar optimalityResidual(Scalar gradient, Scalar x,
+                                          CoordinateState state) const
+                {
+                    if (state == CoordinateState::Zero)
+                        return 0;
+                    if (state == CoordinateState::Nonzero ||
+                        std::abs(x) >= param.delta)
+                        return std::abs(gradient + param.beta * x);
+                    return x == Scalar(0)
+                               ? std::max(Scalar(0),
+                                          std::abs(gradient) - param.deltaBeta)
+                               : std::abs(gradient + Utils<Scalar>::sign(x) *
+                                                         param.deltaBeta);
                 }
 
                 /** @brief Minimize the penalized scalar coordinate subproblem.

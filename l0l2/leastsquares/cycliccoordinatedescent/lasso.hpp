@@ -27,6 +27,9 @@ namespace l0l2
                 /** @brief Underlying base implementation type. */
                 using Base = ImplementationBase<ScalarType>;
                 /** @brief Floating-point scalar type. */
+                using typename Base::Certificate;
+                using typename Base::Prepared;
+                using typename Base::Result;
                 using typename Base::Scalar;
 
                 /** @brief Immutable Lasso penalty and iteration controls. */
@@ -52,6 +55,10 @@ namespace l0l2
                      * ridge initialization.
                      * @param innerMaximumNumberOfIterationsInput Nonzero
                      * iteration limit for ridge initialization.
+                     * @param recordHistoryInput Retain initial and
+                     * completed-sweep objectives.
+                     * @param allowChangedModelWarmStartInput Reuse a
+                     * matching-data primal seed after a penalty change.
                      */
                     constexpr Param(
                         Scalar gammaInput = static_cast<Scalar>(0),
@@ -62,7 +69,9 @@ namespace l0l2
                         unsigned int maximumNumberOfIterationsInput = 10000U,
                         Scalar innerEpsilonInput = static_cast<Scalar>(1e-6),
                         unsigned int innerMaximumNumberOfIterationsInput =
-                            100000U)
+                            100000U,
+                        bool recordHistoryInput = false,
+                        bool allowChangedModelWarmStartInput = false)
                         : gamma{gammaInput}, hasIntercept{hasInterceptInput},
                           strategy{strategyInput}, tolerance{toleranceInput},
                           maximumNumberOfIterations{
@@ -70,7 +79,10 @@ namespace l0l2
                           innerEpsilon{innerEpsilonInput},
                           innerMaximumNumberOfIterations{
                               innerMaximumNumberOfIterationsInput},
-                          gammaOver2{gammaInput / static_cast<Scalar>(2)}
+                          gammaOver2{gammaInput / static_cast<Scalar>(2)},
+                          recordHistory{recordHistoryInput},
+                          allowChangedModelWarmStart{
+                              allowChangedModelWarmStartInput}
                     {
                         detail::validateControls(
                             tolerance, maximumNumberOfIterations, innerEpsilon,
@@ -107,7 +119,8 @@ namespace l0l2
                     /** @brief Selected initialization or path traversal
                      * strategy. */
                     const Strategy strategy;
-                    /** @brief Coordinate-change stopping tolerance. */
+                    /** @brief Normalized global first-order stopping tolerance.
+                     */
                     const Scalar tolerance;
                     /** @brief Maximum permitted outer solver iterations. */
                     const unsigned int maximumNumberOfIterations;
@@ -118,6 +131,12 @@ namespace l0l2
                     /** @brief Cached half L1 penalty used in soft thresholding.
                      */
                     const Scalar gammaOver2;
+                    const bool
+                        recordHistory; ///< Record completed-iterate objectives.
+                    const bool
+                        allowChangedModelWarmStart; ///< Permit a same-data
+                                                    ///< primal seed after
+                                                    ///< penalty changes.
                 };
 
                 /** @brief Store validated Lasso parameters for soft-threshold
@@ -132,17 +151,67 @@ namespace l0l2
 
                 using Base::stepIntercept;
 
-                /** @brief Provide the no-op preparation hook required by
-                 * generic coordinate descent.
+                /** @brief Prepare shared norms and warm-start identities.
                  * @param matData Finite design matrix with one row per sample
-                 * and one column per feature. Unused: this implementation has
-                 * no preparation step.
+                 * and one column per feature.
                  * @param vectData Finite target vector with one entry per
-                 * sample. Unused: this implementation has no preparation step.
+                 * sample.
+                 * @param states Must be empty; Lasso does not support
+                 * paid-support restrictions.
+                 * @return Immutable geometry shared by independent workers.
                  */
-                void prepare([[maybe_unused]] const Matrix<Scalar> &matData,
-                             [[maybe_unused]] const Vector<Scalar> &vectData)
+                Prepared prepare(const Matrix<Scalar> &matData,
+                                 const Vector<Scalar> &vectData,
+                                 const CoordinateStates &states = {}) const
                 {
+                    if (states.size())
+                        throw std::invalid_argument(
+                            "Lasso does not support coordinate constraints");
+                    return detail::prepareCoordinateDescent(
+                        matData, vectData, param, Scalar(2), states);
+                }
+
+                /** @brief Report the independent-start strategy.
+                 * @return Configured zero, ridge or parallel strategy.
+                 */
+                Strategy initializationStrategy() const
+                {
+                    return param.strategy;
+                }
+
+                /** @brief Run the shared detailed residual worker.
+                 * @param prepared Fixed geometry.
+                 * @param data Borrowed original design.
+                 * @param targets Borrowed original targets.
+                 * @param ridge Select ridge initialization.
+                 * @param warm Optional identity-checked previous result.
+                 * @param initial Optional explicit primal seed.
+                 * @return Last evaluated point and actual termination status.
+                 */
+                Result run(const Prepared &prepared, const Matrix<Scalar> &data,
+                           const Vector<Scalar> &targets, bool ridge,
+                           const Result *warm,
+                           const Vector<Scalar> *initial) const
+                {
+                    return detail::runCoordinateDescent(
+                        *this, prepared, data, targets, ridge, warm, initial);
+                }
+
+                /** @brief Distance from the scalar Lasso subgradient condition.
+                 * @param gradient Half squared-loss gradient.
+                 * @param x Current coefficient.
+                 * @param state Unrestricted branch, unused.
+                 * @return Nonnegative first-order residual.
+                 */
+                Scalar
+                optimalityResidual(Scalar gradient, Scalar x,
+                                   [[maybe_unused]] CoordinateState state) const
+                {
+                    return x == Scalar(0)
+                               ? std::max(Scalar(0),
+                                          std::abs(gradient) - param.gammaOver2)
+                               : std::abs(gradient + Utils<Scalar>::sign(x) *
+                                                         param.gammaOver2);
                 }
 
                 /** @brief Minimize the penalized scalar coordinate subproblem.
@@ -201,15 +270,35 @@ namespace l0l2
                 computeDualityGap(const Matrix<Scalar> &matData,
                                   const Vector<Scalar> &vectData,
                                   const CoordinateStates &coordinateStates,
-                                  const Solution<Scalar> &solution) const;
+                                  const Solution<Scalar> &solution) const
+                {
+                    const auto evidence = computeCertificate(
+                        matData, vectData, coordinateStates, solution);
+                    return detail::relativeGap(evidence.primal,
+                                               evidence.absoluteGap);
+                }
+
+                /** @brief Evaluate the actual Lasso objective and numerical
+                 * dual gap.
+                 * @param matData Original finite design.
+                 * @param vectData Original finite targets.
+                 * @param coordinateStates Must be empty.
+                 * @param solution Actual primal coefficients/intercept.
+                 * @return Primal, absolute gap and numerical dual estimate.
+                 */
+                Certificate
+                computeCertificate(const Matrix<Scalar> &matData,
+                                   const Vector<Scalar> &vectData,
+                                   const CoordinateStates &coordinateStates,
+                                   const Solution<Scalar> &solution) const;
 
                 /** @brief Owned immutable implementation parameters. */
                 const Param param;
             };
 
             template <std::floating_point ScalarType>
-            LASSOImplementation<ScalarType>::Scalar
-            LASSOImplementation<ScalarType>::computeDualityGap(
+            typename LASSOImplementation<ScalarType>::Certificate
+            LASSOImplementation<ScalarType>::computeCertificate(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
                 const CoordinateStates &coordinateStates,
                 const Solution<Scalar> &solution) const
@@ -271,7 +360,9 @@ namespace l0l2
                     -static_cast<Scalar>(0.25) * leastSquaresPartValue * s * s -
                     s * bTnu0;
 
-                return detail::relativeGap(primal, primal - dual);
+                detail::relativeGap(primal, primal - dual);
+                const Scalar gap = std::max(Scalar(0), primal - dual);
+                return {primal, gap, primal - gap};
             }
 
             /** @brief Cyclic coordinate descent for the L1 penalty.

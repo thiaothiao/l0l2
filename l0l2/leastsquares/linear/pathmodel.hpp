@@ -48,7 +48,7 @@ namespace l0l2::linearmodel::leastsquares
                                               const Vector<Scalar> &targets,
                                               Scalar beta) const
         {
-            using Impl = WeightedBCRImplementation<Scalar>;
+            using Impl = WeightedBCRGeometry<Scalar>;
             Impl impl(typename Impl::Param(omega, Scalar(1), beta));
             impl.prepare(data, targets);
             return impl.coefficients;

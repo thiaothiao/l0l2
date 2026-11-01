@@ -197,8 +197,8 @@ void compareWeighted(const Matrix<double> &A, const Vector<double> &b,
                         const auto value = path.evaluateXi(
                             (segment.xiBegin + segment.xiEnd) / 2);
                         require(value.has_value(), "weighted xi query missing");
-                        WeightedBCRImplementation<double> certificate(
-                            WeightedBCRImplementation<double>::Param(
+                        WeightedBCRGeometry<double> certificate(
+                            WeightedBCRGeometry<double>::Param(
                                 omega, value->delta, 1, intercept));
                         certificate.prepare(A, b);
                         require(certificate.computeDualityGap(A, b, {},

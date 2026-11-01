@@ -74,6 +74,47 @@ for suffix in ("f", "d"):
     np.testing.assert_allclose(legacy_path[-1].x, bcr_reference.x, atol=atol)
     checks += 2
 
+    # Every CCD family now exposes the detailed immutable-worker API.
+    coupled = np.array([[1, .9, .2], [.1, 1, .3], [.2, .1, 1]], dtype=dtype)
+    for family, penalty in (
+        ("BCR", dict(delta=.3, beta=.7)),
+        ("LASSO", dict(gamma=.5)),
+        ("ELASTICNET", dict(gamma=.5, beta=.7)),
+        ("WeightedBCR", dict(weights=np.full(3, 1/3, dtype=dtype), delta=.3, beta=.7)),
+    ):
+        parameter = cls(family + "RegressorParam")
+        regressor = cls(family + "Regressor")
+        native = regressor(parameter(**penalty, tolerance=tolerance, recordHistory=True))
+        detailed = native.solve(coupled, b)
+        assert detailed.status == lm.CoordinateDescentStatus.Converged
+        assert detailed.evaluation.normalizedKkt <= tolerance
+        assert len(detailed.objectiveHistory) == detailed.sweeps + 1
+        np.testing.assert_allclose(native.fit(coupled, b).x, detailed.solution.x, atol=atol)
+        warmed = native.solve(coupled, b, warm=detailed)
+        assert warmed.warmStartAccepted and warmed.sweeps == 0
+        assert not native.solve(coupled, 2*b, warm=detailed).warmStartAccepted
+        seeded = native.solve(coupled, b, warm=detailed, initial=detailed.solution.x)
+        assert not seeded.warmStartAccepted and seeded.sweeps == 0
+        edited = detailed.solution
+        edited.x = np.zeros(3, dtype=dtype)
+        assert np.linalg.norm(detailed.solution.x) > 0
+        limited = regressor(parameter(**penalty, tolerance=tolerance,
+                                      maximumNumberOfIterations=1, recordHistory=True)).solve(coupled, b)
+        assert limited.status == lm.CoordinateDescentStatus.SweepLimit
+        assert limited.sweeps == 1 and len(limited.objectiveHistory) == 2
+        rejects(ValueError, lambda: native.solve(coupled, b, initial=np.ones(2, dtype=dtype)))
+        states = [lm.CoordinateState.Zero, lm.CoordinateState.Nonzero, lm.CoordinateState.Unknown]
+        if family == "BCR":
+            restricted = native.solve(coupled, b, states=states)
+            assert restricted.solution.x[0] == 0
+            assert not native.solve(coupled, b, warm=restricted).warmStartAccepted
+        else:
+            rejects(ValueError, lambda: native.solve(coupled, b, states=states))
+        huge = np.full(3, np.finfo(dtype).max/4, dtype=dtype)
+        assert native.solve(coupled, huge).status == lm.CoordinateDescentStatus.NumericalFailure
+        rejects(RuntimeError, lambda: native.fit(coupled, huge))
+        checks += 8
+
     canonical = cls("DirectQWeightedBCRParam")(beta=beta, delta=delta, kappa=np.zeros(3, dtype=dtype))
     canonical.absoluteTolerance = canonical.relativeTolerance = tolerance
     ridge = cls("CanonicalBCRRegressor")(canonical).solve(A, b)

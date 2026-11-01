@@ -20,111 +20,17 @@ namespace
     namespace py = pybind11;
     namespace ls = l0l2::linearmodel::leastsquares;
 
-    /** @brief Expose common immutable CCD controls on a Python parameter class.
-     * @param binding Python parameter-class registration to extend in place.
-     */
-    template <class Param> void bindCCDControls(py::class_<Param> &binding)
-    {
-        binding.def_readonly("hasIntercept", &Param::hasIntercept)
-            .def_readonly("strategy", &Param::strategy)
-            .def_readonly("tolerance", &Param::tolerance)
-            .def_readonly("maximumNumberOfIterations",
-                          &Param::maximumNumberOfIterations)
-            .def_readonly("innerEpsilon", &Param::innerEpsilon)
-            .def_readonly("innerMaximumNumberOfIterations",
-                          &Param::innerMaximumNumberOfIterations);
-    }
-
-    /** @brief Register a CCD regressor constructor and fit method.
-     * @param module Python submodule receiving the registrations.
-     * @param name Python class name, including its precision suffix.
-     */
-    template <class Regressor>
-    void bindCCDRegressor(py::module_ &module, const std::string &name)
-    {
-        using Param = typename Regressor::Param;
-        py::class_<Regressor>(module, name.c_str())
-            .def(py::init<const Param &>(), py::arg("param"))
-            .def("fit", &Regressor::fit, py::arg("matData"),
-                 py::arg("vectData"),
-                 "Fit coefficients and return a Solution with intercept, "
-                 "delta, loss gradient, and duality gap.");
-    }
-
-    /** @brief Register weighted BCR, Lasso, Elastic Net, and ridge for one
+    /** @brief Register ridge solvers for one
      * precision.
      * @param module Python submodule receiving the registrations.
      * @param suffix Precision suffix: f for float or d for double.
      * @tparam Scalar Floating-point coefficient and data type.
      */
     template <std::floating_point Scalar>
-    void bindAdditionalSolvers(py::module_ &module, const std::string &suffix)
+    void bindRidgeSolvers(py::module_ &module, const std::string &suffix)
     {
-        using Strategy = ls::Strategy;
-        using Vector = l0l2::Vector<Scalar>;
         using Matrix = l0l2::Matrix<Scalar>;
-        using Weighted = ls::WeightedBCRRegressor<Scalar>;
-        using WeightedParam = typename Weighted::Param;
-        auto weighted = py::class_<WeightedParam>(
-            module, ("WeightedBCRRegressorParam" + suffix).c_str());
-        weighted
-            .def(py::init<Vector, Scalar, Scalar, bool, Strategy, Scalar,
-                          unsigned int, Scalar, unsigned int>(),
-                 py::arg("weights"), py::arg("delta") = Scalar(0),
-                 py::arg("beta") = Scalar(1), py::arg("hasIntercept") = false,
-                 py::arg("strategy") = Strategy::SequentialFromZeroSolution,
-                 py::arg("tolerance") = Scalar(1e-4),
-                 py::arg("maximumNumberOfIterations") = 10000U,
-                 py::arg("innerEpsilon") = Scalar(1e-6),
-                 py::arg("innerMaximumNumberOfIterations") = 100000U)
-            .def_property_readonly(
-                "weights",
-                [](const WeightedParam &param) {
-                    return Vector(param.weights);
-                },
-                "Copy of the validated simplex weights; changing it does not "
-                "change the parameters.")
-            .def_readonly("delta", &WeightedParam::delta)
-            .def_readonly("beta", &WeightedParam::beta);
-        bindCCDControls(weighted);
-        bindCCDRegressor<Weighted>(module, "WeightedBCRRegressor" + suffix);
-
-        using Lasso = ls::LASSORegressor<Scalar>;
-        using LassoParam = typename Lasso::Param;
-        auto lasso = py::class_<LassoParam>(
-            module, ("LASSORegressorParam" + suffix).c_str());
-        lasso
-            .def(py::init<Scalar, bool, Strategy, Scalar, unsigned int, Scalar,
-                          unsigned int>(),
-                 py::arg("gamma") = Scalar(0), py::arg("hasIntercept") = false,
-                 py::arg("strategy") = Strategy::SequentialFromZeroSolution,
-                 py::arg("tolerance") = Scalar(1e-4),
-                 py::arg("maximumNumberOfIterations") = 10000U,
-                 py::arg("innerEpsilon") = Scalar(1e-6),
-                 py::arg("innerMaximumNumberOfIterations") = 100000U)
-            .def_readonly("gamma", &LassoParam::gamma);
-        bindCCDControls(lasso);
-        bindCCDRegressor<Lasso>(module, "LASSORegressor" + suffix);
-
-        using Elastic = ls::ELASTICNETRegressor<Scalar>;
-        using ElasticParam = typename Elastic::Param;
-        auto elastic = py::class_<ElasticParam>(
-            module, ("ELASTICNETRegressorParam" + suffix).c_str());
-        elastic
-            .def(py::init<Scalar, Scalar, bool, Strategy, Scalar, unsigned int,
-                          Scalar, unsigned int>(),
-                 py::arg("gamma") = Scalar(0), py::arg("beta") = Scalar(1),
-                 py::arg("hasIntercept") = false,
-                 py::arg("strategy") = Strategy::SequentialFromZeroSolution,
-                 py::arg("tolerance") = Scalar(1e-4),
-                 py::arg("maximumNumberOfIterations") = 10000U,
-                 py::arg("innerEpsilon") = Scalar(1e-6),
-                 py::arg("innerMaximumNumberOfIterations") = 100000U)
-            .def_readonly("gamma", &ElasticParam::gamma)
-            .def_readonly("beta", &ElasticParam::beta);
-        bindCCDControls(elastic);
-        bindCCDRegressor<Elastic>(module, "ELASTICNETRegressor" + suffix);
-
+        using Vector = l0l2::Vector<Scalar>;
         using LDLT = ls::LDLTL2Regressor<Scalar>;
         using QR = ls::QRL2Regressor<Scalar>;
         using PCG = ls::PCGL2Regressor<Scalar>;
@@ -213,35 +119,7 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutionf::intercept)
         .def_readwrite("dualityGap", &Solutionf::dualityGap);
 
-    using BCRRegressorf = l0l2::linearmodel::leastsquares::BCRRegressor<float>;
-    using BCRRegressorParamf = BCRRegressorf::Param;
-    pybind11::class_<BCRRegressorParamf>(m, "BCRRegressorParamf")
-        .def(pybind11::init<float, float, bool, Strategy, float, unsigned int,
-                            float, unsigned int>(),
-             pybind11::arg("delta") = 0.f, pybind11::arg("beta") = 1.f,
-             pybind11::arg("hasIntercept") = false,
-             pybind11::arg("strategy") = Strategy::SequentialFromZeroSolution,
-             pybind11::arg("tolerance") = 1e-4f,
-             pybind11::arg("maximumNumberOfIterations") = 10000U,
-             pybind11::arg("innerEpsilon") = 1e-6f,
-             pybind11::arg("innerMaximumNumberOfIterations") = 100000U)
-        .def_readonly("delta", &BCRRegressorParamf::delta)
-        .def_readonly("beta", &BCRRegressorParamf::beta)
-        .def_readonly("hasIntercept", &BCRRegressorParamf::hasIntercept)
-        .def_readonly("strategy", &BCRRegressorParamf::strategy)
-        .def_readonly("tolerance", &BCRRegressorParamf::tolerance)
-        .def_readonly("maximumNumberOfIterations",
-                      &BCRRegressorParamf::maximumNumberOfIterations)
-        .def_readonly("innerEpsilon", &BCRRegressorParamf::innerEpsilon)
-        .def_readonly("innerMaximumNumberOfIterations",
-                      &BCRRegressorParamf::innerMaximumNumberOfIterations);
-
-    pybind11::class_<BCRRegressorf>(m, "BCRRegressorf")
-        .def(pybind11::init<BCRRegressorParamf>(), pybind11::arg("param"))
-        .def("fit",
-             pybind11::overload_cast<const Matrixf &, const Vectorf &>(
-                 &BCRRegressorf::fit),
-             pybind11::arg("matData"), pybind11::arg("vectData"));
+    using BCRRegressorParamf = l0l2::linearmodel::leastsquares::BCRRegressor<float>::Param;
 
     using SimpleBranchAndBoundf =
         l0l2::linearmodel::leastsquares::SimpleBranchAndBound<float>;
@@ -300,35 +178,7 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutiond::intercept)
         .def_readwrite("dualityGap", &Solutiond::dualityGap);
 
-    using BCRRegressord = l0l2::linearmodel::leastsquares::BCRRegressor<double>;
-    using BCRRegressorParamd = BCRRegressord::Param;
-    pybind11::class_<BCRRegressorParamd>(m, "BCRRegressorParamd")
-        .def(pybind11::init<double, double, bool, Strategy, double,
-                            unsigned int, double, unsigned int>(),
-             pybind11::arg("delta") = 0.0, pybind11::arg("beta") = 1.0,
-             pybind11::arg("hasIntercept") = false,
-             pybind11::arg("strategy") = Strategy::SequentialFromZeroSolution,
-             pybind11::arg("tolerance") = 1e-4,
-             pybind11::arg("maximumNumberOfIterations") = 10000U,
-             pybind11::arg("innerEpsilon") = 1e-6,
-             pybind11::arg("innerMaximumNumberOfIterations") = 100000U)
-        .def_readonly("delta", &BCRRegressorParamd::delta)
-        .def_readonly("beta", &BCRRegressorParamd::beta)
-        .def_readonly("hasIntercept", &BCRRegressorParamd::hasIntercept)
-        .def_readonly("strategy", &BCRRegressorParamd::strategy)
-        .def_readonly("tolerance", &BCRRegressorParamd::tolerance)
-        .def_readonly("maximumNumberOfIterations",
-                      &BCRRegressorParamd::maximumNumberOfIterations)
-        .def_readonly("innerEpsilon", &BCRRegressorParamd::innerEpsilon)
-        .def_readonly("innerMaximumNumberOfIterations",
-                      &BCRRegressorParamd::innerMaximumNumberOfIterations);
-
-    pybind11::class_<BCRRegressord>(m, "BCRRegressord")
-        .def(pybind11::init<BCRRegressorParamd>(), pybind11::arg("param"))
-        .def("fit",
-             pybind11::overload_cast<const Matrixd &, const Vectord &>(
-                 &BCRRegressord::fit),
-             pybind11::arg("matData"), pybind11::arg("vectData"));
+    using BCRRegressorParamd = l0l2::linearmodel::leastsquares::BCRRegressor<double>::Param;
 
     using SimpleBranchAndBoundd =
         l0l2::linearmodel::leastsquares::SimpleBranchAndBound<double>;
@@ -357,14 +207,16 @@ PYBIND11_MODULE(l0l2, mainmodule)
              pybind11::arg("matData"), pybind11::arg("vectData"),
              pybind11::arg("solution"));
 
-    bindAdditionalSolvers<float>(m, "f");
-    bindAdditionalSolvers<double>(m, "d");
+    bindRidgeSolvers<float>(m, "f");
+    bindRidgeSolvers<double>(m, "d");
     l0l2::python::bindSPCACommon(m);
     l0l2::python::bindSPCAFloat(m);
     l0l2::python::bindSPCADouble(m);
     l0l2::python::bindSolverEnums(m);
     l0l2::python::bindSolverDiagnosticsFloat(m);
     l0l2::python::bindSolverDiagnosticsDouble(m);
+    l0l2::python::bindSolverCCDFloat(m);
+    l0l2::python::bindSolverCCDDouble(m);
     l0l2::python::bindSolverPointFloat(m);
     l0l2::python::bindSolverPointDouble(m);
     l0l2::python::bindSolverPathFloat(m);
