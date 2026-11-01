@@ -3,8 +3,18 @@
  * scalar/tie/cache/stopping policies.
  */
 #pragma once
-#include <future>
+#include <algorithm>
+#include <cmath>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <l0l2/leastsquares/curvature.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/generic.hpp>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace l0l2::linearmodel::leastsquares
@@ -376,9 +386,9 @@ namespace l0l2::linearmodel::leastsquares
             { stop.converged(evaluation, value, value) } -> std::same_as<bool>;
         };
 
-    /** @brief Fixed direct-q CCD; legacy weights can adapt into this same
-     * sweep.
-     * @tparam Scalar Floating-point data type.
+    /** @brief Direct-q coordinate model and detailed CCD worker; legacy
+     * weights adapt into the same fixed coefficients.
+     * @tparam ScalarType Floating-point data type.
      * @tparam Tie Static flat-interval policy.
      * @tparam Solver Static scalar minimization policy.
      * @tparam Cache Worker-owned residual policy.
@@ -386,20 +396,37 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Validator Static matrix-domain validation policy.
      * @tparam KappaValidation Canonical curvature-domain validation policy.
      */
-    template <std::floating_point Scalar, class Tie = ClosestCurvatureTie,
-              class Solver = ExactCurvatureScalarSolver<Scalar>,
-              class Cache = CurvatureResidualCache<Scalar>,
+    template <std::floating_point ScalarType, class Tie = ClosestCurvatureTie,
+              class Solver = ExactCurvatureScalarSolver<ScalarType>,
+              class Cache = CurvatureResidualCache<ScalarType>,
               class Stop = CurvatureKKTStopping,
-              class Validator = DenseCurvatureValidator<Scalar>,
-              class KappaValidation = DenseKappaValidator<Scalar>>
-        requires CurvatureScalarSolver<Solver, Tie, Scalar> &&
-                 CurvatureCache<Cache, Scalar> &&
-                 CurvatureStopping<Stop, Scalar> &&
-                 CurvatureValidator<Validator, Scalar> &&
-                 KappaValidator<KappaValidation, Scalar>
-    class DirectQWeightedBCRRegressor
+              class Validator = DenseCurvatureValidator<ScalarType>,
+              class KappaValidation = DenseKappaValidator<ScalarType>>
+        requires CurvatureScalarSolver<Solver, Tie, ScalarType> &&
+                 CurvatureCache<Cache, ScalarType> &&
+                 CurvatureStopping<Stop, ScalarType> &&
+                 CurvatureValidator<Validator, ScalarType> &&
+                 KappaValidator<KappaValidation, ScalarType>
+    class DirectQWeightedBCRImplementation final
+        : public ImplementationBase<ScalarType>
     {
       public:
+        /** @brief Shared implementation base. */
+        using Base = ImplementationBase<ScalarType>;
+        /** @brief Floating-point coefficient type. */
+        using typename Base::Scalar;
+        /** @brief Flat-interval minimizer policy type. */
+        using TiePolicy = Tie;
+        /** @brief Coordinate minimization policy type. */
+        using ScalarSolverPolicy = Solver;
+        /** @brief Worker-local residual cache policy type. */
+        using CachePolicy = Cache;
+        /** @brief Global optimality stopping policy type. */
+        using StoppingPolicy = Stop;
+        /** @brief Direct-q domain validation policy type. */
+        using ValidationPolicy = Validator;
+        /** @brief Canonical coefficient validation policy type. */
+        using CanonicalValidationPolicy = KappaValidation;
         /** @brief Converged, bounded-work and numerical point-solve outcomes.
          */
         enum class Status
@@ -471,7 +498,7 @@ namespace l0l2::linearmodel::leastsquares
          * @param validator Static matrix-domain validation policy.
          * @param kappaValidator Canonical curvature-domain validation policy.
          */
-        explicit DirectQWeightedBCRRegressor(
+        explicit DirectQWeightedBCRImplementation(
             Param param, Tie tie = {}, Solver solver = {}, Cache cache = {},
             Stop stop = {}, Validator validator = {},
             KappaValidation kappaValidator = {})
@@ -492,26 +519,30 @@ namespace l0l2::linearmodel::leastsquares
                  m_Param.strategy != Strategy::Parallel))
                 throw std::invalid_argument("invalid direct-q CCD parameters");
         }
-        /** @brief Solve a point with explicit KKT/work/certificate metadata.
-         * @param data Original finite design.
-         * @param targets Original finite targets.
-         * @param warm Optional previous result; model/data changes invalidate
-         * its numerical state.
-         * @param initial Optional primal-only seed for a changed target; all
-         * residuals and certificates are recomputed.
-         * @return Owned detailed solve result, including a nonrigorous dual
-         * estimate.
+        /** @brief Owned immutable geometry shared by independent start workers.
          */
-        Result solve(const Matrix<Scalar> &data, const Vector<Scalar> &targets,
-                     const Result *warm = nullptr,
-                     const Vector<Scalar> *initial = nullptr) const
+        struct Prepared
         {
-            detail::validateData(data, targets);
-            if (initial &&
-                (initial->size() != data.cols() || !initial->allFinite()))
-                throw std::invalid_argument("invalid direct-q initial point");
-            Matrix<Scalar> A = data;
-            Vector<Scalar> b = targets;
+            Matrix<Scalar> data;    ///< Centered or original design.
+            Vector<Scalar> targets; ///< Corresponding centered targets.
+            PathCoefficients<Scalar>
+                coefficients;          ///< Fixed validated model coefficients.
+            std::uint64_t version = 0; ///< Identity including extra ridge.
+            bool forceRidge = false;   ///< Analytic ridge-only endpoint.
+        };
+        /** @brief Prepare geometry once for the shared CCD start orchestration.
+         * @param data Original validated finite design.
+         * @param targets Original validated finite targets.
+         * @return Owned geometry and fixed model identities.
+         */
+        Prepared prepare(const Matrix<Scalar> &data,
+                         const Vector<Scalar> &targets) const
+        {
+            Prepared prepared;
+            auto &A = prepared.data;
+            auto &b = prepared.targets;
+            A = data;
+            b = targets;
             if (m_Param.withIntercept)
             {
                 A.rowwise() -= data.colwise().mean();
@@ -520,94 +551,141 @@ namespace l0l2::linearmodel::leastsquares
             if (m_Param.kappa.size() && m_Param.q.size())
                 throw std::invalid_argument(
                     "choose canonical kappa or direct q, not both");
-            const auto coefficients =
+            auto &coefficients = prepared.coefficients;
+            coefficients =
                 m_Param.kappa.size()
                     ? makeKappaCoefficients(A, b, m_Param.kappa, m_Param.beta,
                                             m_KappaValidator)
                     : makeCurvatureCoefficients(A, b, m_Param.q, m_Param.beta,
                                                 m_Validator);
-            const auto version = curvatureIdentity(coefficients.modelVersion,
-                                                   m_Param.extraRidge);
-            const bool forceRidge =
+            prepared.version = curvatureIdentity(coefficients.modelVersion,
+                                                 m_Param.extraRidge);
+            prepared.forceRidge =
                 m_Param.delta == 0 || coefficients.kappa.isZero(Scalar(0));
-            auto run = [&](bool ridge) {
-                Result result;
-                result.coefficients = coefficients;
-                result.modelVersion = version;
-                Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
-                if (initial && !forceRidge)
-                    x = *initial;
-                else if (warm && !forceRidge &&
-                         (warm->modelVersion == version ||
-                          m_Param.allowChangedModelWarmStart) &&
-                         warm->coefficients.dataIdentity ==
-                             coefficients.dataIdentity &&
-                         warm->solution.x.size() == A.cols() &&
-                         warm->solution.x.allFinite())
+            return prepared;
+        }
+        /** @brief Report the configured independent-start strategy.
+         * @return Zero, ridge or parallel initialization.
+         */
+        Strategy initializationStrategy() const { return m_Param.strategy; }
+        /** @brief Identify an analytic ridge-only endpoint.
+         * @param prepared Fixed geometry and model.
+         * @return True when delta or all canonical curvatures are zero.
+         */
+        bool requiresRidge(const Prepared &prepared) const
+        {
+            return prepared.forceRidge;
+        }
+        /** @brief Select a start using convergence status and normalized KKT
+         * residual.
+         * @param candidate Candidate zero-start result.
+         * @param current Current ridge-start result.
+         * @return True when the candidate should replace the current result.
+         */
+        bool prefer(const Result &candidate, const Result &current) const
+        {
+            return (candidate.status == Status::Converged &&
+                    current.status != Status::Converged) ||
+                   (candidate.status == current.status &&
+                    candidate.evaluation.normalizedKkt <
+                        current.evaluation.normalizedKkt);
+        }
+        /** @brief Run a worker with local residual/cache state and fixed
+         * prepared geometry.
+         * @param prepared Immutable centered geometry and coefficients.
+         * @param data Original finite design for returned diagnostics.
+         * @param targets Original finite targets for returned diagnostics.
+         * @param ridge Select ridge rather than zero initialization.
+         * @param warm Optional previous result, subject to model/data identity
+         * checks.
+         * @param initial Optional explicit primal-only seed.
+         * @return Actual worker result, including convergence and failure
+         * metadata.
+         */
+        Result run(const Prepared &prepared, const Matrix<Scalar> &data,
+                   const Vector<Scalar> &targets, bool ridge,
+                   const Result *warm, const Vector<Scalar> *initial) const
+        {
+            const auto &A = prepared.data;
+            const auto &b = prepared.targets;
+            const auto &coefficients = prepared.coefficients;
+            const auto version = prepared.version;
+            const bool forceRidge = prepared.forceRidge;
+            Result result;
+            result.coefficients = coefficients;
+            result.modelVersion = version;
+            Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
+            if (initial && !forceRidge)
+                x = *initial;
+            else if (warm && !forceRidge &&
+                     (warm->modelVersion == version ||
+                      m_Param.allowChangedModelWarmStart) &&
+                     warm->coefficients.dataIdentity ==
+                         coefficients.dataIdentity &&
+                     warm->solution.x.size() == A.cols() &&
+                     warm->solution.x.allFinite())
+            {
+                x = warm->solution.x;
+                result.warmStartAccepted = true;
+            }
+            else if (ridge || forceRidge)
+            {
+                Matrix<Scalar> Q = A.transpose() * A;
+                Q.diagonal().array() += m_Param.beta + m_Param.extraRidge;
+                x = Q.ldlt().solve(A.transpose() * b);
+            }
+            auto cache = m_Cache;
+            cache.reset(A, b, x);
+            auto update = [&]() {
+                if (!x.allFinite())
                 {
-                    x = warm->solution.x;
-                    result.warmStartAccepted = true;
+                    result.status = Status::NumericalFailure;
+                    return false;
                 }
-                else if (ridge || forceRidge)
+                result.solution = Solution<Scalar>(
+                    m_Param.delta, x,
+                    Vector<Scalar>(A.transpose() * (A * x - b)));
+                if (m_Param.withIntercept)
+                    result.solution.intercept = (targets - data * x).mean();
+                try
                 {
-                    Matrix<Scalar> Q = A.transpose() * A;
-                    Q.diagonal().array() += m_Param.beta + m_Param.extraRidge;
-                    x = Q.ldlt().solve(A.transpose() * b);
+                    result.evaluation = evaluateCurvature(
+                        data, targets, coefficients, result.solution,
+                        m_Param.beta, m_Param.extraRidge,
+                        m_Param.withIntercept);
                 }
-                auto cache = m_Cache;
-                cache.reset(A, b, x);
-                auto update = [&]() {
-                    if (!x.allFinite())
-                    {
-                        result.status = Status::NumericalFailure;
-                        return false;
-                    }
-                    result.solution = Solution<Scalar>(
-                        m_Param.delta, x,
-                        Vector<Scalar>(A.transpose() * (A * x - b)));
-                    if (m_Param.withIntercept)
-                        result.solution.intercept = (targets - data * x).mean();
-                    try
-                    {
-                        result.evaluation = evaluateCurvature(
-                            data, targets, coefficients, result.solution,
-                            m_Param.beta, m_Param.extraRidge,
-                            m_Param.withIntercept);
-                    }
-                    catch (const std::runtime_error &)
-                    {
-                        result.status = Status::NumericalFailure;
-                        return false;
-                    }
-                    result.solution.dualityGap =
-                        result.evaluation.fenchelGap /
-                        std::max(Scalar(1),
-                                 std::abs(result.evaluation.relaxationPrimal));
-                    if (m_Param.recordHistory)
-                        result.objectiveHistory.push_back(
-                            result.evaluation.relaxationPrimal);
-                    return true;
-                };
-                if (!update())
-                    return result;
-                if (m_Stop.converged(result.evaluation,
-                                     m_Param.absoluteTolerance,
-                                     m_Param.relativeTolerance))
+                catch (const std::runtime_error &)
                 {
-                    result.status = Status::Converged;
-                    return result;
+                    result.status = Status::NumericalFailure;
+                    return false;
                 }
-                unsigned stagnant = 0;
-                for (std::size_t sweep = 0; sweep < m_Param.maximumSweeps;
-                     ++sweep)
-                {
-                    Scalar change = 0;
-                    for (Index i = 0; i < A.cols(); ++i)
-                    {
+                result.solution.dualityGap =
+                    result.evaluation.fenchelGap /
+                    std::max(Scalar(1),
+                             std::abs(result.evaluation.relaxationPrimal));
+                if (m_Param.recordHistory)
+                    result.objectiveHistory.push_back(
+                        result.evaluation.relaxationPrimal);
+                return true;
+            };
+            if (!update())
+                return result;
+            if (m_Stop.converged(result.evaluation, m_Param.absoluteTolerance,
+                                 m_Param.relativeTolerance))
+            {
+                result.status = Status::Converged;
+                return result;
+            }
+            unsigned stagnant = 0;
+            for (std::size_t sweep = 0; sweep < m_Param.maximumSweeps; ++sweep)
+            {
+                const auto sweepResult = detail::cyclicCoordinateSweep(
+                    x,
+                    [&](Index i, Scalar current) -> std::optional<Scalar> {
                         const CurvatureCoordinate<Scalar> in{
                             cache.diagonal[i],
-                            cache.partial(A, i, x[i]),
-                            x[i],
+                            cache.partial(A, i, current),
+                            current,
                             m_Param.beta,
                             m_Param.extraRidge,
                             coefficients.q[i],
@@ -617,72 +695,44 @@ namespace l0l2::linearmodel::leastsquares
                             coefficients.kappa[i]};
                         const auto scalar = m_Solver.solve(in, m_Tie);
                         if (!scalar.valid)
-                        {
-                            result.status = Status::NumericalFailure;
-                            return result;
-                        }
+                            return std::nullopt;
                         result.safeguards += scalar.approximationUsed;
-                        const Scalar dx = scalar.value - x[i];
-                        change = std::max(change, std::abs(dx));
-                        x[i] = scalar.value;
-                        cache.apply(A, i, dx);
-                    }
-                    ++result.sweeps;
-                    if (result.sweeps % 32 == 0)
-                        result.refreshes += cache.refresh(A, b, x);
-                    if (!update())
-                        return result;
-                    if (m_Stop.converged(result.evaluation,
-                                         m_Param.absoluteTolerance,
-                                         m_Param.relativeTolerance))
-                    {
-                        result.status = Status::Converged;
-                        return result;
-                    }
-                    if (change <= Scalar(8) *
-                                      std::numeric_limits<Scalar>::epsilon() *
-                                      (1 + x.stableNorm()))
-                        ++stagnant;
-                    else
-                        stagnant = 0;
-                    if (stagnant >= 8)
-                    {
-                        result.status = Status::Stagnated;
-                        return result;
-                    }
+                        return scalar.value;
+                    },
+                    [&](Index i, Scalar difference) {
+                        cache.apply(A, i, difference);
+                    });
+                if (!sweepResult.valid)
+                {
+                    result.status = Status::NumericalFailure;
+                    return result;
                 }
-                return result;
-            };
-            if (forceRidge)
-                return run(true);
-            if (m_Param.strategy != Strategy::Parallel)
-                return run(m_Param.strategy ==
-                           Strategy::SequentialFromL2Solution);
-            auto other = std::async(std::launch::async, run, false);
-            auto result = run(true);
-            auto fromZero = other.get();
-            if ((fromZero.status == Status::Converged &&
-                 result.status != Status::Converged) ||
-                (fromZero.status == result.status &&
-                 fromZero.evaluation.normalizedKkt <
-                     result.evaluation.normalizedKkt))
-                return fromZero;
+                const Scalar change = sweepResult.maximumChange;
+                ++result.sweeps;
+                if (result.sweeps % 32 == 0)
+                    result.refreshes += cache.refresh(A, b, x);
+                if (!update())
+                    return result;
+                if (m_Stop.converged(result.evaluation,
+                                     m_Param.absoluteTolerance,
+                                     m_Param.relativeTolerance))
+                {
+                    result.status = Status::Converged;
+                    return result;
+                }
+                if (change <= Scalar(8) *
+                                  std::numeric_limits<Scalar>::epsilon() *
+                                  (1 + x.stableNorm()))
+                    ++stagnant;
+                else
+                    stagnant = 0;
+                if (stagnant >= 8)
+                {
+                    result.status = Status::Stagnated;
+                    return result;
+                }
+            }
             return result;
-        }
-        /** @brief Compatibility point API, returning finite results even at a
-         * sweep cap.
-         * @param data Original finite design.
-         * @param targets Original finite targets.
-         * @return Coefficients, intercept, gradient, delta and numerical
-         * Fenchel gap.
-         */
-        Solution<Scalar> fit(const Matrix<Scalar> &data,
-                             const Vector<Scalar> &targets) const
-        {
-            const auto result = solve(data, targets);
-            if (result.status == Status::NumericalFailure)
-                throw std::runtime_error("numerical direct-q CCD failure");
-            return result.solution;
         }
 
       private:
@@ -695,4 +745,28 @@ namespace l0l2::linearmodel::leastsquares
         KappaValidation
             m_KappaValidator; ///< Canonical-domain validation policy.
     };
+    /** @brief Generic CCD regressor for direct-q and canonical weighted BCR
+     * models.
+     * @tparam Scalar Floating-point data type.
+     * @tparam Tie Static flat-interval policy.
+     * @tparam Solver Static scalar minimization policy.
+     * @tparam Cache Worker-local residual policy.
+     * @tparam Stop Global KKT stopping policy.
+     * @tparam Validator Direct curvature validation policy.
+     * @tparam KappaValidation Canonical curvature validation policy.
+     */
+    template <std::floating_point Scalar, class Tie = ClosestCurvatureTie,
+              class Solver = ExactCurvatureScalarSolver<Scalar>,
+              class Cache = CurvatureResidualCache<Scalar>,
+              class Stop = CurvatureKKTStopping,
+              class Validator = DenseCurvatureValidator<Scalar>,
+              class KappaValidation = DenseKappaValidator<Scalar>>
+        requires CurvatureScalarSolver<Solver, Tie, Scalar> &&
+                     CurvatureCache<Cache, Scalar> &&
+                     CurvatureStopping<Stop, Scalar> &&
+                     CurvatureValidator<Validator, Scalar> &&
+                     KappaValidator<KappaValidation, Scalar>
+    using DirectQWeightedBCRRegressor =
+        GenericCyclicCoordinateDescent<DirectQWeightedBCRImplementation<
+            Scalar, Tie, Solver, Cache, Stop, Validator, KappaValidation>>;
 } // namespace l0l2::linearmodel::leastsquares

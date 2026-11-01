@@ -4,8 +4,10 @@
  */
 #pragma once
 
+#include <concepts>
 #include <l0l2/leastsquares/cycliccoordinatedescent/details.hpp>
 #include <l0l2/leastsquares/utils.hpp>
+#include <utility>
 
 namespace l0l2
 {
@@ -34,13 +36,88 @@ namespace l0l2
                                                          parameter type */
                 using Scalar = typename Base::Scalar; /*!< Alias for the used
                                                          scalar type */
+                /** @brief Compatibility solution or model-specific detailed
+                 * result. */
+                using Result = typename Base::Result;
 
                 /*! \brief A cyclic coordinate descent solver object
                   constructor.
                   \param param underlying implementation parameters.
                 */
-                GenericCyclicCoordinateDescent(const Param &param) : Base{param}
+                GenericCyclicCoordinateDescent(const Param &param)
+                    requires(!DetailedCyclicCoordinateDescentImplementationLike<
+                             Implementation>)
+                    : Base{param}
                 {
+                }
+
+                /** @brief Explicit construction of a detailed-model regressor.
+                 * @param param Owned implementation configuration.
+                 */
+                explicit GenericCyclicCoordinateDescent(const Param &param)
+                    requires DetailedCyclicCoordinateDescentImplementationLike<
+                        Implementation>
+                    : Base{param}
+                {
+                }
+
+                /** @brief Move owned configuration into a detailed
+                 * implementation.
+                 * @param param Implementation configuration to own.
+                 */
+                explicit GenericCyclicCoordinateDescent(Param &&param)
+                    requires DetailedCyclicCoordinateDescentImplementationLike<
+                        Implementation>
+                    : Base(std::move(param))
+                {
+                }
+
+                /** @brief Configure concrete detailed-model numerical policies.
+                 * @param param Owned model configuration.
+                 * @param tie Flat-interval selection policy.
+                 * @param solver Scalar minimization policy.
+                 * @param cache Worker-cache prototype.
+                 * @param stop Global optimality stopping policy.
+                 * @param validator Model-domain validation policy.
+                 * @param canonicalValidator Canonical coefficient validation.
+                 * @tparam Model Implementation supplying concrete policy types.
+                 */
+                template <class Model = Implementation>
+                    requires std::same_as<Model, Implementation> &&
+                             DetailedCyclicCoordinateDescentImplementationLike<
+                                 Implementation>
+                explicit GenericCyclicCoordinateDescent(
+                    Param param, typename Model::TiePolicy tie,
+                    typename Model::ScalarSolverPolicy solver = {},
+                    typename Model::CachePolicy cache = {},
+                    typename Model::StoppingPolicy stop = {},
+                    typename Model::ValidationPolicy validator = {},
+                    typename Model::CanonicalValidationPolicy
+                        canonicalValidator = {})
+                    : Base(std::move(param), std::move(tie), std::move(solver),
+                           std::move(cache), std::move(stop),
+                           std::move(validator), std::move(canonicalValidator))
+                {
+                }
+
+                /** @brief Solve a detailed model with explicit warm/primal
+                 * seeds.
+                 * @param data Original finite design.
+                 * @param targets Original finite targets.
+                 * @param warm Optional prior detailed result, checked by the
+                 * implementation.
+                 * @param initial Optional primal-only seed.
+                 * @return Model-specific result, including work and numerical
+                 * failure statuses.
+                 */
+                Result solve(const Matrix<Scalar> &data,
+                             const Vector<Scalar> &targets,
+                             const Result *warm = nullptr,
+                             const Vector<Scalar> *initial = nullptr) const
+                    requires DetailedCyclicCoordinateDescentImplementationLike<
+                        Implementation>
+                {
+                    return Base::solve(data, targets, warm, initial);
                 }
 
                 /*! \brief Fit model.
@@ -61,8 +138,24 @@ namespace l0l2
                  */
                 Solution<Scalar> fit(const Matrix<Scalar> &matData,
                                      const Vector<Scalar> &vectData)
+                    requires(!DetailedCyclicCoordinateDescentImplementationLike<
+                             Implementation>)
                 {
                     return Base::fit(matData, vectData, {});
+                }
+
+                /** @brief Const compatibility fitting for immutable detailed
+                 * implementations.
+                 * @param data Original finite design.
+                 * @param targets Original finite targets.
+                 * @return Actual finite solution; numerical failure throws.
+                 */
+                Solution<Scalar> fit(const Matrix<Scalar> &data,
+                                     const Vector<Scalar> &targets) const
+                    requires DetailedCyclicCoordinateDescentImplementationLike<
+                        Implementation>
+                {
+                    return Base::fit(data, targets, {});
                 }
             };
         } // namespace leastsquares

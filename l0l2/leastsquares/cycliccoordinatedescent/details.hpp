@@ -12,6 +12,7 @@
 #include <concepts>
 #include <functional>
 #include <future>
+#include <optional>
 #include <utility>
 
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
@@ -41,7 +42,7 @@ namespace l0l2
              * @tparam ImplementationType The type to check.
              */
             template <class ImplementationType>
-            concept CyclicCoordinateDescentImplementationLike = requires(
+            concept LegacyCyclicCoordinateDescentImplementationLike = requires(
                 ImplementationType impl) {
                 {
                     impl.prepare(Matrix<typename ImplementationType::Scalar>{},
@@ -74,6 +75,97 @@ namespace l0l2
                         Solution<typename ImplementationType::Scalar>{})
                 } -> std::convertible_to<typename ImplementationType::Scalar>;
             };
+
+            /** @brief Prepared-worker contract for CCD implementations with
+             * detailed results and explicit warm starts.
+             * @tparam ImplementationType Concrete model and numerical policies.
+             */
+            template <class ImplementationType>
+            concept DetailedCyclicCoordinateDescentImplementationLike =
+                requires(
+                    const ImplementationType &impl,
+                    const Matrix<typename ImplementationType::Scalar> &data,
+                    const Vector<typename ImplementationType::Scalar> &targets,
+                    const typename ImplementationType::Prepared &prepared,
+                    const typename ImplementationType::Result *warm,
+                    const Vector<typename ImplementationType::Scalar>
+                        *initial) {
+                    typename ImplementationType::Param;
+                    typename ImplementationType::Status;
+                    {
+                        impl.prepare(data, targets)
+                    } -> std::same_as<typename ImplementationType::Prepared>;
+                    { impl.initializationStrategy() } -> std::same_as<Strategy>;
+                    { impl.requiresRidge(prepared) } -> std::same_as<bool>;
+                    {
+                        impl.run(prepared, data, targets, false, warm, initial)
+                    } -> std::same_as<typename ImplementationType::Result>;
+                    { impl.prefer(*warm, *warm) } -> std::same_as<bool>;
+                };
+
+            /** @brief Supported scalar-update or prepared-worker CCD contract.
+             * @tparam ImplementationType Concrete numerical implementation.
+             */
+            template <class ImplementationType>
+            concept CyclicCoordinateDescentImplementationLike =
+                LegacyCyclicCoordinateDescentImplementationLike<
+                    ImplementationType> ||
+                DetailedCyclicCoordinateDescentImplementationLike<
+                    ImplementationType>;
+
+            namespace detail
+            {
+                /** @brief Outcome of one sequential coordinate traversal.
+                 * @tparam Scalar Floating-point coordinate type.
+                 */
+                template <std::floating_point Scalar>
+                struct CoordinateSweepResult
+                {
+                    Scalar maximumChange =
+                        0; ///< Largest accepted coordinate movement.
+                    bool valid = true; ///< False when the scalar policy rejects
+                                       ///< an update.
+                };
+
+                /** @brief Apply a cyclic sweep through statically supplied
+                 * model/cache operations.
+                 * @param x Owned current coordinates, updated in place.
+                 * @param step Return an optional validated new value for
+                 * index/current value.
+                 * @param apply Update the worker residual for index and
+                 * new-minus-old change.
+                 * @return Maximum movement and whether every scalar update was
+                 * accepted.
+                 * @tparam Scalar Floating-point coordinate type.
+                 * @tparam Step Concrete scalar-update callable.
+                 * @tparam Apply Concrete residual-update callable.
+                 */
+                template <std::floating_point Scalar, class Step, class Apply>
+                CoordinateSweepResult<Scalar>
+                cyclicCoordinateSweep(Vector<Scalar> &x, Step &&step,
+                                      Apply &&apply)
+                {
+                    CoordinateSweepResult<Scalar> result;
+                    for (Index j = 0; j < x.size(); ++j)
+                    {
+                        const auto next = step(j, x[j]);
+                        if (!next)
+                        {
+                            result.valid = false;
+                            return result;
+                        }
+                        const Scalar difference = *next - x[j];
+                        x[j] = *next;
+                        apply(j, difference);
+                        if (difference != Scalar(0))
+                        {
+                            result.maximumChange = std::max(
+                                result.maximumChange, std::abs(difference));
+                        }
+                    }
+                    return result;
+                }
+            } // namespace detail
 
             /** @brief Shared residual-based cyclic coordinate descent engine.
              * @details Parallel strategy runs two independent initializations;
@@ -115,6 +207,8 @@ namespace l0l2
                 using Param = typename Implementation::Param;
                 /** @brief Floating-point scalar type. */
                 using Scalar = typename Implementation::Scalar;
+                /** @brief Compatibility result of the scalar-update engine. */
+                using Result = Solution<Scalar>;
 
                 /** @brief Own solver parameters and initialize the parallel
                  * early-exit flag.
@@ -201,6 +295,111 @@ namespace l0l2
                 /** @brief Relaxed atomic early-exit flag; it publishes no
                  * result data. */
                 std::atomic_flag m_ParallelConverged;
+            };
+
+            /** @brief Shared preparation and start orchestration for detailed
+             * CCD workers.
+             * @tparam ImplementationType Model-specific prepared worker.
+             */
+            template <DetailedCyclicCoordinateDescentImplementationLike
+                          ImplementationType>
+            class CyclicCoordinateDescentDetails<ImplementationType>
+            {
+              public:
+                /** @brief Model-specific termination status. */
+                using Status = typename ImplementationType::Status;
+
+              protected:
+                /** @brief Concrete model implementation. */
+                using Implementation = ImplementationType;
+                /** @brief Owned configuration type. */
+                using Param = typename Implementation::Param;
+                /** @brief Floating-point coordinate type. */
+                using Scalar = typename Implementation::Scalar;
+                /** @brief Model-specific result with diagnostics. */
+                using Result = typename Implementation::Result;
+
+                /** @brief Own the model configuration and its static numerical
+                 * policies.
+                 * @param param Validated implementation configuration.
+                 * @param policies Concrete implementation policy objects.
+                 * @tparam Policies Static policy argument types.
+                 */
+                template <class... Policies>
+                explicit CyclicCoordinateDescentDetails(Param param,
+                                                        Policies &&...policies)
+                    : m_Implementation(std::move(param),
+                                       std::forward<Policies>(policies)...)
+                {
+                }
+
+                /** @brief Prepare immutable geometry once, then run independent
+                 * starts.
+                 * @param data Original finite design.
+                 * @param targets Original finite targets.
+                 * @param warm Optional previous detailed result.
+                 * @param initial Optional explicit primal-only seed.
+                 * @return Selected detailed worker result with its original
+                 * status.
+                 */
+                Result solve(const Matrix<Scalar> &data,
+                             const Vector<Scalar> &targets, const Result *warm,
+                             const Vector<Scalar> *initial) const
+                {
+                    detail::validateData(data, targets);
+                    if (initial && (initial->size() != data.cols() ||
+                                    !initial->allFinite()))
+                        throw std::invalid_argument(
+                            "invalid coordinate descent initial point");
+                    const auto prepared =
+                        m_Implementation.prepare(data, targets);
+                    auto run = [&](bool ridge) {
+                        return m_Implementation.run(prepared, data, targets,
+                                                    ridge, warm, initial);
+                    };
+                    if (m_Implementation.requiresRidge(prepared))
+                        return run(true);
+                    const auto strategy =
+                        m_Implementation.initializationStrategy();
+                    if (strategy != Strategy::Parallel)
+                        return run(strategy ==
+                                   Strategy::SequentialFromL2Solution);
+                    auto other = std::async(std::launch::async, run, false);
+                    auto ridge = run(true);
+                    auto zero = other.get();
+                    return m_Implementation.prefer(zero, ridge)
+                               ? std::move(zero)
+                               : std::move(ridge);
+                }
+
+                /** @brief Return the compatibility solution while preserving
+                 * numerical failures.
+                 * @param data Original finite design.
+                 * @param targets Original finite targets.
+                 * @param states Must be empty for this unrestricted worker
+                 * contract.
+                 * @return Actual finite solution, including at a documented
+                 * work cap.
+                 */
+                Solution<Scalar> fit(const Matrix<Scalar> &data,
+                                     const Vector<Scalar> &targets,
+                                     const CoordinateStates &states) const
+                {
+                    if (states.size())
+                        throw std::invalid_argument(
+                            "detailed CCD does not support coordinate "
+                            "restrictions");
+                    auto result = solve(data, targets, nullptr, nullptr);
+                    if (result.status == Status::NumericalFailure)
+                        throw std::runtime_error(
+                            "numerical coordinate descent failure");
+                    return std::move(result.solution);
+                }
+
+              private:
+                Implementation
+                    m_Implementation; ///< Configuration and immutable policy
+                                      ///< prototypes.
             };
 
             template <
@@ -303,50 +502,32 @@ namespace l0l2
                         }
                     }
 
-                    for (Index j = 0; j < n; ++j)
-                    {
-                        if (subIndicesCase &&
-                            coordinateStates[j] == CoordinateState::Zero)
-                        {
-                            continue;
-                        }
-
-                        const auto zJ = zJs[j];
-
-                        if (zJ == static_cast<Scalar>(0))
-                        {
-                            continue;
-                        }
-
-                        const auto oldxJ = x[j];
-
-                        const auto uJ = matData.col(j).dot(R) + zJ * oldxJ;
-
-                        const auto newxJ =
-                            (subIndicesCase &&
-                             coordinateStates[j] == CoordinateState::Nonzero)
-                                ? implementation.otherJ(zJ, uJ, j)
-                                : implementation.stepJ(zJ, uJ, j);
-
-                        x[j] = newxJ;
-                        if (!std::isfinite(newxJ))
-                            throw std::runtime_error(
-                                "nonfinite coordinate descent update");
-
-                        const auto xsDiff = oldxJ - newxJ;
-
-                        if (xsDiff != static_cast<Scalar>(0))
-                        {
-                            R += xsDiff * matData.col(j);
-
-                            const auto xJChange = std::abs(xsDiff);
-
-                            if (xJChange > globalChange)
-                            {
-                                globalChange = xJChange;
-                            }
-                        }
-                    }
+                    const auto sweep = detail::cyclicCoordinateSweep(
+                        x,
+                        [&](Index j, Scalar current) -> std::optional<Scalar> {
+                            if ((subIndicesCase && coordinateStates[j] ==
+                                                       CoordinateState::Zero) ||
+                                zJs[j] == Scalar(0))
+                                return current;
+                            const Scalar u =
+                                matData.col(j).dot(R) + zJs[j] * current;
+                            const Scalar value =
+                                subIndicesCase && coordinateStates[j] ==
+                                                      CoordinateState::Nonzero
+                                    ? implementation.otherJ(zJs[j], u, j)
+                                    : implementation.stepJ(zJs[j], u, j);
+                            if (!std::isfinite(value))
+                                return std::nullopt;
+                            return value;
+                        },
+                        [&](Index j, Scalar difference) {
+                            if (difference != Scalar(0))
+                                R += (-difference) * matData.col(j);
+                        });
+                    if (!sweep.valid)
+                        throw std::runtime_error(
+                            "nonfinite coordinate descent update");
+                    globalChange = std::max(globalChange, sweep.maximumChange);
 
                     if (m_Param.strategy == Strategy::Parallel)
                     {

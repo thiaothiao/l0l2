@@ -1,13 +1,31 @@
+#include <atomic>
 #include <iostream>
 #include <l0l2/leastsquares/curvaturebounds.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/linear/ksi.hpp>
+#include <memory>
 #include <random>
+#include <type_traits>
 
 using namespace l0l2;
 using namespace l0l2::linearmodel::leastsquares;
 using CCD = DirectQWeightedBCRRegressor<double>;
 using Path = WBCRKSIQ<double>;
+static_assert(std::same_as<CCD, GenericCyclicCoordinateDescent<
+                                    DirectQWeightedBCRImplementation<double>>>);
+static_assert(
+    DetailedCyclicCoordinateDescentImplementationLike<CCD::Implementation>);
+static_assert(LegacyCyclicCoordinateDescentImplementationLike<
+              BCRRegressor<double>::Implementation>);
+static_assert(!CyclicCoordinateDescentImplementationLike<int>);
+static_assert(std::is_copy_assignable_v<CCD> &&
+              std::is_move_constructible_v<CCD>);
+static_assert(!std::is_convertible_v<CCD::Param, CCD>);
+static_assert(
+    std::same_as<decltype(&CCD::fit),
+                 Solution<double> (CCD::*)(const Matrix<double> &,
+                                           const Vector<double> &) const>);
 void require(bool ok, const char *message)
 {
     if (!ok)
@@ -43,6 +61,113 @@ struct NoMotionScalar
         return {coordinate.current, true, false};
     }
 };
+
+struct CacheCounts
+{
+    std::atomic<std::size_t> resets = 0, partials = 0, applies = 0;
+};
+
+template <class Scalar> struct ObservedCache : CurvatureResidualCache<Scalar>
+{
+    std::shared_ptr<CacheCounts> counts;
+    explicit ObservedCache(std::shared_ptr<CacheCounts> value)
+        : counts(std::move(value))
+    {
+    }
+    void reset(const Matrix<Scalar> &a, const Vector<Scalar> &b,
+               const Vector<Scalar> &x)
+    {
+        ++counts->resets;
+        CurvatureResidualCache<Scalar>::reset(a, b, x);
+    }
+    Scalar partial(const Matrix<Scalar> &a, Index i, Scalar current) const
+    {
+        ++counts->partials;
+        return CurvatureResidualCache<Scalar>::partial(a, i, current);
+    }
+    void apply(const Matrix<Scalar> &a, Index i, Scalar difference)
+    {
+        ++counts->applies;
+        CurvatureResidualCache<Scalar>::apply(a, i, difference);
+    }
+};
+
+template <class Scalar> struct RejectZeroCorrelation
+{
+    template <class Tie>
+    CurvatureScalarUpdate<Scalar> solve(const CurvatureCoordinate<Scalar> &in,
+                                        const Tie &tie) const
+    {
+        if (in.correlation == Scalar(0))
+            return {0, false, false};
+        return ExactCurvatureScalarSolver<Scalar>{}.solve(in, tie);
+    }
+};
+
+template <class Scalar> void genericDirectQContract()
+{
+    using Observed =
+        DirectQWeightedBCRRegressor<Scalar, ClosestCurvatureTie,
+                                    ExactCurvatureScalarSolver<Scalar>,
+                                    ObservedCache<Scalar>>;
+    const Matrix<Scalar> a = Matrix<Scalar>::Identity(3, 3);
+    Vector<Scalar> b(3), expected(3);
+    b << 2, 0, Scalar(-.5);
+    expected << 1, 0, Scalar(-.25);
+    typename Observed::Param options;
+    options.q = Vector<Scalar>::Zero(3);
+    options.delta = Scalar(.25);
+    options.absoluteTolerance = options.relativeTolerance =
+        std::is_same_v<Scalar, float> ? Scalar(1e-6) : Scalar(1e-12);
+    const auto counts = std::make_shared<CacheCounts>();
+    const Observed model(options, {}, {}, ObservedCache<Scalar>{counts});
+    const auto solved = model.solve(a, b);
+    require(solved.status == Observed::Status::Converged &&
+                (solved.solution.x - expected).norm() < Scalar(1e-5),
+            "generic direct-q orthogonal expectation");
+    require(counts->resets == 1 && counts->partials == 3 * solved.sweeps &&
+                counts->applies == counts->partials,
+            "shared sweep omitted a zero-change custom cache callback");
+    require((model.fit(a, b).x - expected).norm() < Scalar(1e-5),
+            "const generic direct-q fit");
+
+    options.strategy = Strategy::Parallel;
+    const auto parallelCounts = std::make_shared<CacheCounts>();
+    const auto parallel = Observed(options, ClosestCurvatureTie{},
+                                   ExactCurvatureScalarSolver<Scalar>{},
+                                   ObservedCache<Scalar>{parallelCounts})
+                              .solve(a, b);
+    require(
+        parallelCounts->resets == 2 &&
+            parallel.status == Observed::Status::Converged &&
+            (parallel.solution.x - expected).norm() < Scalar(1e-5),
+        "detailed generic parallel starts did not retain independent caches");
+
+    options.delta = 0;
+    const auto ridgeCounts = std::make_shared<CacheCounts>();
+    const auto ridge = Observed(options, ClosestCurvatureTie{},
+                                ExactCurvatureScalarSolver<Scalar>{},
+                                ObservedCache<Scalar>{ridgeCounts})
+                           .solve(a, b);
+    require(ridgeCounts->resets == 1 && ridge.sweeps == 0 &&
+                (ridge.solution.x - b / Scalar(2)).norm() < Scalar(1e-5),
+            "forced ridge endpoint launched unnecessary starts or changed "
+            "ridge solution");
+
+    using Rejecting =
+        DirectQWeightedBCRRegressor<Scalar, ClosestCurvatureTie,
+                                    RejectZeroCorrelation<Scalar>>;
+    typename Rejecting::Param rejectingOptions;
+    rejectingOptions.q = Vector<Scalar>::Zero(3);
+    rejectingOptions.delta = Scalar(.25);
+    const Rejecting rejecting(rejectingOptions);
+    const auto failure = rejecting.solve(a, b);
+    require(failure.status == Rejecting::Status::NumericalFailure &&
+                failure.sweeps == 0 && failure.solution.x.isZero(0),
+            "invalid scalar update published a partial sweep as a completed "
+            "solution");
+    mustThrow([&] { rejecting.fit(a, b); });
+}
 
 double scalarObjective(const CurvatureCoordinate<double> &in, double x)
 {
@@ -931,6 +1056,8 @@ int main()
         selectionAndBounds();
         interceptAndExtraRidge();
         scaledWarmStart();
+        genericDirectQContract<float>();
+        genericDirectQContract<double>();
         Matrix<double> I = Matrix<double>::Identity(2, 2);
         Vector<double> b(2);
         b << 2, 1;

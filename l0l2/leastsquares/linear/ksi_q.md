@@ -120,6 +120,22 @@ outside the sampled interval. Default interpolation is an extended-precision
 to a rigorously rounded bound. An external conservative interpolation backend
 can implement `CurvatureLowerInterpolation` when rigorous interpolation is needed.
 
+## Coordinate descent structure
+
+The direct-q point solver follows the same implementation/regressor structure
+as `BCRRegressor`: `DirectQWeightedBCRRegressor<Scalar, ...>` is an alias of
+`GenericCyclicCoordinateDescent<DirectQWeightedBCRImplementation<Scalar, ...>>`.
+`Implementation`, `Param`, `Result` and `Status` remain accessible through the
+regressor. Existing policy constructor arguments, `solve(A,b,warm,initial)`
+and const `fit(A,b)` remain supported, including the Python interfaces.
+
+The shared CCD details prepare model geometry once per solve and select zero,
+ridge or independent parallel starts. Each direct-q worker owns its residual
+cache and retains its KKT stopping, history, refresh and scalar-safeguard
+diagnostics. The coordinate traversal is shared with the original BCR, weighted
+BCR, Lasso and Elastic Net engines. Coordinate restrictions remain a capability
+of the original state-aware implementations, not the direct-q point API.
+
 ## Independent curvature selection
 
 `FixedCurvatureSelector`, `LegacyCurvatureSelector`, and

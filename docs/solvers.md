@@ -28,6 +28,10 @@ For measured Python SPCA comparisons against scikit-learn, see the
 Separate [regression experiments](../tools/regression_benchmark.md) compare
 BCR/WBCR/OTR against scikit-learn Lasso/Elastic Net, including sample-count links.
 
+Original and direct-q CCD regressors use the generic implementation/wrapper
+pattern; [direct-q architecture and diagnostics](../l0l2/leastsquares/linear/ksi_q.md)
+describe the detailed point interface and static numerical policies.
+
 ## Generate and validate
 
 Install Doxygen, Python 3, CMake, Eigen and Boost headers, then run:

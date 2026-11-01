@@ -55,6 +55,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Changed
 
+- Direct-q CCD now uses `DirectQWeightedBCRImplementation` behind the shared
+  `GenericCyclicCoordinateDescent` regressor, matching the BCR regressor pattern.
+  Shared coordinate traversal and detailed start orchestration preserve static
+  policies, const fitting, warm-start checks and explicit numerical statuses.
+
 - Applied the repository's clang-format configuration to all project C++
   sources using clang-format 18.1.8.
 
