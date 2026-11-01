@@ -2,3 +2,5 @@ include LICENSE README.md CHANGELOG.md
 recursive-include l0l2 *.hpp *.md
 recursive-include python *.cpp *.hpp *.md
 include tools/fetch_cardinality_boost.py
+include tools/benchmark_spca.py tools/requirements-spca.txt tools/spca_benchmark.md
+include tools/benchmark_regression.py tools/regression_reference.py tools/regression_benchmark.md

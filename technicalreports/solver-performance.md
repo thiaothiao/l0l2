@@ -33,6 +33,20 @@ global threading settings.
 
 ## Remaining opportunities
 
+- TODO (necessary for wide designs; deferred behind Python SPCA benchmarking):
+  avoid eager full `Q=A.transpose()*A` where the raw design is available.
+  Cardinality needs an adaptive exact support/sample-space ridge refit,
+  residual-based KKT checks and bounded factor caches together; lazy Gram
+  entries alone leave the initial full ridge and cubic prefix-cache storage.
+  Bypass dense branch-and-bound reduction for residual-based CCD proposals.
+  Reuse existing matrix-free ridge products for numerical seeds. Treat
+  BCRNEW's singular regime systems, OTR geometry and certified curvature
+  validation separately, preserving their rank and certificate contracts.
+  SPCA's raw/factor backend also stores a full Gram matrix; a design-operator
+  backend must cover initialization, Procrustes products, loading validation,
+  identities and span diagnostics together rather than only changing `multiply`.
+  Measure tall/wide memory and accuracy before claiming the issue resolved.
+
 - Parallel workers still compute column norms and weighted projection geometry
   independently. A shared immutable preparation object could remove that work,
   but needs a separate interface and numerical-equivalence review.

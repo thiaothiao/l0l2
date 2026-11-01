@@ -23,6 +23,11 @@ boundary assignments are documented alongside the solver headers. See also
 the [performance notes](../technicalreports/solver-performance.md) and
 [changelog](../CHANGELOG.md).
 
+For measured Python SPCA comparisons against scikit-learn, see the
+[benchmark protocol and runner](../tools/spca_benchmark.md).
+Separate [regression experiments](../tools/regression_benchmark.md) compare
+BCR/WBCR/OTR against scikit-learn Lasso/Elastic Net, including sample-count links.
+
 ## Generate and validate
 
 Install Doxygen, Python 3, CMake, Eigen and Boost headers, then run:

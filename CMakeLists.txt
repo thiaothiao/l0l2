@@ -152,6 +152,8 @@ if(DOXYGEN_FOUND)
         python
         examples/simu.hpp
         technicalreports/solver-performance.md
+        tools/spca_benchmark.md
+        tools/regression_benchmark.md
         docs/solvers.md
         CHANGELOG.md
         COMMENT "Generate library and binding API documentation with strict coverage checks")

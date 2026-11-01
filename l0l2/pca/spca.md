@@ -110,6 +110,10 @@ a direct quadratic minimization backend.
 
 ## Python
 
+The optional [Python benchmark](../../tools/spca_benchmark.md) compares BCR/WBCR CCD
+with scikit-learn SparsePCA using separate penalty sweeps and shared
+reconstruction/sparsity metrics, retaining stopping statuses and failures.
+
 `l0l2.linearmodel` exposes `SPCAf`/`SPCAd`, `SPCAOptionsf`/`SPCAOptionsd`,
 `SPCAPSDPolicyf`/`SPCAPSDPolicyd` and `SPCASaddleOptionsf`/`SPCASaddleOptionsd`.
 All C++ outer controls, supplied initial U/B, fixed canonical curvature and

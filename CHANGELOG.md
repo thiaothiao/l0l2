@@ -7,6 +7,20 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Reproducible Python BCR SPCA versus scikit-learn SparsePCA benchmark sweeps,
+  with controlled threads, held-out loading-span reconstruction, sparsity
+  pairing, repeated timings and JSON/CSV/Markdown reports. Optional metric and
+  preprocessing regression tests do not add scikit-learn to solver dependencies.
+  The benchmark defaults to beta=0.01; recorded runs retain their explicit beta.
+- Optional WBCR SPCA benchmark mode constructs q=w*d with uniform simplex
+  weights on nonzero residual-projection curvatures, reusing the native rank
+  policy. Records q=0 BCR degeneracy, projection timing and geometry, with
+  analytic/native bridge regression checks.
+- Fixed radial OTR SPCA benchmarking, plus separate BCR/WBCR/OTR regression
+  comparisons against scikit-learn Lasso/Elastic Net. Regression reports separate
+  free grids from sample-count-linked alpha/l1_ratio experiments and explicitly
+  identify native timings shared between protocols.
+
 - Cardinality-indexed original sparse full paths with exact binary-input
   certificates, separate value/classification completion, optional singleton
   completion, bounded interval thread pools, resumable budgets/cancellation,

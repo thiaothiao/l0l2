@@ -22,6 +22,13 @@ and names remain available.
 | Legacy branch-and-bound adapter | `SimpleBranchAndBound`, now also `fitDetailed` |
 | Fixed / optimized SPCA | `SPCA`, `SPCAOptions`, as described in the SPCA guide |
 
+The optional [SPCA benchmark](../tools/spca_benchmark.md) compares the BCR/WBCR CCD
+Python interface with scikit-learn SparsePCA, with explicit reconstruction,
+sparsity, timing and stopping-status conventions.
+The separate [regression benchmarks](../tools/regression_benchmark.md) compare
+BCR/WBCR/OTR against scikit-learn Lasso/Elastic Net with optional sample-count
+parameter links. They do not construct Lasso/Elastic Net SPCA algorithms.
+
 The new wrappers own configuration. Native calls snapshot data, targets and
 configuration before releasing the GIL. Modifying the original options object
 after construction does not reconfigure an existing solver; set its `param` or
