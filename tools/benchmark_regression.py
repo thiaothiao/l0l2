@@ -1,4 +1,4 @@
-"""Compare native BCR/WBCR/OTR regression with sklearn Lasso and ElasticNet.
+"""Compare native BCR regression with sklearn Lasso and ElasticNet.
 
 Writes separate free-grid and sample-count-linked reports. Native measurements
 are shared between protocols only within this run, for identical inputs/controls.
@@ -61,7 +61,7 @@ def summarize(rows):
 def comparisons(summary, protocol, beta):
     result = []
     for native in summary:
-        if native["method"] not in ("bcr", "wbcr", "otr") or native["usable_runs"] != native["runs"]:
+        if native["method"] != "bcr" or native["usable_runs"] != native["runs"]:
             continue
         for family in ("lasso", "elasticnet"):
             choices = [row for row in summary if row["method"] == family and row["dataset"] == native["dataset"] and
@@ -171,7 +171,7 @@ def main(argv=None):
                 for report in reports.values():
                     report["datasets"].append(dict(dataset=name, seed=seed, training_samples=len(b), preprocessing=prep))
                 for repeat in range(-args.warmups, args.repeats):
-                    jobs = [("native", method, delta, None, None) for delta in args.deltas for method in ("bcr", "wbcr", "otr")]
+                    jobs = [("native", "bcr", delta, None, None) for delta in args.deltas]
                     jobs += [(protocol, *job) for protocol in protocols for job in reference_jobs(args, protocol, len(b))]
                     for index in np.random.default_rng(seed + repeat + args.warmups).permutation(len(jobs)):
                         protocol, method, delta, alpha, ratio = jobs[index]
