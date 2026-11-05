@@ -28,22 +28,12 @@ namespace l0l2
                 /** @brief Underlying base implementation type. */
                 using Base = ImplementationBase<ScalarType>;
                 /** @brief Floating-point scalar type. */
-                using typename Base::Prepared;
-                using typename Base::Result;
                 using typename Base::Scalar;
-
                 /** @brief State-aware paid-support objective and numerical
                  * Fenchel evidence. */
-                struct Certificate
-                {
-                    Scalar primal = 0; ///< Convex node objective, including
-                                       ///< every selected-coordinate cost.
-                    Scalar absoluteGap =
-                        0; ///< Unnormalized numerical Fenchel gap.
-                    Scalar numericalDualEstimate =
-                        0; ///< Primal minus gap; not a rigorous rounded
-                           ///< certificate.
-                };
+                using typename Base::Certificate;
+                using typename Base::Prepared;
+                using typename Base::Result;
 
                 /** @brief Immutable solver parameters; see the constructor for
                  * supported ranges. */

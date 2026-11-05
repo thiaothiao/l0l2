@@ -441,9 +441,13 @@ namespace l0l2::linearmodel::leastsquares
         /** @brief Numerical primal-dual evidence for an actual point. */
         struct Certificate
         {
-            Scalar primal = 0;                ///< Actual convex objective.
-            Scalar absoluteGap = 0;           ///< Numerical absolute gap.
-            Scalar numericalDualEstimate = 0; ///< Primal minus gap.
+            Scalar primal = 0;      ///< Actual convex objective.
+                                    ///< Convex node objective, including
+                                    ///< every selected-coordinate cost.
+            Scalar absoluteGap = 0; ///< Numerical absolute gap.
+                                    ///< Unnormalized numerical Fenchel gap.
+            Scalar numericalDualEstimate = 0; ///< Primal minus gap; not a
+                                              ///< rigorous rounded certificate.
         };
         /** @brief Minimize the unpenalized intercept coordinate.
          * @param diagonal Number of samples.
