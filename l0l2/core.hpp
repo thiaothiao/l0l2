@@ -15,5 +15,6 @@
 #include <l0l2/leastsquares/linear/ksi.hpp>
 #include <l0l2/leastsquares/linear/solver.hpp>
 #include <l0l2/leastsquares/otrsaddle.hpp>
+#include <l0l2/leastsquares/partitioned.hpp>
 #include <l0l2/leastsquares/utils.hpp>
 #include <l0l2/pca/relaxations.hpp>

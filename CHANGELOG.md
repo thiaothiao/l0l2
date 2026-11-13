@@ -55,6 +55,17 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Changed
 
+- Extended paid-support coordinate partitions to weighted/direct-q/canonical
+  CCD and the OTR CCD inner oracle, retaining BCR objective semantics. Added
+  original-index maps, child-domain validation, parent/child primal starts,
+  paid-node versus actual-support candidate values, tagged gap divisors and
+  node identities. Added opt-in cached selected reduction and child-model OTR
+  composition, explicit unsupported capabilities, float/double Python APIs and
+  independent partition/support-enumeration regression coverage.
+  Added an explicit-state branch-and-bound curvature strategy (`StateWBCR` in
+  Python). Direct-q ridge initialization and zero-curvature dual solves now
+  reuse matrix-free PCG; Gram-construction domain cases avoid Gram assembly.
+
 - Migrated BCR, weighted BCR, Lasso and Elastic Net CCD to the sole detailed
   prepared-worker design; removed the scalar-only engine and atomic parallel
   early-exit path. Added const `solve`, warm starts, optional histories, global

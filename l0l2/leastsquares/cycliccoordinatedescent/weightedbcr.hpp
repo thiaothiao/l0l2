@@ -251,12 +251,10 @@ namespace l0l2::linearmodel::leastsquares
                                  const CoordinateStates &states,
                                  const Solution<Scalar> &solution) const
         {
-            if (states.size())
-                throw std::invalid_argument(
-                    "weighted BCR does not support coordinate constraints");
-            const auto evaluation =
-                evaluateCurvature(a, b, coefficients, solution, param.beta,
-                                  Scalar(0), param.hasIntercept);
+            const auto evaluation = evaluateCurvature(
+                a, b, coefficients, solution, param.beta, Scalar(0),
+                param.hasIntercept,
+                Scalar(64) * std::numeric_limits<Scalar>::epsilon(), states);
             return evaluation.fenchelGap /
                    std::max(Scalar(1), std::abs(evaluation.relaxationPrimal));
         }
@@ -284,6 +282,9 @@ namespace l0l2::linearmodel::leastsquares
     {
       public:
         using Scalar = ScalarType; ///< Floating-point type.
+        static constexpr PartitionCapability partitionCapability =
+            PartitionCapability::PaidSupport; ///< Paid-support partitions are
+                                              ///< supported.
         using Geometry =
             WeightedBCRGeometry<Scalar>; ///< Explicit projected-curvature
                                          ///< workspace.
@@ -312,8 +313,8 @@ namespace l0l2::linearmodel::leastsquares
          * model.
          * @param data Original finite design.
          * @param targets Original finite targets.
-         * @param states Must be empty; weighted BCR does not support
-         * paid-support restrictions.
+         * @param states Original-index paid-support partition, empty at the
+         * root.
          * @return Fixed coefficients/geometry shared by independent start
          * workers.
          */
@@ -321,13 +322,17 @@ namespace l0l2::linearmodel::leastsquares
                          const Vector<Scalar> &targets,
                          const CoordinateStates &states = {}) const
         {
-            if (states.size())
+            const CoordinatePartition partition(states, data.cols());
+            if (param.weights.size() != data.cols())
                 throw std::invalid_argument(
-                    "weighted BCR does not support coordinate constraints");
-            Geometry projection(param);
-            projection.prepare(data, targets);
+                    "weighted partition dimension mismatch");
             typename Direct::Param options;
-            options.q = projection.q;
+            if (!partition.undecided.empty())
+            {
+                Geometry projection(param);
+                projection.prepare(data, targets);
+                options.q = projection.q;
+            }
             options.delta = param.delta;
             options.beta = param.beta;
             options.withIntercept = param.hasIntercept;
@@ -339,7 +344,7 @@ namespace l0l2::linearmodel::leastsquares
             options.allowChangedModelWarmStart =
                 param.allowChangedModelWarmStart;
             Direct model(std::move(options));
-            auto geometry = model.prepare(data, targets);
+            auto geometry = model.prepare(data, targets, states);
             return {std::move(model), std::move(geometry)};
         }
         /** @brief Report the configured independent-start strategy.
@@ -397,6 +402,8 @@ namespace l0l2::linearmodel::leastsquares
       public:
         /** @brief Concrete numerical implementation type. */
         using Implementation = WeightedBCRImplementation<ScalarType>;
+        static constexpr PartitionCapability partitionCapability =
+            Implementation::partitionCapability; ///< Paid-support capability.
         /** @brief Underlying base implementation type. */
         using Base = CyclicCoordinateDescentDetails<Implementation>;
         /** @brief Floating-point scalar type. */
@@ -445,8 +452,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param targets Original finite targets.
          * @param warm Optional previous weighted point result.
          * @param initial Optional explicit primal seed.
-         * @param states Must be empty; weighted BCR does not support
-         * paid-support restrictions.
+         * @param states Original-index paid-support partition, empty at the
+         * root.
          * @return Selected detailed worker result, including failure/work
          * statuses.
          */

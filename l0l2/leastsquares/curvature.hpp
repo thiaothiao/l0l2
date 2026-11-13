@@ -4,6 +4,8 @@
  */
 #pragma once
 #include <functional>
+#include <l0l2/leastsquares/l2regressor/solver.hpp>
+#include <l0l2/leastsquares/partitions.hpp>
 #include <l0l2/leastsquares/utils.hpp>
 #include <optional>
 #include <vector>
@@ -28,9 +30,9 @@ namespace l0l2::linearmodel::leastsquares
     {
         CurvatureFeasibility status =
             CurvatureFeasibility::Indeterminate; ///< Numerical outcome.
-        Scalar minimumEigenvalue =
-            std::numeric_limits<Scalar>::quiet_NaN(); ///< Estimated smallest
-                                                      ///< residual eigenvalue.
+        Scalar minimumEigenvalue = std::numeric_limits<
+            Scalar>::quiet_NaN(); ///< Estimated eigenvalue or exact
+                                  ///< Gram-construction lower bound.
         Scalar tolerance = 0; ///< Actual absolute eigenvalue tolerance used.
         bool mathematicallyCertified =
             false; ///< True only for an independent exact
@@ -71,6 +73,13 @@ namespace l0l2::linearmodel::leastsquares
                 result.status = CurvatureFeasibility::Infeasible;
                 return result;
             }
+            if (q.isZero(Scalar(0)))
+            {
+                result.status = CurvatureFeasibility::FeasibleWithinTolerance;
+                result.minimumEigenvalue = 0;
+                result.mathematicallyCertified = true;
+                return result;
+            }
             Matrix<Scalar> residual = data.transpose() * data;
             if (!residual.allFinite())
                 return result;
@@ -91,11 +100,6 @@ namespace l0l2::linearmodel::leastsquares
             result.status = result.minimumEigenvalue >= -result.tolerance
                                 ? CurvatureFeasibility::FeasibleWithinTolerance
                                 : CurvatureFeasibility::Infeasible;
-            // q=0 is PSD by its Gram construction, independently of rounded
-            // eigenvalues.
-            result.mathematicallyCertified = q.isZero(Scalar(0));
-            if (result.mathematicallyCertified)
-                result.status = CurvatureFeasibility::FeasibleWithinTolerance;
             return result;
         }
     };
@@ -147,6 +151,13 @@ namespace l0l2::linearmodel::leastsquares
                 out.status = CurvatureFeasibility::Infeasible;
                 return out;
             }
+            if ((kappa.array() <= beta).all())
+            {
+                out.status = CurvatureFeasibility::FeasibleWithinTolerance;
+                out.minimumEigenvalue = (beta - kappa.array()).minCoeff();
+                out.mathematicallyCertified = true;
+                return out;
+            }
             Matrix<Scalar> residual = data.transpose() * data;
             residual.diagonal().array() += beta;
             if (!residual.allFinite())
@@ -168,10 +179,6 @@ namespace l0l2::linearmodel::leastsquares
             out.status = out.minimumEigenvalue >= -out.tolerance
                              ? CurvatureFeasibility::FeasibleWithinTolerance
                              : CurvatureFeasibility::Infeasible;
-            out.mathematicallyCertified =
-                kappa.isZero(Scalar(0)) || (kappa.array() == beta).all();
-            if (out.mathematicallyCertified)
-                out.status = CurvatureFeasibility::FeasibleWithinTolerance;
             return out;
         }
     };
@@ -188,11 +195,21 @@ namespace l0l2::linearmodel::leastsquares
             } -> std::same_as<CurvatureValidation<Scalar>>;
         };
 
+    /** @brief Adapter convention, retained in node provenance independently of
+     * effective kappa. */
+    enum class CurvatureParameterConvention
+    {
+        DirectQ,
+        CanonicalKappa
+    };
     /** @brief Fixed construction coefficients and immutable-model identity.
      * @tparam Scalar Floating-point data type.
      */
     template <std::floating_point Scalar> struct PathCoefficients
     {
+        CurvatureParameterConvention convention =
+            CurvatureParameterConvention::CanonicalKappa; ///< Adapter input
+                                                          ///< convention.
         Vector<Scalar>
             q; ///< Derived kappa-beta; WBCR adapters require nonnegativity.
         Vector<Scalar> kappa; ///< Canonical curvature, independent of extra
@@ -341,6 +358,7 @@ namespace l0l2::linearmodel::leastsquares
             assembleKappaCoefficients(data, targets, kappa, beta, validation);
         result.q =
             q; // Preserve the actual legacy/direct-q input as adapter metadata.
+        result.convention = CurvatureParameterConvention::DirectQ;
         return result;
     }
 
@@ -354,6 +372,19 @@ namespace l0l2::linearmodel::leastsquares
             0; ///< Explicit perturbation; nonzero changes the target.
         Scalar delta = 0; ///< Coefficient threshold.
         Scalar rho = 0;   ///< Original L0 coefficient beta*delta^2.
+        Scalar paidOriginalObjective =
+            0; ///< Closed paid-node original objective, without extra ridge.
+        Scalar selectedOffset =
+            0; ///< Unconditional rho charge for selected coordinates.
+        std::uint64_t partitionIdentity = 0; ///< Zero at the unrestricted root.
+        std::uint64_t nodeIdentity =
+            0; ///< Data, model, partition, rho and centering identity.
+        bool withIntercept = false; ///< Actual centering convention.
+        GapNormalization gapNormalization =
+            GapNormalization::MaxOnePrimal; ///< Compatibility gap divisor
+                                            ///< convention.
+        Scalar gapDivisor =
+            1; ///< Actual divisor used for the compatibility normalized gap.
         std::uint64_t modelVersion = 0; ///< Actual q/beta/extra-ridge identity.
         Scalar relaxationPrimal = 0;    ///< B_q plus configured extra ridge.
         Scalar originalObjective =
@@ -394,6 +425,8 @@ namespace l0l2::linearmodel::leastsquares
      * @param withIntercept Whether the dual residual must be centered.
      * @param branchTolerance Numerical near-zero KKT tolerance scale; zero
      * requests exact branch classification. Original support is always exact.
+     * @param states Original-index paid-support partition; empty means all
+     * undecided.
      * @return Separate objective, residual and numerical certificate estimates.
      * @tparam Scalar Floating-point data type.
      */
@@ -404,7 +437,8 @@ namespace l0l2::linearmodel::leastsquares
         const Solution<Scalar> &solution, Scalar beta, Scalar extraRidge = 0,
         bool withIntercept = false,
         Scalar branchTolerance = Scalar(64) *
-                                 std::numeric_limits<Scalar>::epsilon())
+                                 std::numeric_limits<Scalar>::epsilon(),
+        const CoordinateStates &states = {})
     {
         const auto &x = solution.x;
         const Scalar delta = solution.delta;
@@ -417,6 +451,103 @@ namespace l0l2::linearmodel::leastsquares
             !std::isfinite(delta) || delta < 0 ||
             !std::isfinite(branchTolerance) || branchTolerance < 0)
             throw std::invalid_argument("invalid curvature evaluation input");
+        const auto nodeIdentity = [&](std::uint64_t partition) {
+            auto identity = curvatureIdentity(coefficients.dataIdentity, beta);
+            identity = curvatureIdentity(identity, delta);
+            identity = curvatureIdentity(identity, extraRidge);
+            identity = curvatureIdentity(identity, Scalar(withIntercept));
+            identity =
+                curvatureIdentity(identity, Scalar(coefficients.convention));
+            return (identity ^ coefficients.modelVersion ^ partition) *
+                   1099511628211ULL;
+        };
+        if (states.size())
+        {
+            const CoordinatePartition partition(states, x.size());
+            if (partition.identity != 0)
+            {
+                const auto values =
+                    evaluatePartitionOriginal(data, targets, solution, beta,
+                                              beta * delta * delta, states);
+                CurvatureEvaluation<Scalar> out;
+                if (!partition.allowed.empty())
+                {
+                    Matrix<Scalar> allowed(data.rows(),
+                                           partition.allowed.size());
+                    Solution<Scalar> point(
+                        delta, Vector<Scalar>(partition.allowed.size()));
+                    point.intercept = solution.intercept;
+                    PathCoefficients<Scalar> local;
+                    local.validation = coefficients.validation;
+                    local.q.resize(point.x.size());
+                    local.kappa.resize(point.x.size());
+                    local.a.resize(point.x.size());
+                    local.h.resize(point.x.size());
+                    for (std::size_t j = 0; j < partition.allowed.size(); ++j)
+                    {
+                        const Index i = partition.allowed[j];
+                        allowed.col(Index(j)) = data.col(i);
+                        point.x[Index(j)] = x[i];
+                        const Scalar k =
+                            partition.states[i] == CoordinateState::Nonzero
+                                ? Scalar(0)
+                                : coefficients.kappa[i];
+                        local.kappa[Index(j)] = k;
+                        local.q[Index(j)] = k - beta;
+                        local.a[Index(j)] = std::sqrt(beta) * std::sqrt(k);
+                        local.h[Index(j)] =
+                            k > 0 ? std::sqrt(beta) / std::sqrt(k) : Scalar(0);
+                    }
+                    out = evaluateCurvature(allowed, targets, local, point,
+                                            beta, extraRidge, withIntercept,
+                                            branchTolerance);
+                }
+                else
+                {
+                    Vector<Scalar> residual =
+                        Vector<Scalar>::Constant(targets.size(),
+                                                 solution.intercept) -
+                        targets;
+                    out.relaxationPrimal = residual.squaredNorm();
+                    const Scalar mean =
+                        withIntercept ? residual.mean() : Scalar(0);
+                    out.fenchelGap = Scalar(data.rows()) * mean * mean;
+                    out.kktResidual = out.exactKktResidual = std::abs(mean);
+                    out.normalizedKkt = std::abs(mean);
+                    out.numericalDualEstimate =
+                        out.relaxationPrimal - out.fenchelGap;
+                }
+                out.beta = beta;
+                out.delta = delta;
+                out.extraRidge = extraRidge;
+                out.rho = beta * delta * delta;
+                out.withIntercept = withIntercept;
+                out.partitionIdentity = partition.identity;
+                out.nodeIdentity = nodeIdentity(partition.identity);
+                out.modelVersion =
+                    curvatureIdentity(coefficients.modelVersion, extraRidge);
+                out.selectedOffset = values.selectedOffset;
+                out.relaxationPrimal += values.selectedOffset;
+                out.numericalDualEstimate += values.selectedOffset;
+                out.originalObjective = values.originalCandidate;
+                out.paidOriginalObjective = values.paidNodeOriginal;
+                out.perturbedOriginalObjective =
+                    values.originalCandidate + extraRidge * x.squaredNorm();
+                out.contactGap = 0;
+                for (Index j : partition.undecided)
+                    if (x[j] != 0)
+                    {
+                        const Scalar contact = std::max(
+                            Scalar(0), std::sqrt(beta) * delta -
+                                           std::sqrt(coefficients.kappa[j]) *
+                                               std::abs(x[j]));
+                        out.contactGap += contact * contact;
+                    }
+                out.gapDivisor =
+                    std::max(Scalar(1), std::abs(out.relaxationPrimal));
+                return out;
+            }
+        }
         Vector<Scalar> residual =
             data * x +
             Vector<Scalar>::Constant(targets.size(), solution.intercept) -
@@ -429,6 +560,8 @@ namespace l0l2::linearmodel::leastsquares
         out.extraRidge = extraRidge;
         out.delta = delta;
         out.rho = beta * delta * delta;
+        out.withIntercept = withIntercept;
+        out.nodeIdentity = nodeIdentity(0);
         out.modelVersion =
             curvatureIdentity(coefficients.modelVersion, extraRidge);
         out.branchTolerance = branchTolerance * (1 + x.stableNorm());
@@ -457,34 +590,55 @@ namespace l0l2::linearmodel::leastsquares
                 A.rowwise() -= data.colwise().mean();
                 b.array() -= targets.mean();
             }
-            Matrix<Scalar> base = A.transpose() * A;
-            base.diagonal().array() +=
-                beta + extraRidge - coefficients.kappa.array();
             const Vector<Scalar> c = A.transpose() * b;
             std::vector<Index> zeros;
             for (Index i = 0; i < x.size(); ++i)
                 if (coefficients.kappa[i] == 0)
                     zeros.push_back(i);
-            Matrix<Scalar> block(zeros.size(), zeros.size());
-            Vector<Scalar> rhs(zeros.size());
-            for (std::size_t i = 0; i < zeros.size(); ++i)
+            Matrix<Scalar> zeroColumns(A.rows(), zeros.size());
+            Vector<Scalar> seed(zeros.size());
+            Vector<Scalar> partial = b - A * x;
+            for (std::size_t j = 0; j < zeros.size(); ++j)
             {
-                rhs[i] = c[zeros[i]] - base.row(zeros[i]).dot(x);
-                for (std::size_t j = 0; j < zeros.size(); ++j)
-                {
-                    block(i, j) = base(zeros[i], zeros[j]);
-                    rhs[i] += block(i, j) * x[zeros[j]];
-                }
+                zeroColumns.col(Index(j)) = A.col(zeros[j]);
+                seed[Index(j)] = x[zeros[j]];
+                partial += A.col(zeros[j]) * seed[Index(j)];
             }
-            const Vector<Scalar> restricted = block.ldlt().solve(rhs);
+            const Scalar ridge = beta + extraRidge;
+            if (!std::isfinite(ridge))
+                throw std::overflow_error("nonfinite dual ridge");
+            // Only the zero-kappa block is optimized. The existing PCG routine
+            // uses A-products, avoiding an n-by-n Gram matrix.
+            const Scalar tolerance =
+                std::max(Scalar(16) * std::numeric_limits<Scalar>::epsilon(),
+                         Scalar(1e-12));
+            const Vector<Scalar> restricted =
+                PCGL2Regressor<Scalar>(ridge, false)
+                    .fit(zeroColumns, partial, tolerance, 100000U,
+                         Solution<Scalar>(Scalar(0), std::move(seed)))
+                    .x;
             Vector<Scalar> reference = x;
-            for (std::size_t i = 0; i < zeros.size(); ++i)
-                reference[zeros[i]] = restricted[i];
-            v = c - base * reference;
+            for (std::size_t j = 0; j < zeros.size(); ++j)
+                reference[zeros[j]] = restricted[Index(j)];
+            const Vector<Scalar> baseReference =
+                A.transpose() * (A * reference) +
+                (ridge - coefficients.kappa.array())
+                    .matrix()
+                    .cwiseProduct(reference);
+            v = c - baseReference;
             for (Index i : zeros)
                 v[i] = 0;
-            zeroBoundaryDual =
-                b.squaredNorm() - reference.dot(base * reference);
+            const Vector<Scalar> compatibility = baseReference - (c - v);
+            const Scalar rangeTolerance =
+                Scalar(256) * std::numeric_limits<Scalar>::epsilon() *
+                Scalar(std::max(Index(1), x.size()));
+            if (!baseReference.allFinite() ||
+                compatibility.stableNorm() >
+                    rangeTolerance *
+                        (1 + c.stableNorm() + baseReference.stableNorm()))
+                throw std::runtime_error("dual point violates the singular "
+                                         "quadratic range condition");
+            zeroBoundaryDual = b.squaredNorm() - reference.dot(baseReference);
             for (Index i = 0; i < x.size(); ++i)
                 if (coefficients.kappa[i] > 0)
                     zeroBoundaryDual -= std::max(
@@ -551,6 +705,8 @@ namespace l0l2::linearmodel::leastsquares
         out.perturbedOriginalObjective =
             out.originalObjective + extraRidge * x.squaredNorm();
         out.numericalDualEstimate = out.relaxationPrimal - out.fenchelGap;
+        out.paidOriginalObjective = out.originalObjective;
+        out.gapDivisor = std::max(Scalar(1), std::abs(out.relaxationPrimal));
         if (!std::isfinite(out.relaxationPrimal) ||
             !std::isfinite(out.originalObjective) ||
             !std::isfinite(out.fenchelGap) ||
@@ -565,6 +721,8 @@ namespace l0l2::linearmodel::leastsquares
      * @param x Point at which to evaluate the derivative.
      * @param beta Construction ridge.
      * @param delta Threshold.
+     * @param states Original-index partition; only undecided coordinates have
+     * curvature derivatives.
      * @return Nonnegative pointwise q derivative, with zero
      * threshold/zero-coordinate limits.
      * @tparam Scalar Floating-point data type.
@@ -572,14 +730,18 @@ namespace l0l2::linearmodel::leastsquares
     template <std::floating_point Scalar>
     Vector<Scalar>
     curvatureSupergradient(const PathCoefficients<Scalar> &coefficients,
-                           const Vector<Scalar> &x, Scalar beta, Scalar delta)
+                           const Vector<Scalar> &x, Scalar beta, Scalar delta,
+                           const CoordinateStates &states = {})
     {
+        const PartitionView partition(states, x.size());
         Vector<Scalar> result = Vector<Scalar>::Zero(x.size());
         if (delta == 0)
             return result;
         const Scalar rootRho = std::sqrt(beta) * delta;
         for (Index i = 0; i < x.size(); ++i)
         {
+            if (partition[i] != CoordinateState::Unknown)
+                continue;
             const Scalar k = coefficients.kappa[i], u = std::abs(x[i]);
             if (k == 0)
             {

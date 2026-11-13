@@ -29,6 +29,9 @@ namespace l0l2
                 using Base = ImplementationBase<ScalarType>;
                 /** @brief Floating-point scalar type. */
                 using typename Base::Scalar;
+                static constexpr PartitionCapability partitionCapability =
+                    PartitionCapability::
+                        PaidSupport; ///< Original BCR paid-support semantics.
                 /** @brief State-aware paid-support objective and numerical
                  * Fenchel evidence. */
                 using typename Base::Certificate;

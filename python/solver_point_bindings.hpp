@@ -3,6 +3,7 @@
  * tie controls.
  */
 #pragma once
+#include "partition_binding_utils.hpp"
 #include "solver_models.hpp"
 
 namespace l0l2::python
@@ -31,13 +32,16 @@ namespace l0l2::python
          * @param warm Optional owned previous result with native identity
          * checks.
          * @param initial Optional explicit primal-only seed.
+         * @param states Original-index paid-support partition.
          * @return Native detailed point result with the actual selected tie
          * name.
          */
-        typename Native::Result solve(const Matrix<Scalar> &A,
-                                      const Vector<Scalar> &b,
-                                      const typename Native::Result *warm,
-                                      const Vector<Scalar> *initial) const
+        typename Native::Result
+        solve(const Matrix<Scalar> &A, const Vector<Scalar> &b,
+              const typename Native::Result *warm,
+              const Vector<Scalar> *initial,
+              const linearmodel::leastsquares::CoordinateStates &states = {})
+            const
         {
             namespace ls = linearmodel::leastsquares;
             const PythonCurvatureTie policy{tie};
@@ -46,7 +50,7 @@ namespace l0l2::python
                 param, policy, ls::ExactCurvatureScalarSolver<Scalar>{},
                 ls::CurvatureResidualCache<Scalar>{},
                 ls::CurvatureKKTStopping{}, qValidator, kappaValidator);
-            auto result = native.solve(A, b, warm, initial);
+            auto result = native.solve(A, b, warm, initial, states);
             result.tiePolicy = policy.label();
             return result;
         }
@@ -107,6 +111,11 @@ namespace l0l2::python
         ownedField(result, "coefficients", &Result::coefficients);
         result.def_readonly("evaluation", &Result::evaluation);
         result.def_readonly("modelVersion", &Result::modelVersion);
+        result.def_readonly("partitionIdentity", &Result::partitionIdentity);
+        result.def_readonly("nodeIdentity", &Result::nodeIdentity);
+        result.def_property_readonly("states", [](const Result &value) {
+            return ccdStateValues(value.states);
+        });
         result.def_readonly("sweeps", &Result::sweeps);
         result.def_readonly("refreshes", &Result::refreshes);
         result.def_readonly("safeguards", &Result::safeguards);
@@ -115,6 +124,9 @@ namespace l0l2::python
         result.def_readonly("objectiveHistory", &Result::objectiveHistory);
         auto solver = py::class_<Solver>(
             module, ("DirectQWeightedBCRRegressor" + suffix).c_str());
+        solver.def_property_readonly_static(
+            "partitionCapability",
+            [](py::object) { return Native::partitionCapability; });
         solver
             .def(py::init([](Param controls, CurvatureTiePolicy tie,
                              ls::DenseCurvatureValidator<Scalar> qv,
@@ -138,18 +150,26 @@ namespace l0l2::python
                 "solve",
                 [](Solver owned, Matrix<Scalar> A, Vector<Scalar> b,
                    std::optional<Result> warm,
-                   std::optional<Vector<Scalar>> initial) {
+                   std::optional<Vector<Scalar>> initial,
+                   const py::object &states) {
+                    const auto partition = ccdRestrictions(states);
                     py::gil_scoped_release release;
                     return owned.solve(A, b, warm ? &*warm : nullptr,
-                                       initial ? &*initial : nullptr);
+                                       initial ? &*initial : nullptr,
+                                       partition);
                 },
                 py::arg("data"), py::arg("targets"),
-                py::arg("warm") = py::none(), py::arg("initial") = py::none())
+                py::arg("warm") = py::none(), py::arg("initial") = py::none(),
+                py::arg("states") = py::none())
             .def(
                 "fit",
                 [](Solver owned, Matrix<Scalar> A, Vector<Scalar> b) {
                     py::gil_scoped_release release;
-                    return owned.solve(A, b, nullptr, nullptr).solution;
+                    auto result = owned.solve(A, b, nullptr, nullptr);
+                    if (result.status == Native::Status::NumericalFailure)
+                        throw std::runtime_error(
+                            "numerical direct-q CCD failure");
+                    return std::move(result.solution);
                 },
                 py::arg("data"), py::arg("targets"));
         module.attr(("DirectQWeightedBCRRegressorParam" + suffix).c_str()) =

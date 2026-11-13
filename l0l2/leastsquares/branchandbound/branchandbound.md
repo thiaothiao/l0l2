@@ -30,6 +30,7 @@ reconstructed from the original means.
 
 The default `BBReducedBound` eliminates selected variables and calls the
 existing CCD minimization oracle. Alternatives include `BBStateBCRBound`,
+`BBStateCurvatureBound` (explicit paid states with original-index q or kappa),
 `BBReducedBound<double, BBFixedQCurvature<double>>`, and `BBOTRBound<double>`.
 Set the fixed-q policy's `q` to a full original-coordinate vector; each node
 extracts its undecided entries and revalidates them. Canonical policies may

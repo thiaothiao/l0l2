@@ -3,6 +3,7 @@
  * curvature-selection APIs.
  */
 #pragma once
+#include "partition_binding_utils.hpp"
 #include "solver_models.hpp"
 #include <l0l2/leastsquares/curvaturebounds.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
@@ -75,6 +76,7 @@ namespace l0l2::python
             binding.def_readonly("validation", &Type::validation);
             binding.def_readonly("modelVersion", &Type::modelVersion);
             binding.def_readonly("dataIdentity", &Type::dataIdentity);
+            binding.def_readonly("convention", &Type::convention);
             binding.def_readonly("finitePositiveThresholds",
                                  &Type::finitePositiveThresholds);
         }
@@ -86,6 +88,14 @@ namespace l0l2::python
             binding.def_readonly("extraRidge", &Type::extraRidge);
             binding.def_readonly("delta", &Type::delta);
             binding.def_readonly("rho", &Type::rho);
+            binding.def_readonly("paidOriginalObjective",
+                                 &Type::paidOriginalObjective);
+            binding.def_readonly("selectedOffset", &Type::selectedOffset);
+            binding.def_readonly("partitionIdentity", &Type::partitionIdentity);
+            binding.def_readonly("nodeIdentity", &Type::nodeIdentity);
+            binding.def_readonly("withIntercept", &Type::withIntercept);
+            binding.def_readonly("gapNormalization", &Type::gapNormalization);
+            binding.def_readonly("gapDivisor", &Type::gapDivisor);
             binding.def_readonly("modelVersion", &Type::modelVersion);
             binding.def_readonly("relaxationPrimal", &Type::relaxationPrimal);
             binding.def_readonly("originalObjective", &Type::originalObjective);
@@ -143,18 +153,30 @@ namespace l0l2::python
                    [](Matrix<Scalar> A, Vector<Scalar> b,
                       ls::PathCoefficients<Scalar> c,
                       ls::Solution<Scalar> point, Scalar beta, Scalar extra,
-                      bool intercept) {
+                      bool intercept, const py::object &states) {
+                       const auto partition = ccdRestrictions(states);
                        py::gil_scoped_release release;
-                       return ls::evaluateCurvature(A, b, c, point, beta, extra,
-                                                    intercept);
+                       return ls::evaluateCurvature(
+                           A, b, c, point, beta, extra, intercept,
+                           Scalar(64) * std::numeric_limits<Scalar>::epsilon(),
+                           partition);
                    },
                    py::arg("data"), py::arg("targets"), py::arg("coefficients"),
                    py::arg("solution"), py::arg("beta"),
                    py::arg("extraRidge") = Scalar(0),
-                   py::arg("withIntercept") = false);
+                   py::arg("withIntercept") = false,
+                   py::arg("states") = py::none());
         module.def(("curvatureSupergradient" + suffix).c_str(),
-                   &ls::curvatureSupergradient<Scalar>, py::arg("coefficients"),
-                   py::arg("x"), py::arg("beta"), py::arg("delta"));
+                   [](ls::PathCoefficients<Scalar> coefficients,
+                      Vector<Scalar> x, Scalar beta, Scalar delta,
+                      const py::object &states) {
+                       const auto partition = ccdRestrictions(states);
+                       py::gil_scoped_release release;
+                       return ls::curvatureSupergradient(coefficients, x, beta,
+                                                         delta, partition);
+                   },
+                   py::arg("coefficients"), py::arg("x"), py::arg("beta"),
+                   py::arg("delta"), py::arg("states") = py::none());
         {
             using Type = ls::CurvatureSupportRefit<Scalar>;
             auto binding = py::class_<Type>(

@@ -168,6 +168,10 @@ namespace l0l2::linearmodel::leastsquares
         const std::optional<CurvatureLowerSample<Scalar>> &lower = std::nullopt)
     {
         CurvatureBoundSummary<Scalar> out;
+        if (evaluation.partitionIdentity != 0)
+            throw std::invalid_argument(
+                "node lower evidence cannot be summarized as an unrestricted "
+                "original lower bound");
         out.relaxationPrimal = evaluation.relaxationPrimal;
         out.numericalDualEstimate = evaluation.numericalDualEstimate;
         out.originalUpperEstimate = evaluation.originalObjective;

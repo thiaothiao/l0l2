@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <l0l2/leastsquares/curvature.hpp>
+#include <l0l2/leastsquares/curvaturepartitions.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/generic.hpp>
 #include <limits>
 #include <optional>
@@ -415,6 +416,9 @@ namespace l0l2::linearmodel::leastsquares
         using Base = ImplementationBase<ScalarType>;
         /** @brief Floating-point coefficient type. */
         using typename Base::Scalar;
+        static constexpr PartitionCapability partitionCapability =
+            PartitionCapability::PaidSupport; ///< Paid-support states are
+                                              ///< supported.
         /** @brief Flat-interval minimizer policy type. */
         using TiePolicy = Tie;
         /** @brief Coordinate minimization policy type. */
@@ -477,8 +481,14 @@ namespace l0l2::linearmodel::leastsquares
             PathCoefficients<Scalar>
                 coefficients; ///< Actual fixed model and PSD evidence.
             std::uint64_t modelVersion =
-                0;                  ///< Model identity including extra ridge.
-            std::size_t sweeps = 0; ///< Executed cyclic sweeps.
+                0;                   ///< Model identity including extra ridge.
+            CoordinateStates states; ///< Normalized original-index partition,
+                                     ///< empty at the root.
+            std::uint64_t partitionIdentity =
+                0; ///< Paid/excluded state identity.
+            std::uint64_t nodeIdentity =
+                0; ///< Actual query, model, partition and centering identity.
+            std::size_t sweeps = 0;    ///< Executed cyclic sweeps.
             std::size_t refreshes = 0; ///< Residual drift refresh count.
             std::size_t safeguards =
                 0; ///< Scalar extended-precision safeguards used.
@@ -529,22 +539,26 @@ namespace l0l2::linearmodel::leastsquares
                 coefficients;          ///< Fixed validated model coefficients.
             std::uint64_t version = 0; ///< Identity including extra ridge.
             bool forceRidge = false;   ///< Analytic ridge-only endpoint.
+            CoordinateStates states;   ///< Immutable original-index partition.
+            std::uint64_t partitionIdentity =
+                0; ///< Zero for all-undecided root.
         };
         /** @brief Prepare geometry once for the shared CCD start orchestration.
          * @param data Original validated finite design.
          * @param targets Original validated finite targets.
-         * @param states Must be empty; direct-q supports unrestricted
-         * coordinates.
+         * @param states Original-index paid-support partition; empty is the
+         * root.
          * @return Owned geometry and fixed model identities.
          */
         Prepared prepare(const Matrix<Scalar> &data,
                          const Vector<Scalar> &targets,
                          const CoordinateStates &states = {}) const
         {
-            if (states.size())
-                throw std::invalid_argument(
-                    "direct-q CCD does not support coordinate restrictions");
+            const CoordinatePartition partition(states, data.cols());
             Prepared prepared;
+            if (partition.identity != 0)
+                prepared.states = partition.states;
+            prepared.partitionIdentity = partition.identity;
             auto &A = prepared.data;
             auto &b = prepared.targets;
             A = data;
@@ -558,12 +572,14 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::invalid_argument(
                     "choose canonical kappa or direct q, not both");
             auto &coefficients = prepared.coefficients;
-            coefficients =
-                m_Param.kappa.size()
-                    ? makeKappaCoefficients(A, b, m_Param.kappa, m_Param.beta,
-                                            m_KappaValidator)
-                    : makeCurvatureCoefficients(A, b, m_Param.q, m_Param.beta,
-                                                m_Validator);
+            coefficients = makePartitionCurvatureCoefficients(
+                A, b, m_Param.kappa.size() ? m_Param.kappa : m_Param.q,
+                m_Param.kappa.size() != 0, m_Param.beta, m_Param.delta,
+                prepared.states, m_Validator, m_KappaValidator);
+            // Solver caches may skip excluded columns, while identities and
+            // returned loss gradients still refer to the original design.
+            for (Index j : partition.excluded)
+                A.col(j).setZero();
             prepared.version = curvatureIdentity(coefficients.modelVersion,
                                                  m_Param.extraRidge);
             prepared.forceRidge =
@@ -616,12 +632,41 @@ namespace l0l2::linearmodel::leastsquares
             Result result;
             result.coefficients = coefficients;
             result.modelVersion = version;
+            result.states = prepared.states;
+            result.partitionIdentity = prepared.partitionIdentity;
+            const auto compatibleParent = [&] {
+                if (!warm || warm->coefficients.kappa.size() != A.cols() ||
+                    warm->evaluation.beta != m_Param.beta ||
+                    warm->evaluation.extraRidge != m_Param.extraRidge ||
+                    warm->evaluation.withIntercept != m_Param.withIntercept ||
+                    prepared.partitionIdentity == 0)
+                    return false;
+                try
+                {
+                    if (!partitionDescendsFrom(warm->states, prepared.states,
+                                               A.cols()))
+                        return false;
+                }
+                catch (const std::invalid_argument &)
+                {
+                    return false;
+                }
+                const PartitionView partition(prepared.states, A.cols());
+                for (Index j = 0; j < A.cols(); ++j)
+                    if (partition[j] == CoordinateState::Unknown &&
+                        coefficients.kappa[j] != warm->coefficients.kappa[j])
+                        return false;
+                return true;
+            };
             Vector<Scalar> x = Vector<Scalar>::Zero(A.cols());
             if (initial && !forceRidge)
                 x = *initial;
             else if (warm && !forceRidge &&
-                     (warm->modelVersion == version ||
+                     ((warm->modelVersion == version &&
+                       warm->partitionIdentity == prepared.partitionIdentity) ||
+                      compatibleParent() ||
                       m_Param.allowChangedModelWarmStart) &&
+                     warm->evaluation.withIntercept == m_Param.withIntercept &&
                      warm->coefficients.dataIdentity ==
                          coefficients.dataIdentity &&
                      warm->solution.x.size() == A.cols() &&
@@ -632,10 +677,32 @@ namespace l0l2::linearmodel::leastsquares
             }
             else if (ridge || forceRidge)
             {
-                Matrix<Scalar> Q = A.transpose() * A;
-                Q.diagonal().array() += m_Param.beta + m_Param.extraRidge;
-                x = Q.ldlt().solve(A.transpose() * b);
+                try
+                {
+                    const Scalar ridgeBeta = m_Param.beta + m_Param.extraRidge;
+                    if (!std::isfinite(ridgeBeta))
+                        throw std::overflow_error(
+                            "nonfinite initialization ridge");
+                    x = PCGL2Regressor<Scalar>(ridgeBeta, false)
+                            .fit(A, b,
+                                 std::max(
+                                     Scalar(8) *
+                                         std::numeric_limits<Scalar>::epsilon(),
+                                     std::min(m_Param.absoluteTolerance,
+                                              m_Param.relativeTolerance)),
+                                 100000U, {}, prepared.states)
+                            .x;
+                }
+                catch (const std::runtime_error &)
+                {
+                    result.status = Status::NumericalFailure;
+                    return result;
+                }
             }
+            const PartitionView partition(prepared.states, A.cols());
+            for (Index j = 0; j < x.size(); ++j)
+                if (partition[j] == CoordinateState::Zero)
+                    x[j] = 0;
             auto cache = m_Cache;
             cache.reset(A, b, x);
             auto update = [&]() {
@@ -644,17 +711,20 @@ namespace l0l2::linearmodel::leastsquares
                     result.status = Status::NumericalFailure;
                     return false;
                 }
-                result.solution = Solution<Scalar>(
-                    m_Param.delta, x,
-                    Vector<Scalar>(A.transpose() * (A * x - b)));
+                result.solution = Solution<Scalar>(m_Param.delta, x);
                 if (m_Param.withIntercept)
                     result.solution.intercept = (targets - data * x).mean();
+                Vector<Scalar> residual = data * x - targets;
+                residual.array() += result.solution.intercept;
+                result.solution.grad = data.transpose() * residual;
                 try
                 {
                     result.evaluation = evaluateCurvature(
                         data, targets, coefficients, result.solution,
-                        m_Param.beta, m_Param.extraRidge,
-                        m_Param.withIntercept);
+                        m_Param.beta, m_Param.extraRidge, m_Param.withIntercept,
+                        Scalar(64) * std::numeric_limits<Scalar>::epsilon(),
+                        prepared.states);
+                    result.nodeIdentity = result.evaluation.nodeIdentity;
                 }
                 catch (const std::runtime_error &)
                 {
@@ -684,6 +754,18 @@ namespace l0l2::linearmodel::leastsquares
                 const auto sweepResult = detail::cyclicCoordinateSweep(
                     x,
                     [&](Index i, Scalar current) -> std::optional<Scalar> {
+                        if (partition[i] == CoordinateState::Zero)
+                            return Scalar(0);
+                        if (partition[i] == CoordinateState::Nonzero)
+                        {
+                            const Scalar next =
+                                cache.partial(A, i, current) /
+                                (cache.diagonal[i] + m_Param.beta +
+                                 m_Param.extraRidge);
+                            return std::isfinite(next)
+                                       ? std::optional<Scalar>(next)
+                                       : std::nullopt;
+                        }
                         const CurvatureCoordinate<Scalar> in{
                             cache.diagonal[i],
                             cache.partial(A, i, current),
@@ -702,7 +784,8 @@ namespace l0l2::linearmodel::leastsquares
                         return scalar.value;
                     },
                     [&](Index i, Scalar difference) {
-                        cache.apply(A, i, difference);
+                        if (partition[i] != CoordinateState::Zero)
+                            cache.apply(A, i, difference);
                     });
                 if (!sweepResult.valid)
                 {

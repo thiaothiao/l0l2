@@ -170,6 +170,75 @@ namespace l0l2::linearmodel::leastsquares
             return out;
         }
     };
+    /** @brief Explicit-state direct/canonical curvature bound with worker-local
+     * primal starts.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar> struct BBStateCurvatureBound
+    {
+        Vector<Scalar>
+            q; ///< Fixed original-index q; empty defaults to BCR q=0.
+        Vector<Scalar> kappa; ///< Optional original-index canonical curvature;
+                              ///< mutually exclusive with q.
+        using CCD =
+            DirectQWeightedBCRRegressor<Scalar>; ///< Existing paid-state inner
+                                                 ///< model.
+        /** @brief Worker-local prior primal; no certificate cache. */
+        struct Workspace
+        {
+            std::optional<typename CCD::Result> previous; ///< Last node point.
+        };
+        /** @brief Solve the full allowed node and export absolute evidence
+         * without adding its offset twice.
+         * @param context Original centered node and stable reduced/original
+         * maps.
+         * @param request Inner accuracy/work request.
+         * @param workspace Worker-local prior point.
+         * @return Node provenance, reduced undecided point and numerical lower
+         * estimate.
+         */
+        BBNodeBoundResult<Scalar> solve(const BBNodeContext<Scalar> &context,
+                                        const BBBoundRequest<Scalar> &request,
+                                        Workspace &workspace) const
+        {
+            auto out = bbBoundResult(context);
+            if (context.reduced.free.empty())
+                return out;
+            const auto &p = context.problem;
+            typename CCD::Param options;
+            options.beta = p.beta;
+            options.delta = p.delta;
+            options.maximumSweeps = request.maximumWork;
+            options.absoluteTolerance = options.relativeTolerance =
+                request.tolerance;
+            options.q = q;
+            options.kappa = kappa;
+            if (!q.size() && !kappa.size())
+                options.q = Vector<Scalar>::Zero(p.data.cols());
+            auto point = CCD(options).solve(
+                p.data, p.targets,
+                workspace.previous ? &*workspace.previous : nullptr, nullptr,
+                context.node.states);
+            if (point.status == CCD::Status::NumericalFailure)
+            {
+                out.status = BBBoundStatus::Failed;
+                return out;
+            }
+            Vector<Scalar> reduced(context.reduced.free.size());
+            for (std::size_t j = 0; j < context.reduced.free.size(); ++j)
+                reduced[Index(j)] = point.solution.x[context.reduced.free[j]];
+            out.point = std::move(reduced);
+            out.primal = point.evaluation.relaxationPrimal;
+            out.absoluteGap = point.evaluation.fenchelGap;
+            out.numericalLower = point.evaluation.numericalDualEstimate;
+            out.parameterIdentity = point.nodeIdentity;
+            out.status = point.status == CCD::Status::Converged
+                             ? BBBoundStatus::Converged
+                             : BBBoundStatus::Inconclusive;
+            workspace.previous = std::move(point);
+            return out;
+        }
+    };
     /** @brief BCR canonical parameter policy for any reduced model.
      * @tparam Scalar Floating-point type.
      */
@@ -288,7 +357,8 @@ namespace l0l2::linearmodel::leastsquares
                 point.status == OTRInnerStatus::Converged
                     ? BBBoundStatus::Converged
                 : point.status == OTRInnerStatus::NumericalFailure ||
-                        point.status == OTRInnerStatus::UnsupportedBoundary
+                        point.status == OTRInnerStatus::UnsupportedBoundary ||
+                        point.status == OTRInnerStatus::UnsupportedPartition
                     ? BBBoundStatus::Failed
                     : BBBoundStatus::Inconclusive;
             return out;

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
+#include <l0l2/leastsquares/partitions.hpp>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -60,8 +61,22 @@ namespace l0l2::linearmodel::leastsquares
         std::uint64_t dataIdentity =
             0; ///< Noncryptographic original design/target identity.
         std::uint64_t stateIdentity = 0; ///< Coordinate restriction identity.
-        std::size_t sweeps = 0;          ///< Fully completed cyclic sweeps.
-        std::size_t refreshes = 0;       ///< Periodic residual recomputations.
+        std::uint64_t nodeIdentity =
+            0; ///< Data/model/partition query identity; distinct from primal
+               ///< warm validity.
+        CoordinateStates states; ///< Original-index partition retained for safe
+                                 ///< child primal starts.
+        std::optional<PartitionObjectiveValues<Scalar>>
+            partitionObjectives; ///< Original sparse values only for a
+                                 ///< paid-support model.
+        std::optional<Scalar> certifiedLowerBound; ///< Empty for built-in
+                                                   ///< floating-point evidence.
+        GapNormalization gapNormalization =
+            GapNormalization::RelativePrimal; ///< Actual normalized-gap
+                                              ///< convention.
+        Scalar gapDivisor = 1;     ///< Positive primal, or one at zero.
+        std::size_t sweeps = 0;    ///< Fully completed cyclic sweeps.
+        std::size_t refreshes = 0; ///< Periodic residual recomputations.
         bool warmStartAccepted =
             false; ///< Matching model/data/restrictions supplied a primal seed.
         std::vector<Scalar> objectiveHistory; ///< Initial and completed-sweep
@@ -138,10 +153,8 @@ namespace l0l2::linearmodel::leastsquares
                 identity = coordinateIdentity(identity, value);
             prepared.dataIdentity = identity;
             prepared.states = states;
-            identity = 1469598103934665603ULL;
-            for (auto state : states)
-                identity = coordinateIdentity(identity, Scalar(state));
-            prepared.stateIdentity = identity;
+            prepared.stateIdentity =
+                CoordinatePartition(states, data.cols()).identity;
             return prepared;
         }
 
@@ -245,6 +258,11 @@ namespace l0l2::linearmodel::leastsquares
             result.modelVersion = prepared.modelVersion;
             result.dataIdentity = prepared.dataIdentity;
             result.stateIdentity = prepared.stateIdentity;
+            result.nodeIdentity =
+                (prepared.dataIdentity ^ prepared.modelVersion ^
+                 prepared.stateIdentity) *
+                1099511628211ULL;
+            result.states = states;
             Vector<Scalar> x = Vector<Scalar>::Zero(data.cols());
             Scalar intercept = 0;
             try
@@ -252,7 +270,10 @@ namespace l0l2::linearmodel::leastsquares
                 if (initial)
                     x = *initial;
                 else if (warm && warm->dataIdentity == prepared.dataIdentity &&
-                         warm->stateIdentity == prepared.stateIdentity &&
+                         (warm->stateIdentity == prepared.stateIdentity ||
+                          (warm->modelVersion == prepared.modelVersion &&
+                           partitionDescendsFrom(warm->states, states,
+                                                 data.cols()))) &&
                          (warm->modelVersion == prepared.modelVersion ||
                           param.allowChangedModelWarmStart) &&
                          warm->solution.x.size() == data.cols() &&
@@ -336,6 +357,13 @@ namespace l0l2::linearmodel::leastsquares
                             "nonfinite coordinate descent optimality evidence");
                     result.solution = std::move(solution);
                     result.evaluation = evaluation;
+                    result.gapDivisor =
+                        certificate.primal > 0 ? certificate.primal : Scalar(1);
+                    if constexpr (Model::partitionCapability ==
+                                  PartitionCapability::PaidSupport)
+                        result.partitionObjectives = evaluatePartitionOriginal(
+                            data, targets, result.solution, param.beta,
+                            param.beta * param.delta * param.delta, states);
                     if (param.recordHistory)
                         result.objectiveHistory.push_back(evaluation.primal);
                 };
@@ -431,7 +459,10 @@ namespace l0l2::linearmodel::leastsquares
     template <std::floating_point ScalarType> class ImplementationBase
     {
       public:
-        using Scalar = ScalarType; ///< Floating-point type.
+        static constexpr PartitionCapability partitionCapability =
+            PartitionCapability::Unsupported; ///< No sparse-node bound without
+                                              ///< a model-specific derivation.
+        using Scalar = ScalarType;            ///< Floating-point type.
         using Status =
             CoordinateDescentStatus; ///< Detailed termination reason.
         using Result =

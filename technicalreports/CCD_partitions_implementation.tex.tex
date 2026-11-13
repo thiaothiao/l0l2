@@ -1,0 +1,386 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+
+\title{Coordinate partitions for all CCD engines\\
+C++20/Eigen implementation and algorithm handoff}
+\author{Homotopy BCR project}
+\date{5 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Codex task and scope}
+
+Implement the mathematics in
+\texttt{CCD\_partitions\_mathematics.tex}
+in the existing project.
+
+Inspect current repository instructions, solver implementations,
+tests and build configuration before editing.
+The source files were not accessible when this handoff was written;
+filenames below are historical inspection targets, not verified
+current APIs.
+
+Extend coordinate partitions to every relevant CCD solver.
+Preserve the existing BCR behavior as a regression reference.
+Use C++20 concepts, templates and composition; do not introduce CRTP.
+
+The required result is a common branch-and-bound-compatible
+interface covering coordinate updates, objective evaluation,
+optimality checks, lower bounds, warm starts and result reporting.
+
+\section{Repository audit}
+
+Locate the shared CCD loop and every implementation satisfying its
+concept. Historical inspection targets include:
+\begin{verbatim}
+details.hpp
+bcr.hpp
+weightedbcr.hpp
+directq.hpp
+curvature.hpp
+curvatureselection.hpp
+curvaturebounds.hpp
+otrsaddle.hpp
+solver.hpp
+utils.hpp
+\end{verbatim}
+
+Determine which engines are exact instances of the common curvature
+model and which use other penalties. Every CCD engine must accept
+the partition interface or expose an explicit capability limitation.
+Do not silently ignore states.
+
+For other penalties, derive the correct state-aware objective and
+certificate before advertising branch-and-bound support.
+In particular, an arbitrary convex surrogate is not automatically
+a valid lower bound for the sparse original objective.
+
+\section{Common state representation}
+
+Reuse existing state names when their semantics agree. Otherwise
+introduce a shared representation:
+\begin{verbatim}
+enum class CoordinateState {
+    Undecided,
+    Selected,
+    FixedZero
+};
+
+struct PartitionView {
+    // Borrowed immutable state array and optional index lists.
+    // Exactly one state per original coordinate.
+};
+\end{verbatim}
+
+Required invariants:
+\begin{enumerate}
+\item States form a disjoint exhaustive partition.
+\item State arrays use original coordinate indices.
+Any reduced backend carries explicit forward and reverse maps.
+\item Selected means an unrestricted real coefficient with an
+unconditional paid sparsity charge.
+It does not mean a numerically nonzero coefficient.
+\item FixedZero coordinates are exactly zero before optimization.
+\item An empty optional partition means all coordinates undecided
+only if this convention is explicitly documented and validated.
+\end{enumerate}
+
+Keep partitions immutable during a solve. Create or update a child
+workspace at a well-defined node transition.
+
+\section{Architecture and strategy contracts}
+
+Separate the common node semantics from the undecided-coordinate
+penalty strategy. The shared loop handles:
+\begin{enumerate}
+\item FixedZero: skip;
+\item Selected: quadratic/ridge update;
+\item Undecided: delegate to the selected relaxation strategy.
+\end{enumerate}
+
+Representative concept sketches:
+\begin{small}
+\begin{verbatim}
+template<class P, class Scalar>
+concept UndecidedCoordinatePolicy =
+requires(P const& p, CoordinateInput<Scalar> const& in) {
+    { p.minimize(in) }
+        -> std::same_as<CoordinateUpdate<Scalar>>;
+    { p.penalty(in.value, in.parameters) }
+        -> std::same_as<Scalar>;
+};
+
+template<class C, class Scalar>
+concept NodeCertificatePolicy =
+requires(C& c, NodeModel<Scalar> const& model,
+         NodeWorkspace<Scalar> const& workspace) {
+    { c.evaluate(model, workspace) }
+        -> std::same_as<CertificateResult<Scalar>>;
+};
+\end{verbatim}
+\end{small}
+
+Adapt names and scalar conventions to the repository.
+Keep update, tie selection, stopping, certificate construction,
+curvature validation, selected-variable elimination and execution
+as independent strategies where genuine variants exist.
+
+A solver may support primal node optimization without supporting
+a certified lower bound. Represent those capabilities explicitly.
+Branch-and-bound pruning requires the latter.
+
+\section{Model and result contracts}
+
+A node model carries:
+\begin{enumerate}
+\item Data identity, loss scaling and centering convention;
+\item beta and rho;
+\item partition and coordinate mapping;
+\item curvature parameters and their convention;
+\item selected-coordinate offset and other reduction constants;
+\item a validated curvature-domain identity.
+\end{enumerate}
+
+Normalize parameter conventions once at the adapter boundary:
+baseline BCR uses kappa equal to beta on undecided coordinates;
+a legacy direct-q ridge model uses kappa equal to beta plus q.
+Selected coordinates have zero curvature subtraction in the common
+convex decomposition, while retaining their ridge term.
+
+Do not apply a positivity requirement intended for undecided
+curvature to selected coordinates.
+
+A result should expose:
+\begin{verbatim}
+solution
+termination_reason
+node_primal_value
+original_candidate_value
+kkt_residual
+numerical_dual_estimate
+optional_certified_lower_bound
+absolute_gap
+gap_normalization
+partition_and_model_identity
+iterations_or_sweeps
+\end{verbatim}
+
+Use distinct types or tagged fields for numerical estimates and
+certified bounds. Include convergence, budget exhaustion, stagnation,
+invalid curvature and numerical failure as distinct outcomes.
+
+\section{CCD integration}
+
+Reuse the existing residual convention consistently.
+For residual r equal to b minus A*x:
+\begin{verbatim}
+for (i : allowed_coordinates) {
+    z = dot(A.col(i), residual) + col_norm2[i] * x[i];
+    K = col_norm2[i] + beta;
+
+    if (state[i] == Selected)
+        next = quadratic_update(z, K, tie_policy);
+    else
+        next = undecided_policy.minimize(...);
+
+    change = next - x[i];
+    residual -= A.col(i) * change;
+    x[i] = next;
+}
+\end{verbatim}
+
+FixedZero coordinates are removed from the allowed list or skipped
+before computing an update. Validate K and the curvature condition.
+Implement the exact flat-coordinate cases rather than dividing by
+a quantity rounded to zero.
+
+For nearly singular coordinate curvature, the numerical policy
+must decide whether to refine arithmetic, use a safeguarded solve,
+or report invalid/uncertain curvature. Do not silently convert a
+negative curvature into a convex problem by clipping it.
+
+Coordinate-change stopping is only a cheap trigger for a full
+state-aware KKT or gap check. Excluded coordinates contribute
+feasibility violations, not unconstrained gradient violations.
+
+\section{Warm starts and child creation}
+
+On an Undecided-to-FixedZero transition:
+\begin{enumerate}
+\item Set the coefficient exactly to zero.
+\item Repair residuals and gradient caches.
+\item Remove the coordinate from sweep lists and model maps.
+\item Restrict inherited curvature and revalidate dimensions.
+\end{enumerate}
+
+On an Undecided-to-Selected transition:
+\begin{enumerate}
+\item Retain the coefficient as a warm start.
+\item Replace the relaxed coordinate penalty by ridge plus paid rho.
+\item Set its curvature subtraction to zero.
+\item Update the selected offset and certificate caches.
+\end{enumerate}
+
+Inherited parent curvature is feasible under these transitions.
+Newly optimized child curvature must satisfy the child domain.
+Never reuse a certificate for the wrong partition or offset.
+
+A node identity includes data, beta, rho, partition, centering,
+parameter convention and reduction identity. Warm-start reuse and
+certificate reuse have different validity requirements.
+
+\section{Objectives, bounds and original candidates}
+
+Provide separate evaluators for:
+\begin{enumerate}
+\item the convex node relaxation;
+\item the closed paid-support original node objective;
+\item the unrestricted original objective of an explicit candidate.
+\end{enumerate}
+
+Selected rho costs are unconditional in the first two evaluators.
+In the third, count actual nonzero coefficients.
+
+If a sparsification tolerance is used, actually zero the coefficients
+and recompute the residual/objective. Never merely exclude small
+nonzero values from cardinality counting.
+
+Use an absolute dual-gap convention with documented scaling.
+Do not reconstruct a lower bound from a relative gap unless the
+primal reference and normalization are exactly established.
+Do not upgrade a numerical estimate to a certified bound through
+a generic clamp or tolerance test.
+
+Certificate strategies may reuse proven existing Fenchel formulas
+or implement the quadratic-split dual in the mathematical handoff.
+For singular quadratic matrices, enforce the dual range condition.
+If no finite valid certificate is available, report that limitation
+and retain any compatible inherited bound.
+
+\section{Selected-variable reduction backend}
+
+Provide an optional strategy eliminating selected coordinates.
+Use linear solves with the selected ridge matrix, not an explicit
+matrix inverse. Preserve the reduction constant and paid offset.
+
+The reduced CCD engine sees undecided variables only.
+Recover selected coefficients before reporting a full solution or
+evaluating the original candidate.
+
+The explicit-state and reduced approaches must agree mathematically.
+Choose between them based on dimensions, sparsity and factorization
+reuse. Dense Schur complements can be expensive; matrix-free or
+explicit-state strategies must remain possible.
+
+For beta zero, do not assume the selected Gram matrix is invertible.
+Either implement the singular case correctly or return an explicit
+unsupported-reduction status and use the explicit-state backend.
+
+\section{Weighted and optimized-curvature solvers}
+
+Remove any blanket rejection of nonempty coordinate states only
+after updates, objective values, KKT checks and certificates all
+support those states consistently.
+
+For WBCR, direct curvature and OTR:
+\begin{enumerate}
+\item Apply the relaxation penalty only to undecided coordinates.
+\item Optimize curvature over undecided coordinates in the
+node-specific feasible domain.
+\item Keep selected costs and reduction offsets in every inner
+objective and certificate.
+\item Preserve the distinction between an inner primal value,
+an inner lower certificate, an outer saddle upper bound and an
+original feasible upper bound.
+\item Validate inherited outer-state caches against the new node
+dimension and domain.
+\end{enumerate}
+
+A root-domain parameterization may remain a valid restricted child
+strategy after a proven mapping, but it must not be described as
+optimization over the full child domain.
+
+\section{Branch-and-bound adapter}
+
+Each node solve returns candidates and bounds independently.
+An early-stopped CCD solve can supply a useful feasible candidate
+and a valid certificate without being declared converged.
+
+Prune only using a valid lower bound against a valid incumbent.
+If no undecided coordinate appears fractional but the node remains
+unresolved, use a complete fallback branch or resume certification.
+
+Preserve equal-bound nodes in the queue, for example with a multiset
+or a priority queue carrying a unique tie-break identifier.
+Do not lose nodes through a comparator that treats equal bounds
+as duplicate keys.
+
+Account for queued, suspended and in-flight nodes in global stopping.
+When L is empty, solve the allowed ridge problem and evaluate both
+the paid node value and actual-support candidate value.
+
+\section{Concurrency and observation}
+
+Independent node solves may run in a shared thread pool.
+Each worker owns its CCD workspace, residuals, mutable factorization
+state and outer-curvature state. Share immutable data where possible.
+
+Use one concurrency budget to avoid nested thread oversubscription.
+Coordinate updates within one ordinary cyclic sweep are sequential;
+parallelizing them requires a separately justified algorithm.
+
+Optional event recording and animation must remain compile-time
+removable. Disabled observation must construct no payloads, perform
+no serialization or clock reads, and introduce no viewer locks or
+threads. Core partition updates and solver messages remain active.
+
+\section{Required tests}
+
+\begin{enumerate}
+\item All-undecided regression against each existing solver.
+\item All-excluded nodes: exact zero vector and correct constant value.
+\item All-selected nodes: ridge solution and unconditional paid offset.
+\item Mixed partitions: compare explicit-state and reduced solutions,
+objectives and KKT conditions on small problems.
+\item Selected coefficients equal to zero: retain the node charge,
+but count actual support for the original candidate.
+\item FixedZero warm starts: verify residual and gradient consistency.
+\item Coordinate formulas: zero curvature, positive curvature,
+threshold equality, flat minimizer intervals and zero columns.
+\item Parent-to-child curvature inheritance and rejection of invalid
+new curvature.
+\item Small-instance support enumeration: node lower bounds never
+exceed restricted original optima; candidate values are feasible.
+\item Numerical estimates never enable certified pruning by accident.
+\item Centering and loss-scaling consistency, including selected
+elimination offsets.
+\item Early stopping, stagnation, unsupported certificates and
+fallback branching retain unresolved nodes.
+\item Equal-bound queue entries and parallel worker isolation.
+\item Disabled-observation performance against the same numerical
+engine without instrumentation.
+\end{enumerate}
+
+A small CCD iterate difference is not a reference optimality test.
+Use independent objectives, KKT checks, exact small support
+enumeration or a separately validated convex solver as appropriate.
+
+\section{Implementation order and reporting}
+
+First audit and normalize the state contract. Then adapt the shared
+loop and evaluators, migrate each solver, implement certificates,
+add child warm starts, and connect branch-and-bound.
+Add selected-variable elimination and outer-curvature adapters
+after the explicit-state reference is verified.
+
+Report actual files changed, solver coverage, tests executed,
+certificate guarantees and unsupported cases.
+This document is a specification; no repository code or tests were
+executed when it was written.
+
+\end{document}

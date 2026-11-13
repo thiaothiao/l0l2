@@ -11,8 +11,9 @@ There is one engine contract; the earlier scalar-only engine and shared atomic
 early-exit flag have been removed. Geometry is prepared once per solve, and each
 initialization owns its coefficients and residual cache. BCR/Lasso/Elastic Net
 reuse raw-design column norms and the existing PCG ridge initializer, without
-constructing a Gram matrix. Existing direct-q and weighted curvature validation
-and ridge initialization retain their existing matrix requirements.
+constructing a Gram matrix. Direct-q/weighted initialization and zero-curvature
+dual solves also use PCG. General curvature PSD validation and the opt-in dense
+selected reduction retain their matrix requirements.
 
 ## Point queries and stopping
 
@@ -84,7 +85,10 @@ BCR accepts `Unknown`, `Zero` and paid `Nonzero` branches. `Nonzero` means the
 quadratic paid-support relaxation and may itself attain zero. The paid constant
 remains in its primal objective and absolute gap. Use the fifth `solve` argument
 for restrictions, or the existing static `fitStates(param, A, b, states)` entry
-point. Lasso, Elastic Net, weighted and direct-q CCD reject nonempty restrictions.
+point. Weighted/direct-q/canonical CCD now share these paid-support semantics.
+Lasso and Elastic Net explicitly report unsupported paid-support partitions.
+See [partitions and selected reduction](../partitions.md) for node-domain
+validation, objective distinctions, maps and the optional child OTR backend.
 
 Implementation `prepare` is now const and returns a prepared object; callers
 should retain its result instead of expecting mutation of solver geometry.

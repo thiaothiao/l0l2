@@ -2,10 +2,12 @@
  * @brief Shared Python enums and cooperative cancellation for every native
  * solver family.
  */
+#include "partition_binding_utils.hpp"
 #include "solver_models.hpp"
 #include "spca.hpp"
 #include <l0l2/leastsquares/branchandbound/engine.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
+#include <l0l2/leastsquares/partitioned.hpp>
 
 namespace l0l2::python
 {
@@ -14,11 +16,55 @@ namespace l0l2::python
         namespace py = pybind11;
         namespace ls = linearmodel::leastsquares;
         using P = PythonPath<double>;
-        py::enum_<ls::CoordinateDescentStatus>(module, "CoordinateDescentStatus")
+        py::enum_<ls::PartitionExecution>(module, "PartitionExecution")
+            .value("ExplicitStates", ls::PartitionExecution::ExplicitStates)
+            .value("EliminateSelected",
+                   ls::PartitionExecution::EliminateSelected);
+        py::enum_<ls::PartitionReductionStatus>(module,
+                                                "PartitionReductionStatus")
+            .value("NotRequested", ls::PartitionReductionStatus::NotRequested)
+            .value("Applied", ls::PartitionReductionStatus::Applied)
+            .value("UnsupportedZeroRidge",
+                   ls::PartitionReductionStatus::UnsupportedZeroRidge)
+            .value("UnsupportedExtraRidge",
+                   ls::PartitionReductionStatus::UnsupportedExtraRidge);
+        py::enum_<ls::PartitionCapability>(module, "PartitionCapability")
+            .value("Unsupported", ls::PartitionCapability::Unsupported)
+            .value("PaidSupport", ls::PartitionCapability::PaidSupport);
+        py::enum_<ls::GapNormalization>(module, "GapNormalization")
+            .value("RelativePrimal", ls::GapNormalization::RelativePrimal)
+            .value("MaxOnePrimal", ls::GapNormalization::MaxOnePrimal);
+        py::enum_<ls::CurvatureParameterConvention>(
+            module, "CurvatureParameterConvention")
+            .value("DirectQ", ls::CurvatureParameterConvention::DirectQ)
+            .value("CanonicalKappa",
+                   ls::CurvatureParameterConvention::CanonicalKappa);
+        py::class_<ls::CoordinatePartition>(module, "CoordinatePartition")
+            .def(py::init([](Index columns, const py::object &states) {
+                     return ls::CoordinatePartition(ccdRestrictions(states),
+                                                    columns);
+                 }),
+                 py::arg("columns"), py::arg("states") = py::none())
+            .def_property_readonly("states",
+                                   [](const ls::CoordinatePartition &value) {
+                                       return ccdStateValues(value.states);
+                                   })
+            .def_readonly("allowed", &ls::CoordinatePartition::allowed)
+            .def_readonly("undecided", &ls::CoordinatePartition::undecided)
+            .def_readonly("selected", &ls::CoordinatePartition::selected)
+            .def_readonly("excluded", &ls::CoordinatePartition::excluded)
+            .def_readonly("originalToAllowed",
+                          &ls::CoordinatePartition::originalToAllowed)
+            .def_readonly("originalToUndecided",
+                          &ls::CoordinatePartition::originalToUndecided)
+            .def_readonly("identity", &ls::CoordinatePartition::identity);
+        py::enum_<ls::CoordinateDescentStatus>(module,
+                                               "CoordinateDescentStatus")
             .value("Converged", ls::CoordinateDescentStatus::Converged)
             .value("SweepLimit", ls::CoordinateDescentStatus::SweepLimit)
             .value("Stagnated", ls::CoordinateDescentStatus::Stagnated)
-            .value("NumericalFailure", ls::CoordinateDescentStatus::NumericalFailure);
+            .value("NumericalFailure",
+                   ls::CoordinateDescentStatus::NumericalFailure);
         using Point =
             ls::DirectQWeightedBCRRegressor<double, PythonCurvatureTie>;
         py::enum_<Point::Status>(module, "CurvatureSolveStatus")
@@ -40,7 +86,8 @@ namespace l0l2::python
             .value("BCR", BBBoundFamily::BCR)
             .value("StateBCR", BBBoundFamily::StateBCR)
             .value("WBCR", BBBoundFamily::WBCR)
-            .value("OTR", BBBoundFamily::OTR);
+            .value("OTR", BBBoundFamily::OTR)
+            .value("StateWBCR", BBBoundFamily::StateWBCR);
         py::enum_<CurvatureProjectionBackend>(module,
                                               "CurvatureProjectionBackend")
             .value("Unavailable", CurvatureProjectionBackend::Unavailable)
@@ -115,7 +162,9 @@ namespace l0l2::python
             .value("WorkLimit", ls::OTRInnerStatus::WorkLimit)
             .value("UnsupportedBoundary",
                    ls::OTRInnerStatus::UnsupportedBoundary)
-            .value("NumericalFailure", ls::OTRInnerStatus::NumericalFailure);
+            .value("NumericalFailure", ls::OTRInnerStatus::NumericalFailure)
+            .value("UnsupportedPartition",
+                   ls::OTRInnerStatus::UnsupportedPartition);
         py::enum_<ls::OTRSolveStatus>(module, "OTRSolveStatus")
             .value("NumericalGapReached",
                    ls::OTRSolveStatus::NumericalGapReached)

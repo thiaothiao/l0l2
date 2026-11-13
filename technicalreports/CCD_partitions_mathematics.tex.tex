@@ -1,0 +1,371 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newcommand{\Diag}{\operatorname{Diag}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\R}{\mathbb R}
+
+\title{Coordinate partitions for convex-relaxation CCD\\
+Mathematics, algorithms and branch-and-bound integration}
+\author{Homotopy BCR project}
+\date{5 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Scope and objective}
+
+Extend the coordinate-state mechanism used by BCR to every CCD
+engine used by branch-and-bound, including weighted BCR, direct
+curvature models, and OTR inner minimization.
+
+The original objective is
+\[
+ P_\rho(x)=\|Ax-b\|^2+\beta\|x\|^2+\rho\|x\|_0,
+ \qquad \beta\ge0,\quad \rho\ge0.
+\]
+The main ridge setting has $\beta>0$. The case $\beta=0$ requires
+explicit treatment of singular systems and nonunique updates.
+When $\beta>0$, a threshold parameter may be recovered through
+$\rho=\beta\delta^2$.
+
+A free intercept is eliminated by centering the data and is neither
+penalized nor counted in cardinality. All formulas must use the
+same loss normalization.
+
+\section{Coordinate states and the node model}
+
+A node is a disjoint partition
+\[
+ \{1,\ldots,n\}=L\mathbin{\dot\cup}F\mathbin{\dot\cup}Z.
+\]
+Here $L$ contains undecided coordinates, $F$ selected coordinates,
+and $Z$ coordinates fixed to zero.
+
+The closed paid-support node problem is
+\[
+ P_N(x)=
+ \|Ax-b\|^2+\beta\|x\|^2+
+ \rho|F|+\rho\|x_L\|_0,
+ \qquad x_Z=0.
+\]
+Coordinates in $F$ remain unrestricted real variables. Their
+constant charge $\rho$ is paid even when their value is zero.
+
+\begin{proposition}
+The minimum of $P_N$ is a lower bound for the original problem
+restricted to supports containing $F$ and excluding $Z$.
+\end{proposition}
+\begin{proof}
+On that restricted set, the objectives agree. Allowing selected
+coordinates to vanish enlarges the feasible set.
+\end{proof}
+
+For any feasible vector of the closed node model,
+\[
+ P_\rho(x)\le P_N(x).
+\]
+Thus original feasible-candidate values and paid node values must
+be evaluated separately.
+
+Branching on $i\in L$ creates
+\[
+ (L\setminus\{i\},F,Z\cup\{i\}),\qquad
+ (L\setminus\{i\},F\cup\{i\},Z).
+\]
+These children cover the original support alternatives.
+
+\section{Common curvature relaxation}
+
+Define
+\[
+ \psi_\kappa(t)=
+ \rho-\bigl(\sqrt\rho-\sqrt\kappa\,|t|\bigr)_+^2,
+ \qquad \kappa\ge0.
+\]
+In particular, $\psi_0(t)=0$.
+
+For $U=L\cup F$, define
+\[
+ H=A_U^\top A_U+\beta I,\qquad c=A_U^\top b.
+\]
+Assign curvature only to undecided coordinates:
+\[
+ \widetilde\kappa_i=
+ \begin{cases}
+ \kappa_i,&i\in L,\\
+ 0,&i\in F.
+ \end{cases}
+\]
+The node relaxation is
+\[
+ B_{N,\kappa}(x_U)=
+ \|A_Ux_U-b\|^2+\beta\|x_U\|^2+
+ \rho|F|+\sum_{i\in L}\psi_{\kappa_i}(x_i).
+\]
+Its admissible curvature domain is
+\[
+ \mathcal K_N=
+ \left\{\kappa_L\ge0:
+ S:=H-\Diag(\widetilde\kappa)\succeq0\right\}.
+\]
+
+\begin{proposition}
+For $\rho>0$, $B_{N,\kappa}$ is convex if and only if
+$\kappa_L\in\mathcal K_N$. Moreover,
+\[
+ B_{N,\kappa}\le P_N.
+\]
+\end{proposition}
+\begin{proof}
+The inequality follows from
+$\psi_\kappa(t)\le\rho\mathbf1_{\{t\ne0\}}$.
+Write
+\[
+ h_\kappa(t)=\kappa t^2+\psi_\kappa(t).
+\]
+For $\kappa>0$,
+\[
+ h_\kappa(t)=
+ \begin{cases}
+ 2\sqrt{\rho\kappa}|t|,
+       &|t|\le\sqrt{\rho/\kappa},\\
+ \kappa t^2+\rho,&|t|\ge\sqrt{\rho/\kappa}.
+ \end{cases}
+\]
+This is convex, and $h_0=0$. Therefore
+\[
+ B_{N,\kappa}(x)
+ =x^\top Sx-2c^\top x+\|b\|^2+\rho|F|
+  +\sum_{i\in L}h_{\kappa_i}(x_i)
+\]
+is convex when $S\succeq0$.
+Conversely, in a sufficiently small fixed-sign region near zero,
+its Hessian is $2S$, proving necessity.
+\end{proof}
+
+When $\rho=0$, the penalty vanishes and convexity does not require
+this curvature restriction.
+
+Baseline BCR uses $\kappa_i=\beta$ on $L$.
+A direct-q ridge convention uses $\kappa_i=\beta+q_i$ on $L$.
+OTR may use the full nonnegative curvature domain.
+Without ridge, $\kappa=q$.
+
+Selected coordinates do not retain an undecided relaxation penalty,
+regardless of the solver family.
+
+\section{Node inheritance and curvature validation}
+
+A feasible parent curvature remains feasible after fixing an
+undecided coordinate to zero: take the corresponding principal
+submatrix.
+
+After selecting an undecided coordinate, set its curvature to zero.
+This adds a nonnegative diagonal term to $S$, preserving feasibility.
+
+Consequently, inherited curvature provides a feasible child
+initialization. Reoptimizing curvature on a child can strengthen
+the lower bound.
+
+Arbitrary new curvature requires a new node-domain feasibility
+check. Parent optimality of curvature does not imply child optimality.
+
+\section{Exact coordinate updates}
+
+Maintain the residual $r=b-Ax$. For an allowed coordinate $i$, set
+\[
+ z_i=A_i^\top r+\|A_i\|^2x_i,\qquad
+ K_i=\|A_i\|^2+\beta.
+\]
+The coordinate objective, up to constants, is
+\[
+ K_it^2-2z_it+\psi_{\kappa_i}(t)
+\]
+for $i\in L$, and $K_it^2-2z_it$ for $i\in F$.
+
+For $i\in Z$, enforce $x_i=0$ and skip its update.
+
+For $i\in F$, or $i\in L$ with $\kappa_i=0$,
+\[
+ x_i^{\rm new}=z_i/K_i
+\]
+when $K_i>0$.
+
+For $i\in L$ with $\kappa_i>0$, define
+\[
+ D_i=K_i-\kappa_i\ge0,\quad
+ \lambda_i=\sqrt{\rho\kappa_i},\quad
+ T_i=\sqrt{\rho/\kappa_i}.
+\]
+If $D_i>0$,
+\[
+ x_i^{\rm new}=\operatorname{sign}(z_i)
+ \begin{cases}
+ 0,&|z_i|\le\lambda_i,\\
+ (|z_i|-\lambda_i)/D_i,
+       &\lambda_i<|z_i|<K_iT_i,\\
+ |z_i|/K_i,&|z_i|\ge K_iT_i.
+ \end{cases}
+\]
+The expressions agree at the boundaries.
+
+If $D_i=0$, then $K_iT_i=\lambda_i$:
+\[
+ \arg\min_t=
+ \begin{cases}
+ \{0\},&|z_i|<\lambda_i,\\
+ \{\operatorname{sign}(z_i)s:0\le s\le T_i\},
+       &|z_i|=\lambda_i,\\
+ \{z_i/K_i\},&|z_i|>\lambda_i.
+ \end{cases}
+\]
+Use an explicit deterministic tie policy.
+
+If $K_i=0$, feasibility implies $\kappa_i=0$.
+For the least-squares model, $A_i=0$, $\beta=0$ and $z_i=0$;
+the coordinate is flat. Choose zero or another documented
+tie representative. Never divide by zero.
+
+After an update $\Delta=x_i^{\rm new}-x_i$,
+\[
+ r\leftarrow r-A_i\Delta.
+\]
+Forcing a warm-start coordinate to zero requires the same residual
+correction.
+
+\section{Necessary and sufficient optimality conditions}
+
+Let
+\[
+ g=A^\top(Ax-b)+\beta x.
+\]
+For a feasible convex node relaxation, global optimality is equivalent
+to the following conditions on allowed coordinates.
+
+For $i\in F$, and for $i\in L$ with $\kappa_i=0$:
+\[
+ g_i=0.
+\]
+For $i\in L$ with $\kappa_i>0$:
+\[
+ \begin{cases}
+ |g_i|\le\sqrt{\rho\kappa_i},&x_i=0,\\
+ g_i-\kappa_ix_i+
+    \sqrt{\rho\kappa_i}\operatorname{sign}(x_i)=0,
+       &0<|x_i|<T_i,\\
+ g_i=0,&|x_i|\ge T_i.
+ \end{cases}
+\]
+For $i\in Z$, only $x_i=0$ is required. There is no unconstrained
+gradient test on an excluded coordinate.
+
+Small iterate changes alone do not establish these conditions.
+CCD termination must distinguish convergence, stagnation, budget
+exhaustion and numerical failure.
+
+\section{A common dual lower-bound formula}
+
+Let $v\in\R^{|U|}$. Require
+\[
+ v_i=0\quad(i\in F\text{ or }\kappa_i=0),\qquad
+ 2c-v\in\operatorname{range}(S).
+\]
+For $\kappa_i>0$,
+\[
+ h_{\kappa_i}^*(v_i)=
+ \max\left\{0,\frac{v_i^2}{4\kappa_i}-\rho\right\}.
+\]
+Fenchel's inequality gives the lower bound
+\[
+ \boxed{
+ D_N(v)=\|b\|^2+\rho|F|
+ -\frac14(2c-v)^\top S^\dagger(2c-v)
+ -\sum_{\substack{i\in L\\\kappa_i>0}}
+       \max\left\{0,\frac{v_i^2}{4\kappa_i}-\rho\right\}.
+ }
+\]
+Indeed, replace each $h_{\kappa_i}(x_i)$ by
+$v_ix_i-h_{\kappa_i}^*(v_i)$ and minimize the remaining quadratic.
+
+If the range condition fails, this construction yields minus infinity,
+not a finite certificate. For $S\succ0$, use a linear solve.
+For singular $S$, verify compatibility and use a suitable factorization.
+
+At an exact primal optimum, choosing
+$v\in\partial\sum_i h_{\kappa_i}(x_i)$ with
+$2Sx-2c+v=0$ gives equality.
+Existing state-aware dual certificates can be retained if their
+validity and objective conventions are checked.
+
+A floating-point dual estimate is not automatically a rigorous
+lower bound. Certification policies must account for feasibility
+and arithmetic error. Never manufacture a bound by clamping a
+negative computed gap to zero.
+
+\section{Optional elimination of selected coordinates}
+
+For $\beta>0$, put
+\[
+ B=A_F,\quad T=A_L,\quad
+ G=B^\top B+\beta I,\quad R=I-BG^{-1}B^\top.
+\]
+For fixed $y=x_L$,
+\[
+ x_F(y)=G^{-1}B^\top(b-Ty).
+\]
+Elimination gives
+\[
+ b^\top Rb+\rho|F|
+ +y^\top(T^\top RT+\beta I)y
+ -2(T^\top Rb)^\top y
+ +\sum_{i\in L}\psi_{\kappa_i}(y_i).
+\]
+The reduced curvature condition is
+\[
+ T^\top RT+\beta I-\Diag(\kappa_L)\succeq0.
+\]
+By the Schur complement, this is equivalent to the full allowed
+node condition.
+
+This reduced backend and the explicit-state backend must agree
+in objective values and recovered solutions. Count the offset
+$\rho|F|$ exactly once. For $\beta=0$, singular elimination
+requires separate pseudoinverse and range-condition handling.
+
+\section{Branch-and-bound algorithm}
+
+\begin{enumerate}
+\item Validate the partition and node identity.
+Project the warm start onto $x_Z=0$ and repair all caches.
+\item Initialize inherited feasible curvature and optionally improve it
+within the node domain.
+\item Run state-aware CCD using the coordinate formulas above.
+Publish numerical progress separately from certified bounds.
+\item Construct a feasible original candidate, optionally by support
+selection followed by a restricted ridge refit.
+Evaluate its actual original objective.
+\item Obtain a valid node lower bound from a supported certificate
+backend, including all offsets.
+\item Prune if the lower bound reaches the incumbent upper bound.
+Otherwise branch on an undecided coordinate or resume the solve.
+\item If $L$ is empty, solve the allowed ridge problem. Its paid value
+is a node lower bound; its actual-support objective is a feasible
+original upper candidate.
+\end{enumerate}
+
+A vanished contact gap or a small CCD step does not justify silently
+discarding an unresolved node. Maintain a complete fallback branch
+rule and account for queued, suspended and in-flight nodes.
+
+For a fixed compact curvature domain, outer optimization may use
+these partition-aware inner solves. Approximate inner primal
+values are not node lower bounds. Any outer method must preserve
+the distinction between inner certificates, saddle upper bounds
+and original feasible upper bounds.
+
+\end{document}

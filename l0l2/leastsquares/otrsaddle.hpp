@@ -20,6 +20,8 @@ namespace l0l2::linearmodel::leastsquares
         Scalar delta = 0;              ///< Fixed threshold.
         Scalar extraRidge =
             0; ///< Explicit target perturbation, not contraction.
+        CoordinateStates states; ///< Original-index paid-support partition;
+                                 ///< empty at the root.
     };
     /** @brief Inner accuracy and work request.
      * @tparam Scalar Floating-point data type.
@@ -42,7 +44,9 @@ namespace l0l2::linearmodel::leastsquares
         WorkLimit,           ///< Requested accuracy unresolved within work.
         UnsupportedBoundary, ///< Exact-zero continuation is not implemented by
                              ///< this oracle.
-        NumericalFailure     ///< Numerical failure or failed validation.
+        NumericalFailure,    ///< Numerical failure or failed validation.
+        UnsupportedPartition ///< This backend cannot optimize paid-support
+                             ///< states.
     };
     /** @brief Common result; numerical primal success never implies a certified
      * lower bound.
@@ -94,6 +98,8 @@ namespace l0l2::linearmodel::leastsquares
         };
         static constexpr bool supportsZeroCurvature =
             true; ///< Exact-zero scalar kernels are supported.
+        static constexpr PartitionCapability partitionCapability =
+            PartitionCapability::PaidSupport; ///< Node-state capability.
         /** @brief Solve an actual canonical inner model with requested KKT
          * accuracy.
          * @param problem Fixed target.
@@ -119,7 +125,8 @@ namespace l0l2::linearmodel::leastsquares
             options.allowChangedModelWarmStart = true;
             const auto solved = CCD(options).solve(
                 problem.data, problem.targets,
-                workspace.previous ? &*workspace.previous : nullptr);
+                workspace.previous ? &*workspace.previous : nullptr, nullptr,
+                problem.states);
             workspace.previous = solved;
             OTRMinimizationResult<Scalar> result;
             result.point = solved.solution;
@@ -151,6 +158,9 @@ namespace l0l2::linearmodel::leastsquares
         static constexpr bool supportsZeroCurvature =
             false; ///< Only positive-curvature paths, plus delta=0 ridge
                    ///< points.
+        static constexpr PartitionCapability partitionCapability =
+            PartitionCapability::Unsupported; ///< Use CCD or selected reduction
+                                              ///< for partitions.
         /** @brief Stop continuation at the requested threshold.
          * @param problem Fixed target.
          * @param request Canonical parameter and numerical controls.
@@ -163,6 +173,13 @@ namespace l0l2::linearmodel::leastsquares
               Workspace &workspace) const
         {
             using Path = OTRKSI<Scalar>;
+            if (CoordinatePartition(problem.states, problem.data.cols())
+                    .identity != 0)
+            {
+                OTRMinimizationResult<Scalar> result;
+                result.status = OTRInnerStatus::UnsupportedPartition;
+                return result;
+            }
             typename Path::Param options;
             options.beta = problem.beta;
             options.delta = problem.delta;
@@ -625,7 +642,8 @@ namespace l0l2::linearmodel::leastsquares
                     std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - innerStart)
                         .count();
-                if (solved.status == OTRInnerStatus::UnsupportedBoundary)
+                if (solved.status == OTRInnerStatus::UnsupportedBoundary ||
+                    solved.status == OTRInnerStatus::UnsupportedPartition)
                 {
                     result.status = OTRSolveStatus::UnsupportedBoundary;
                     return result;

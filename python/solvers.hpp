@@ -42,7 +42,8 @@ namespace l0l2::python
         BCR,      ///< Reduced BCR.
         StateBCR, ///< Unreduced state-aware BCR compatibility bound.
         WBCR,     ///< Fixed original-coordinate direct-q WBCR.
-        OTR       ///< Fixed-polytope optimized OTR bound.
+        OTR,      ///< Fixed-polytope optimized OTR bound.
+        StateWBCR ///< Explicit paid-state direct-q CCD bound.
     };
     /** @brief Available concrete projected-curvature backends. */
     enum class CurvatureProjectionBackend
@@ -54,14 +55,24 @@ namespace l0l2::python
      * @param module Existing linearmodel submodule.
      */
     void bindSolverEnums(pybind11::module_ &module);
-    /** @brief Register single-precision detailed coordinate descent and immutable parameters.
+    /** @brief Register single-precision detailed coordinate descent and
+     * immutable parameters.
      * @param module Existing linearmodel submodule.
      */
     void bindSolverCCDFloat(pybind11::module_ &module);
-    /** @brief Register double-precision detailed coordinate descent and immutable parameters.
+    /** @brief Register double-precision detailed coordinate descent and
+     * immutable parameters.
      * @param module Existing linearmodel submodule.
      */
     void bindSolverCCDDouble(pybind11::module_ &module);
+    /** @brief Register single-precision node partition/reduction functions.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindSolverPartitionFloat(pybind11::module_ &module);
+    /** @brief Register double-precision node partition/reduction functions.
+     * @param module Existing linearmodel submodule.
+     */
+    void bindSolverPartitionDouble(pybind11::module_ &module);
     /** @brief Register common single-precision coefficients, validation and
      * bound diagnostics.
      * @param module Existing linearmodel submodule.

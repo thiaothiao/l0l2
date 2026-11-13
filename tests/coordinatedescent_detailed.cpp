@@ -32,7 +32,8 @@ namespace
         Matrix<T> a(3, 3);
         a << 1, T(.9), T(.2), T(.1), 1, T(.3), T(.2), T(.1), 1;
         Vector<T> b(3);
-        b << 2, T(-.7), T(.1);
+        // Multiple active correlated coordinates require more than one sweep.
+        b << 2, T(-2), T(1);
         const auto solver = make(Strategy::SequentialFromZeroSolution,
                                  tolerance, 10000U, true, false, T(1));
         using Solver = std::remove_cv_t<decltype(solver)>;
@@ -165,10 +166,12 @@ namespace
             ELASTICNETRegressor<T>({T(.5), T(.7)})
                 .solve(a, b, nullptr, nullptr, states);
         });
-        rejects<std::invalid_argument>([&] {
+        const auto weightedNode =
             WeightedBCRRegressor<T>({Vector<T>::Constant(2, T(.5))})
                 .solve(a, b, nullptr, nullptr, states);
-        });
+        require(weightedNode.solution.x[0] == 0 &&
+                    weightedNode.partitionIdentity != 0,
+                "weighted partition was ignored");
         Matrix<T> scaled(2, 2);
         scaled << T(1e6), T(9e5), 0, T(1e5);
         const Vector<T> target = (Vector<T>(2) << 1, 1).finished();

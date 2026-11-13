@@ -49,6 +49,12 @@ namespace l0l2::python
             case BBBoundFamily::StateBCR:
                 return ls::BranchAndBound<Scalar, ls::BBStateBCRBound<Scalar>>{}
                     .solve(A, b, options);
+            case BBBoundFamily::StateWBCR: {
+                ls::BranchAndBound<Scalar, ls::BBStateCurvatureBound<Scalar>>
+                    solver;
+                solver.bound.q = q;
+                return solver.solve(A, b, options);
+            }
             case BBBoundFamily::WBCR: {
                 ls::BranchAndBound<
                     Scalar, ls::BBReducedBound<
@@ -78,13 +84,15 @@ namespace l0l2::python
         solve(const Matrix<Scalar> &A, const Vector<Scalar> &b) const
         {
             namespace ls = linearmodel::leastsquares;
-            if (bound != BBBoundFamily::WBCR && q.size())
+            if (bound != BBBoundFamily::WBCR &&
+                bound != BBBoundFamily::StateWBCR && q.size())
                 throw std::invalid_argument(
                     "fixed q is only used by WBCR node bounds");
-            if (bound == BBBoundFamily::StateBCR &&
+            if ((bound == BBBoundFamily::StateBCR ||
+                 bound == BBBoundFamily::StateWBCR) &&
                 inner != SPCAInnerSolver::CCD)
                 throw std::invalid_argument(
-                    "state-aware BCR node bounds use the legacy CCD kernel");
+                    "explicit-state node bounds require the CCD inner solver");
             if (inner == SPCAInnerSolver::CCD)
                 return dispatch<ls::OTRCCDMinimizer<Scalar>>(A, b);
             if (inner == SPCAInnerSolver::Continuation)

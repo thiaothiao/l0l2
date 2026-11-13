@@ -119,7 +119,8 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutionf::intercept)
         .def_readwrite("dualityGap", &Solutionf::dualityGap);
 
-    using BCRRegressorParamf = l0l2::linearmodel::leastsquares::BCRRegressor<float>::Param;
+    using BCRRegressorParamf =
+        l0l2::linearmodel::leastsquares::BCRRegressor<float>::Param;
 
     using SimpleBranchAndBoundf =
         l0l2::linearmodel::leastsquares::SimpleBranchAndBound<float>;
@@ -178,7 +179,8 @@ PYBIND11_MODULE(l0l2, mainmodule)
         .def_readwrite("intercept", &Solutiond::intercept)
         .def_readwrite("dualityGap", &Solutiond::dualityGap);
 
-    using BCRRegressorParamd = l0l2::linearmodel::leastsquares::BCRRegressor<double>::Param;
+    using BCRRegressorParamd =
+        l0l2::linearmodel::leastsquares::BCRRegressor<double>::Param;
 
     using SimpleBranchAndBoundd =
         l0l2::linearmodel::leastsquares::SimpleBranchAndBound<double>;
@@ -223,6 +225,8 @@ PYBIND11_MODULE(l0l2, mainmodule)
     l0l2::python::bindSolverPathDouble(m);
     l0l2::python::bindSolverOTRFloat(m);
     l0l2::python::bindSolverOTRDouble(m);
+    l0l2::python::bindSolverPartitionFloat(m);
+    l0l2::python::bindSolverPartitionDouble(m);
     l0l2::python::bindSolverBBFloat(m);
     l0l2::python::bindSolverBBDouble(m);
 #ifdef L0L2_HAS_CARDINALITY

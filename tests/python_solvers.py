@@ -98,13 +98,15 @@ for suffix in ("f", "d"):
         edited = detailed.solution
         edited.x = np.zeros(3, dtype=dtype)
         assert np.linalg.norm(detailed.solution.x) > 0
+        # Multiple active correlated coordinates require more than one sweep.
+        limited_b = np.array([2, -2, 1], dtype=dtype)
         limited = regressor(parameter(**penalty, tolerance=tolerance,
-                                      maximumNumberOfIterations=1, recordHistory=True)).solve(coupled, b)
-        assert limited.status == lm.CoordinateDescentStatus.SweepLimit
+                                      maximumNumberOfIterations=1, recordHistory=True)).solve(coupled, limited_b)
+        assert limited.status == lm.CoordinateDescentStatus.SweepLimit, (suffix, family, limited.status)
         assert limited.sweeps == 1 and len(limited.objectiveHistory) == 2
         rejects(ValueError, lambda: native.solve(coupled, b, initial=np.ones(2, dtype=dtype)))
         states = [lm.CoordinateState.Zero, lm.CoordinateState.Nonzero, lm.CoordinateState.Unknown]
-        if family == "BCR":
+        if family in ("BCR", "WeightedBCR"):
             restricted = native.solve(coupled, b, states=states)
             assert restricted.solution.x[0] == 0
             assert not native.solve(coupled, b, warm=restricted).warmStartAccepted
@@ -272,15 +274,21 @@ for suffix in ("f", "d"):
     node_outer = cls("OTROptions")()
     node_outer.maximumIterations = 3
     node_outer.innerTolerance = tolerance
-    for family in (lm.BBBoundFamily.BCR, lm.BBBoundFamily.StateBCR, lm.BBBoundFamily.WBCR, lm.BBBoundFamily.OTR):
+    for family in (lm.BBBoundFamily.BCR, lm.BBBoundFamily.StateBCR, lm.BBBoundFamily.WBCR, lm.BBBoundFamily.StateWBCR, lm.BBBoundFamily.OTR):
         bb = cls("BranchAndBound")(bb_options, bound=family,
-            q=q if family == lm.BBBoundFamily.WBCR else None, envelopeOptions=node_outer)
+            q=q if family in (lm.BBBoundFamily.WBCR, lm.BBBoundFamily.StateWBCR) else None, envelopeOptions=node_outer)
         search = bb.solve(A, b)
         np.testing.assert_allclose(search.upper, reference, atol=atol)
         assert search.lower <= reference + atol and search.history
         assert not search.rigorouslyCertified and search.failures == 0, (suffix, family, search.failures, search.status)
         checks += 1
     bb_options.workers = 2
+    state_parallel = cls("BranchAndBound")(
+        bb_options, bound=lm.BBBoundFamily.StateWBCR, q=q).solve(A, b)
+    np.testing.assert_allclose(state_parallel.upper, reference, atol=atol)
+    assert state_parallel.failures == 0 and not state_parallel.rigorouslyCertified
+    assert state_parallel.lower <= reference + atol
+    checks += 1
     parallel = cls("BranchAndBound")(bb_options, inner=lm.InnerSolver.Continuation).solve(A, b)
     np.testing.assert_allclose(parallel.upper, reference, atol=atol)
     bb_options.maximumNodes = 0

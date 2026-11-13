@@ -40,6 +40,10 @@ namespace l0l2
                 /** @brief Compatibility solution or model-specific detailed
                  * result. */
                 using Result = typename Base::Result;
+                static constexpr PartitionCapability partitionCapability =
+                    Implementation::partitionCapability; ///< Explicit
+                                                         ///< sparse-node
+                                                         ///< capability.
 
                 /*! \brief A cyclic coordinate descent solver object
                   constructor.

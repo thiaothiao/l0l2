@@ -95,7 +95,12 @@ Existing parameter constructors append the optional `recordHistory=False` and
 BCR/Lasso/Elastic Net `tolerance` now checks normalized global first-order
 optimality, and their sweep limit is exact. `fit` throws on numerical failure;
 `solve` returns its explicit status. Work exhaustion never implies convergence.
-Only BCR accepts a nonempty `states` sequence of `CoordinateState` values.
+BCR, weighted and direct-q/canonical CCD accept a nonempty `states` sequence
+of `CoordinateState` values. Lasso/Elastic Net report unsupported paid-support
+partitions. `CoordinatePartition` exposes original-index maps; optional
+`solvePartitionedCurvaturef/d` and `solvePartitionedOTRf/d` compose selected
+reduction and child-model OTR. See the [partition guide](../l0l2/leastsquares/partitions.md)
+for numerical versus certified bounds and backend capability limits.
 See the [detailed CCD guide](../l0l2/leastsquares/cycliccoordinatedescent/README.md)
 for normalization, initialization, cache identities and numerical limitations.
 

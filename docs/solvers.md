@@ -32,6 +32,8 @@ All CCD regressors use one [detailed prepared-worker design](../l0l2/leastsquare
 with const point solves, explicit stopping statuses and worker-local caches.
 The [direct-q guide](../l0l2/leastsquares/linear/ksi_q.md) describes curvature-specific
 diagnostics and static numerical policies.
+The [coordinate partition guide](../l0l2/leastsquares/partitions.md) covers paid
+states, explicit/reduced backends, child-domain OTR and certificate scope.
 
 ## Generate and validate
 

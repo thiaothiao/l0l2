@@ -23,6 +23,9 @@ template <class F> void rejects(F operation)
     require(rejected, "expected rejection");
 }
 static_assert(NodeBoundStrategy<BBStateBCRBound<double>, double>);
+static_assert(NodeBoundStrategy<BBStateCurvatureBound<double>, double>);
+static_assert(
+    !CertifiedNodeBoundStrategy<BBStateCurvatureBound<double>, double>);
 static_assert(NodeBoundStrategy<BBReducedBound<double>, double>);
 static_assert(NodeBoundStrategy<BBOTRBound<double>, double>);
 static_assert(NodeReductionStrategy<BBDenseReducer<double>, double>);
@@ -464,6 +467,9 @@ void comparisons()
             ++comparisons;
             checkSearch(BranchAndBound<double, BBStateBCRBound<double>>{}, A, b,
                         options, reference);
+            ++comparisons;
+            checkSearch(BranchAndBound<double, BBStateCurvatureBound<double>>{},
+                        A, b, options, reference);
             ++comparisons;
             BranchAndBound<double,
                            BBReducedBound<double, BBFixedQCurvature<double>>>

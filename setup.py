@@ -73,7 +73,7 @@ ext_modules = [
         sources=["python/pybindwrapper.cpp", "python/spca_common.cpp",
                  "python/spca_float.cpp", "python/spca_double.cpp", "python/solver_enums.cpp"]
                 + [f"python/solver_{group}_{precision}.cpp"
-                   for group in ("diagnostics", "ccd", "point", "path", "otr", "bb")
+                   for group in ("diagnostics", "ccd", "point", "partition", "path", "otr", "bb")
                    for precision in ("float", "double")]
                 + (["python/cardinality_common.cpp", "python/cardinality_float.cpp", "python/cardinality_double.cpp"] if CARDINALITY else []),
         include_dirs=[pybind11.get_include(), CURRENT_DIR, EIGEN3_INCLUDE_DIR] + ([BOOST_INCLUDE_DIR] if CARDINALITY else []),
