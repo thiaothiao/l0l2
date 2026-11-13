@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional partition-aware BCR candidate heuristics for weighted/OTR
+  branch-and-bound, with compile-time disabled defaults, root/periodic
+  activation, explicit sweep/refit/time budgets, worker-local primal starts,
+  original-objective publication, provenance and float/double Python controls.
+  Auxiliary results never replace primary lower evidence or certify nodes.
+
 - Reproducible Python BCR SPCA versus scikit-learn SparsePCA benchmark sweeps,
   with controlled threads, held-out loading-span reconstruction, sparsity
   pairing, repeated timings and JSON/CSV/Markdown reports. Optional metric and

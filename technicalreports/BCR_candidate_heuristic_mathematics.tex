@@ -1,0 +1,196 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\supp}{\operatorname{supp}}
+\setlength{\emergencystretch}{3em}
+\title{Optional BCR candidate heuristic for weighted and OTR branch-and-bound\\Mathematics and algorithms}
+\author{Homotopy BCR project}
+\date{13 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Weighted BCR and OTR can strengthen relaxation lower bounds without producing
+better original-objective candidates. This handoff specifies an optional,
+budgeted BCR solve for candidate generation at their branch-and-bound nodes.
+BCR-based branch-and-bound keeps its existing behavior. Lower-bound proofs
+and feasible upper candidates remain independent. The mechanism does not
+require an additional ridge perturbation or exact auxiliary optimization.
+\end{abstract}
+\section{Target and node semantics}
+Fix $\beta>0$, $\rho\ge0$, and define
+\[
+ f(x)=\|Ax-b\|^2+\beta\|x\|^2,\qquad
+ P_\rho(x)=f(x)+\rho\|x\|_0.
+\]
+If the project uses $\delta$, set $\rho=\beta\delta^2$. All engines use the
+same original beta, rho, data scaling and intercept convention. A free
+intercept is centered out and reconstructed consistently; it is neither
+penalized nor counted.
+
+A node has disjoint coordinate sets $(L,F,Z)$: undecided, selected, excluded.
+Its original support region is
+\[
+ X_N=\{x:x_Z=0,\ x_i\ne0\ (i\in F)\}.
+\]
+Use the closed paid-support model
+\[
+ P_N(x)=f(x)+\rho|F|+\rho\|x_L\|_0,\qquad x_Z=0.
+\]
+Selected coordinates are unrestricted real variables in this closed model.
+Their rho charge remains even when they vanish. On $X_N$, $P_N=P_\rho$;
+allowing selected zeros gives a lower-bounding node model. In particular,
+\[
+ \inf_{x_Z=0}P_N(x)\le\inf_{x\in X_N}P_\rho(x).
+\]
+For any $x_Z=0$, $P_\rho(x)\le P_N(x)$. Such an x is feasible for the
+unrestricted original problem even if it is outside $X_N$. Label its upper
+bound as global, rather than as an upper bound for the strict node region.
+
+\section{Auxiliary BCR objective}
+For $\kappa\ge0$ write
+\[
+ \psi_\kappa(t)=\rho-(\sqrt\rho-\sqrt\kappa|t|)_+^2.
+\]
+The partition-aware baseline BCR model is
+\[
+ B_{N,\mathrm{BCR}}(x)=f(x)+\rho|F|
+       +\sum_{i\in L}\psi_\beta(x_i),\qquad x_Z=0.
+\]
+It is convex and satisfies $B_{N,\mathrm{BCR}}\le P_N$. The undecided
+penalty together with ridge is the scalar biconjugate of
+$\beta t^2+\rho\mathbf1_{t\ne0}$; selected coordinates retain their
+quadratic ridge updates and excluded coordinates remain zero.
+
+For a valid primary weighted or OTR curvature $\kappa_L$, similarly use
+\[
+ B_{N,\kappa}(x)=f(x)+\rho|F|+\sum_{i\in L}\psi_{\kappa_i}(x_i).
+\]
+Validity requires positive semidefiniteness of the allowed-coordinate
+quadratic matrix after subtracting these undecided curvatures. The auxiliary
+BCR solve neither changes nor replaces the primary curvature or certificate.
+For beta zero, this baseline reduces to least squares; applying this heuristic
+to a ridge-free target requires an explicit strategy decision and must never
+silently introduce positive beta.
+
+\section{Lower bounds and candidates have independent orderings}
+Let $\ell_E=\inf B_{N,E}$ for engine E. Nested admissible optimized families
+can give $\ell_{\mathrm{BCR}}\le\ell_{\mathrm{weighted}}\le\ell_{\mathrm{OTR}}$.
+This requires actual family inclusion and exact optimization; arbitrary fixed
+weights, contracted domains or unfinished solves need not satisfy the ordering.
+
+For any feasible iterate x of engine E,
+\[
+ P_N(x)=B_{N,E}(x)+\bigl(P_N(x)-B_{N,E}(x)\bigr).
+\]
+For an exact minimizer replace the first term by $\ell_E$. For a curvature
+model, the second term is
+\[
+ \sum_{i\in L:x_i\ne0}(\sqrt\rho-\sqrt{\kappa_i}|x_i|)_+^2.
+\]
+The relaxation value does not determine this contact gap, nor the selected
+coordinates that vanish. Thus stronger lower bounds provide no general
+ordering of original candidate objectives, even after support heuristics.
+The auxiliary BCR candidate may improve the incumbent or may be worse;
+there is no guaranteed speedup or strict improvement.
+
+\section{Feasible incumbent update and correctness}
+Let U be a valid upper bound on $\min_xP_\rho(x)$ with an associated feasible
+witness. Let y be a finite vector from the auxiliary solver, with excluded
+coordinates explicitly zeroed and the original objective recomputed.
+Update
+\[
+ U^+=\min\{U,P_\rho(y)\}.
+\]
+\begin{proposition}
+The update preserves a valid global upper bound and cannot worsen its value.
+No optimality, stationarity or convergence of the auxiliary solve is required.
+\end{proposition}
+\begin{proof}
+Every vector y is feasible for the unconstrained original objective, hence
+$\min P_\rho\le P_\rho(y)$. Take the minimum of two valid upper bounds.
+\end{proof}
+
+Let $L_N$ be any certified lower bound on the original node infimum. Since
+$L_N\le\inf_{X_N}P_\rho$, pruning on $L_N\ge U^+$ remains valid for computing
+an optimal value and representative. Equality pruning may discard alternative
+tied solutions and is not an all-minimizers enumeration rule.
+
+In exact arithmetic, preserve the primary lower bound unchanged. Optionally
+combine an independently certified auxiliary lower bound by taking their
+maximum. An auxiliary primal relaxation value is not such a bound. Version
+one requires only the candidate channel from the auxiliary engine.
+
+\section{Raw candidates, sparsification and restricted refits}
+First evaluate the raw auxiliary iterate; do not assume the final iterate has
+the best original objective among all observed iterates. A configurable
+checkpoint policy may retain the best evaluated candidate over the run.
+
+A threshold proposal must set small coefficients exactly to zero before
+recomputing residuals and cardinality. For any proposed support I, compute
+\[
+ y_I=(A_I^\top A_I+\beta I)^{-1}A_I^\top b,\qquad y_{I^c}=0.
+\]
+Use factorization solves in implementation. If I is the actual support of a
+candidate z, then $f(y)\le f(z)$ and $\supp(y)\subseteq I$, so
+$P_\rho(y)\le P_\rho(z)$. For a changed support there is no such guarantee
+relative to the original raw candidate; evaluate both and keep the best.
+
+Default node-local proposals use $I\subseteq L\cup F$. They may include
+$F$ when constructing a paid-node-compatible trial, but a ridge refit can
+still set selected coordinates to zero. Such results remain valid global
+incumbent candidates. A future strategy exploring outside the node can also
+produce global candidates, but must declare that scope explicitly.
+
+If full-path tracking is enabled, register useful support lines
+$f(y)+\rho'\|y\|_0$ even if they are not best at the current rho. This uses
+the existing candidate registry and does not assert global optimality at
+another parameter.
+
+\section{Budgeted node algorithm}
+\begin{enumerate}
+\item Run the primary weighted/OTR node solver according to its existing
+budget. Preserve its lower-bound evidence and publish its feasible candidates.
+\item If its bound already prunes the node, skip auxiliary work by default.
+For terminal nodes with no undecided coordinates, use the existing ridge solve.
+\item If the heuristic is disabled or its activation policy declines, continue
+ordinary branch-and-bound immediately.
+\item Otherwise initialize a partition-aware BCR workspace for the identical
+target and node, using a compatible warm start. Run under an explicit budget.
+\item At configured checkpoints, validate and evaluate raw candidates and
+optionally threshold/refit supports. Publish improvements immediately.
+\item Stop on budget, convergence, cancellation or solver failure. Preserve
+already validated candidates; failure is not a node-pruning certificate.
+\item Recheck the primary bound against the latest global incumbent, then
+prune, branch or resume according to the original node algorithm.
+\end{enumerate}
+A schedule may run auxiliary work before or concurrently with a primary solve,
+but the sequential primary-then-auxiliary flow is the reference version.
+Candidate publication and certificate correctness remain independent of order.
+
+\section{Activation, termination and parallel cooperation}
+Activation strategies may select root-only, a node period, a depth range,
+incumbent stagnation or a budget-dependent rule. Sweep, time and refit budgets
+are independent controls. These are heuristics, not mathematical improvement
+criteria. Their work must be bounded so that complete branch-and-bound work
+is not starved.
+
+BCR-based branch-and-bound retains its existing primary solve and candidate
+handling; do not launch a duplicate auxiliary BCR solve. Weighted/OTR engines
+can activate this strategy independently of their lower-bound solver choices.
+
+Parallel nodes share a synchronized incumbent and candidate registry, with
+private mutable workspaces. Under an asynchronous option, use one global
+thread budget; cancel redundant auxiliary work cooperatively. Auxiliary tasks
+do not constitute unresolved search regions and must not prevent termination
+once the original search is certified complete. Completion of an auxiliary
+task alone never certifies completion of a node or search.
+
+In numerical certification mode, evaluate a feasible candidate with a safe
+upper enclosure and prune only against appropriately certified lower bounds.
+Keep tolerance-based numerical mode explicit. A negative computed gap,
+nonfinite candidate or mismatched objective scaling cannot be repaired by
+labelling it certified.
+\end{document}

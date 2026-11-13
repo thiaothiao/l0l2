@@ -6,6 +6,7 @@
 #include <functional>
 #include <future>
 #include <l0l2/leastsquares/branchandbound/bounds.hpp>
+#include <l0l2/leastsquares/branchandbound/heuristic.hpp>
 #include <memory>
 #include <set>
 
@@ -114,6 +115,9 @@ namespace l0l2::linearmodel::leastsquares
             frontier; ///< Every unresolved node retained on incomplete exits.
         std::vector<BBProgress<Scalar>>
             history; ///< Optional completed-batch global bound history.
+        std::vector<HeuristicOutcome>
+            auxiliaryHistory; ///< Requested enabled-only auxiliary provenance;
+                              ///< no certificates.
     };
     /** @brief Best-bound multiset container retaining equivalent-bound
      * siblings.
@@ -512,6 +516,7 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Executor Worker execution policy.
      * @tparam Observer Completed-batch observation policy.
      * @tparam Accuracy Node-accuracy scheduling policy.
+     * @tparam Auxiliary Optional candidate-only heuristic, disabled by default.
      */
     template <std::floating_point Scalar, class Bound = BBReducedBound<Scalar>,
               class Reducer = BBDenseReducer<Scalar>,
@@ -522,7 +527,8 @@ namespace l0l2::linearmodel::leastsquares
               class Queue = BBBestBoundQueue<Scalar>,
               class Executor = BBBatchExecutor<Scalar>,
               class Observer = BBNullObserver<Scalar>,
-              class Accuracy = BBFixedAccuracy<Scalar>>
+              class Accuracy = BBFixedAccuracy<Scalar>,
+              class Auxiliary = NoAuxiliaryCandidateHeuristic>
         requires NodeBoundStrategy<Bound, Scalar> &&
                  NodeReductionStrategy<Reducer, Scalar> &&
                  BBFrontierStrategy<Queue, Scalar> &&
@@ -532,7 +538,8 @@ namespace l0l2::linearmodel::leastsquares
                  BBReliabilityStrategy<Evidence, Scalar> &&
                  BBExecutionStrategy<Executor, Scalar> &&
                  BBObservationStrategy<Observer, Scalar> &&
-                 BBAccuracyStrategy<Accuracy, Scalar>
+                 BBAccuracyStrategy<Accuracy, Scalar> &&
+                 AuxiliaryCandidatePolicy<Auxiliary>
     struct BranchAndBound
     {
         Bound bound; ///< Concrete prototype copied into each worker.
@@ -545,6 +552,23 @@ namespace l0l2::linearmodel::leastsquares
         Executor executor; ///< Serial or worker-local batch execution policy.
         Observer observer; ///< Completed-batch observation hook.
         Accuracy accuracy; ///< Node-local accuracy/work scheduling policy.
+        [[no_unique_address]] Auxiliary
+            auxiliary; ///< Optional concrete candidate strategy.
+        /** @brief Compose a concrete auxiliary policy without changing primary
+         * policies.
+         * @param policy Owned candidate-only strategy.
+         * @return Search with identical primary policies and the supplied
+         * auxiliary.
+         * @tparam H Auxiliary strategy type.
+         */
+        template <AuxiliaryCandidatePolicy H> auto withAuxiliary(H policy) const
+        {
+            return BranchAndBound<Scalar, Bound, Reducer, Branching, Candidates,
+                                  Stop, Evidence, Queue, Executor, Observer,
+                                  Accuracy, H>{
+                bound,    reducer,  branching, candidates, stopping,
+                evidence, executor, observer,  accuracy,   std::move(policy)};
+        }
         /** @brief Solve the original sparse target, preserving every unresolved
          * frontier node.
          * @param A Original finite design.
@@ -569,6 +593,21 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::invalid_argument("invalid BB controls");
             const BBProblem<Scalar> problem(A, b, options.beta, options.delta,
                                             options.withIntercept);
+            constexpr bool auxiliaryEnabled =
+                Auxiliary::enabled && !isBaselineBCRBound<Bound>;
+            if constexpr (auxiliaryEnabled &&
+                          requires { auxiliary.validate(); })
+                auxiliary.validate();
+            // Disabled and baseline-BCR instantiations contain no auxiliary
+            // state.
+            using AuxiliaryStorage =
+                BBAuxiliaryStorage<Auxiliary, auxiliaryEnabled>;
+            [[maybe_unused]] std::vector<AuxiliaryStorage> auxiliaryWorkers;
+            [[maybe_unused]] bool duplicateAuxiliary = false;
+            if constexpr (auxiliaryEnabled)
+            {
+                duplicateAuxiliary = bbUsesBaselineBCR(bound, problem.beta);
+            }
             BBResult<Scalar> result;
             result.reliability = options.reliability;
             result.targetIdentity = problem.identity;
@@ -734,6 +773,100 @@ namespace l0l2::linearmodel::leastsquares
                     {
                         ++result.pruned;
                         continue;
+                    }
+                    if constexpr (auxiliaryEnabled)
+                    {
+                        bool activate =
+                            !duplicateAuxiliary &&
+                            (node.states == CoordinateState::Unknown).any();
+                        if constexpr (requires { auxiliary.shouldRun(node); })
+                            activate = activate && auxiliary.shouldRun(node);
+                        if (activate)
+                        {
+                            if (auxiliaryWorkers.empty())
+                                auxiliaryWorkers.resize(options.workers);
+                            auto publish =
+                                [&](BBAuxiliaryCandidate<Scalar> proposal) {
+                                    if (proposal.targetIdentity !=
+                                            problem.identity ||
+                                        proposal.nodeIdentity != node.id)
+                                        throw std::invalid_argument(
+                                            "auxiliary BB candidate "
+                                            "target/node mismatch");
+                                    auto candidate = std::move(proposal.x);
+                                    if (candidate.size() !=
+                                            problem.data.cols() ||
+                                        !candidate.allFinite())
+                                        throw std::invalid_argument(
+                                            "invalid auxiliary BB candidate");
+                                    for (Index k = 0; k < candidate.size(); ++k)
+                                        if (node.states[k] ==
+                                            CoordinateState::Zero)
+                                            candidate[k] = 0;
+                                    const Scalar value =
+                                        problem.objective(candidate);
+                                    if (value >= result.upper)
+                                        return false;
+                                    const Scalar intercept =
+                                        problem.intercept(candidate);
+                                    if (!std::isfinite(intercept))
+                                        throw std::runtime_error(
+                                            "nonfinite auxiliary BB intercept");
+                                    result.solution.x = std::move(candidate);
+                                    result.solution.intercept = intercept;
+                                    result.upper = value;
+                                    return true;
+                                };
+                            static_assert(
+                                AuxiliaryCandidateHeuristic<Auxiliary, Scalar,
+                                                            decltype(publish)>);
+                            auto &storage = auxiliaryWorkers[j].workspace;
+                            if (!storage)
+                                storage.emplace();
+                            const BBAuxiliaryContext<Scalar> context{
+                                problem,
+                                node,
+                                point,
+                                result.solution.x,
+                                options.candidateThreshold,
+                                options.innerTolerance};
+                            try
+                            {
+                                const Scalar previousUpper = result.upper;
+                                auto outcome =
+                                    auxiliary.run(context, *storage, publish);
+                                outcome.objectiveDecrease = static_cast<double>(
+                                    previousUpper - result.upper);
+                                if constexpr (requires {
+                                                  auxiliary.recordStatistics;
+                                              })
+                                    if (auxiliary.recordStatistics)
+                                        result.auxiliaryHistory.push_back(
+                                            outcome);
+                            }
+                            catch (const std::exception &)
+                            {
+                                // Candidate failure cannot discard unresolved
+                                // support regions.
+                                if constexpr (requires {
+                                                  auxiliary.recordStatistics;
+                                              })
+                                    if (auxiliary.recordStatistics)
+                                    {
+                                        HeuristicOutcome outcome;
+                                        outcome.status =
+                                            HeuristicStatus::Failed;
+                                        outcome.nodeIdentity = node.id;
+                                        result.auxiliaryHistory.push_back(
+                                            outcome);
+                                    }
+                            }
+                            if (node.lower >= result.upper)
+                            {
+                                ++result.pruned;
+                                continue;
+                            }
+                        }
                     }
                     Index split = branching.choose(problem, node, point);
                     if (split < 0)

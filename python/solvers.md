@@ -252,3 +252,34 @@ solves with a hard-coded double tolerance.
 Only implemented concrete numerical strategies are exposed. Internal template
 workspaces, custom C++ policy injection and external SDP/certificate backends
 are not presented as Python capabilities that the library does not supply.
+## Optional branch-and-bound BCR candidates
+
+`BranchAndBoundf/d` default to `useBCRCandidates = False`. Enable the separate
+candidate-only solve with an explicit positive sweep budget:
+
+```python
+solver = lm.BranchAndBoundd(options, bound=lm.BBBoundFamily.OTR)
+heuristic = lm.BCRCandidateHeuristicd()
+heuristic.maximumSweeps = 20
+heuristic.maximumRefits = 2
+heuristic.recordStatistics = True
+solver.candidateHeuristic = heuristic
+solver.useBCRCandidates = True
+result = solver.solve(A, b)
+```
+
+`nodePeriod = 0` runs only at the root; positive values select node IDs modulo
+that period. `checkpointSweeps = 0` publishes initial/final points; a positive
+value publishes intermediate chunks. `maximumSeconds = 0` disables cooperative
+wall limits. `start` accepts `BCRCandidateStart.Primary`, `Inherited`, `Incumbent`
+or `Zero`. Workspaces are separate from primary curvature/dual state.
+Pruned nodes, leaves and baseline-BCR primary configurations perform no
+auxiliary solve. A zero sweep budget skips all auxiliary work.
+
+With statistics requested, `result.auxiliaryHistory` contains node IDs,
+`HeuristicStatus`, sweeps, refits, candidates, incumbent improvements and seconds.
+Completed/budgeted/cancelled/failed auxiliary outcomes are not certificates.
+Each accepted vector is evaluated against the original objective and updates
+the incumbent witness and value together. The primary lower-bound channel is
+unchanged. See the [native guide](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
+for paid-state semantics, numerical limitations and synchronous execution.

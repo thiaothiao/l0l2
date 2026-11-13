@@ -25,6 +25,29 @@ namespace l0l2::python
             q; ///< Original-coordinate WBCR curvature, revalidated per node.
         linearmodel::leastsquares::OTROptions<Scalar>
             envelopeOptions; ///< Optional OTR node-envelope controls.
+        bool useBCRCandidates =
+            false; ///< Dispatch once to enabled auxiliary composition.
+        linearmodel::leastsquares::BCRCandidateHeuristic<Scalar>
+            candidateHeuristic; ///< Explicit auxiliary budgets.
+        /** @brief Dispatch once to a concrete enabled or disabled search.
+
+         * * @param solver Configured primary policies.
+         * @param A Original design.
+         * @param b Original response.
+         * @return Native search result;
+         * auxiliary candidates never supply bounds.
+         * @tparam Solver
+         * Primary search type.
+         */
+        template <class Solver>
+        auto execute(const Solver &solver, const Matrix<Scalar> &A,
+                     const Vector<Scalar> &b) const
+        {
+            if (useBCRCandidates)
+                return solver.withAuxiliary(candidateHeuristic)
+                    .solve(A, b, options);
+            return solver.solve(A, b, options);
+        }
         /** @brief Compose the requested native reduced or optimized node
          * strategy.
          * @param A Call-owned original design.
@@ -41,19 +64,21 @@ namespace l0l2::python
             switch (bound)
             {
             case BBBoundFamily::BCR:
-                return ls::BranchAndBound<
-                           Scalar,
-                           ls::BBReducedBound<
-                               Scalar, ls::BBBCRCurvature<Scalar>, Inner>>{}
-                    .solve(A, b, options);
+                return execute(
+                    ls::BranchAndBound<
+                        Scalar,
+                        ls::BBReducedBound<Scalar, ls::BBBCRCurvature<Scalar>,
+                                           Inner>>{},
+                    A, b);
             case BBBoundFamily::StateBCR:
-                return ls::BranchAndBound<Scalar, ls::BBStateBCRBound<Scalar>>{}
-                    .solve(A, b, options);
+                return execute(
+                    ls::BranchAndBound<Scalar, ls::BBStateBCRBound<Scalar>>{},
+                    A, b);
             case BBBoundFamily::StateWBCR: {
                 ls::BranchAndBound<Scalar, ls::BBStateCurvatureBound<Scalar>>
                     solver;
                 solver.bound.q = q;
-                return solver.solve(A, b, options);
+                return execute(solver, A, b);
             }
             case BBBoundFamily::WBCR: {
                 ls::BranchAndBound<
@@ -61,7 +86,7 @@ namespace l0l2::python
                                 Scalar, ls::BBFixedQCurvature<Scalar>, Inner>>
                     solver;
                 solver.bound.curvature.q = q;
-                return solver.solve(A, b, options);
+                return execute(solver, A, b);
             }
             case BBBoundFamily::OTR: {
                 ls::BranchAndBound<
@@ -69,7 +94,7 @@ namespace l0l2::python
                     ls::BBOTRBound<Scalar, ls::OTRVertexSolver<Scalar, Inner>>>
                     solver;
                 solver.bound.options = envelopeOptions;
-                return solver.solve(A, b, options);
+                return execute(solver, A, b);
             }
             }
             throw std::invalid_argument("invalid branch-and-bound family");
@@ -186,7 +211,19 @@ namespace l0l2::python
             binding.def_readonly("selectedReuses", &Type::selectedReuses);
             binding.def_readonly("frontier", &Type::frontier);
             binding.def_readonly("history", &Type::history);
+            binding.def_readonly("auxiliaryHistory", &Type::auxiliaryHistory);
         }
+        using Heuristic = ls::BCRCandidateHeuristic<Scalar>;
+        py::class_<Heuristic>(module,
+                              ("BCRCandidateHeuristic" + suffix).c_str())
+            .def(py::init<>())
+            .def_readwrite("maximumSweeps", &Heuristic::maximumSweeps)
+            .def_readwrite("maximumRefits", &Heuristic::maximumRefits)
+            .def_readwrite("nodePeriod", &Heuristic::nodePeriod)
+            .def_readwrite("checkpointSweeps", &Heuristic::checkpointSweeps)
+            .def_readwrite("maximumSeconds", &Heuristic::maximumSeconds)
+            .def_readwrite("recordStatistics", &Heuristic::recordStatistics)
+            .def_readwrite("start", &Heuristic::start);
         using Solver = PythonBranchAndBound<Scalar>;
         using Outer = ls::OTROptions<Scalar>;
         py::class_<Solver>(module, ("BranchAndBound" + suffix).c_str())
@@ -206,6 +243,8 @@ namespace l0l2::python
                  py::arg("inner") = SPCAInnerSolver::CCD,
                  py::arg("q") = py::none(),
                  py::arg("envelopeOptions") = Outer{})
+            .def_readwrite("useBCRCandidates", &Solver::useBCRCandidates)
+            .def_readwrite("candidateHeuristic", &Solver::candidateHeuristic)
             .def_readwrite("options", &Solver::options)
             .def_readwrite("bound", &Solver::bound)
             .def_readwrite("inner", &Solver::inner)

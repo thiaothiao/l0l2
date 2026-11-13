@@ -74,5 +74,66 @@ updates; selected-map changes currently refactor rather than perform bordered
 updates. Curvature is validated against each actual reduced model. No full
 SDP backend or rigorously rounded leaf/incumbent backend is supplied.
 
-The C++ detailed APIs are not yet exposed as new Python classes; existing
-Python `SimpleBranchAndBound` entry points continue to use the corrected engine.
+Python `BranchAndBoundf/d` expose these strategies and detailed results;
+`SimpleBranchAndBound` remains the compatible BCR entry point.
+
+## Optional BCR candidates
+
+Weighted and OTR primaries can run a separate, partition-aware BCR CCD solve
+after primary candidate publication. The default `NoAuxiliaryCandidateHeuristic`
+is selected at compile time. Baseline BCR primaries suppress duplicate work,
+including fixed-q zero and explicit canonical beta curvature.
+
+```cpp
+BranchAndBound<double, BBOTRBound<double>> primary;
+BCRCandidateHeuristic<double> heuristic;
+heuristic.maximumSweeps = 20;
+heuristic.maximumRefits = 2;
+heuristic.recordStatistics = true;
+auto result = primary.withAuxiliary(heuristic).solve(A, b, options);
+```
+
+Selecting the policy enables the feature; its default sweep budget is zero,
+so callers must set a positive budget. Activation is root-only by default;
+`nodePeriod > 0` activates node IDs divisible by that period. Pruned nodes and
+leaves are skipped before workspace allocation. `checkpointSweeps = 0` evaluates
+the initial and final points; positive values also evaluate chunk endpoints.
+The best independently evaluated original candidate is retained, since convex
+BCR descent need not decrease the original sparse objective.
+
+`start` chooses the reconstructed primary point, previous worker-local BCR
+point, projected incumbent or zero. Inherited seeds require identical original
+target identity. Excluded entries are projected to exact zero and residuals
+are rebuilt. Selected entries use paid-support ridge updates; a selected zero
+can still supply a global incumbent. All evaluations use the original beta,
+rho and centered intercept convention, with every exact nonzero counted.
+
+`maximumRefits` bounds restricted-ridge trials across the entire call. Raw and
+actually thresholded candidates are evaluated before optional refits through
+the existing support utility. A refit on a changed support is compared against
+the raw candidate. `maximumSeconds > 0` enables a cooperative wall limit,
+including seed copying, preparation, candidate evaluation and refits. These
+operations cannot be interrupted midway. C++ also accepts a `cancelled`
+callable; cancellation is checked before work and between safe operations.
+
+Auxiliary state is lazy and private to each worker slot; it is never stored in
+branch nodes or shared with the primary solver. Column norms are reused across
+compatible nodes. The current implementation runs auxiliary work synchronously
+on the coordinator after each primary batch, so all incumbent commits use the
+latest value and retain its matching witness. It introduces no additional
+threads or asynchronous tasks. Primary node solves retain their existing
+parallel execution. No cancellation callback is exposed to Python.
+
+`auxiliaryHistory` is populated only when `recordStatistics` is true. Each
+entry records node identity, status, sweeps, refits, evaluated candidates,
+incumbent improvements and elapsed total auxiliary work. `Completed` means the
+auxiliary run stopped normally, including stagnation; it does not certify a
+node. Budget, cancellation and failure preserve previously accepted candidates
+and ordinary frontier processing. Auxiliary outcomes never enter the typed
+lower-bound evidence channel. No new rigorous certificate is claimed.
+
+Disabled and statically baseline instantiations require no auxiliary workspace
+type or run contract; their work is guarded by `if constexpr`. Runtime Python
+selection dispatches to concrete enabled/disabled template instantiations.
+There is no auxiliary flag in coordinate loops. Performance benefits depend on
+the instance and budget; improved candidates can still increase total runtime.

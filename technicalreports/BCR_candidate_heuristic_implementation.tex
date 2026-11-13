@@ -1,0 +1,242 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Optional BCR candidate heuristic\\C++20/Eigen implementation and algorithms}
+\author{Homotopy BCR project}
+\date{13 November 2026}
+\begin{document}
+\maketitle
+\section{Codex entry instructions}
+Implement the companion mathematics in
+\texttt{BCR\_candidate\_heuristic\_mathematics.tex} in the existing project.
+Inspect repository instructions, the shared CCD concepts, partition-aware BCR,
+weighted/OTR adapters, candidate/refit utilities and branch-and-bound executor
+before editing. This handoff does not claim inspection of current repository
+APIs or execution of C++ tests.
+
+Keep BCR-based branch-and-bound behavior intact. Add an optional BCR candidate
+strategy to weighted/OTR branch-and-bound. It complements their primary lower
+bounds and does not replace their solver. Use C++20 concepts, templates and
+composition, without CRTP. Reuse existing code rather than copying a BCR kernel.
+
+\section{Policy decomposition and interfaces}
+Version-one strategy choices are:
+\begin{verbatim}
+NoAuxiliaryCandidateHeuristic
+BCRCandidateHeuristic
+\end{verbatim}
+The disabled strategy is the backwards-compatible default. Selecting the BCR
+strategy enables the feature; activation frequency and budgets remain explicit
+configuration. Keep activation, warm-start selection, auxiliary solver, support
+proposal/refit, publication and execution as replaceable strategies where needed.
+
+A schematic contract, adapted to actual project types, is:
+\begin{small}\begin{verbatim}
+template<class H, class Context, class Workspace, class Publisher>
+concept AuxiliaryCandidateHeuristic = requires(
+    H& h, Context const& context, Workspace& work,
+    Publisher& publish, HeuristicBudget const& budget) {
+  typename std::bool_constant<H::enabled>;
+  { h.run(context, budget, work, publish) }
+      -> std::same_as<HeuristicOutcome>;
+};
+
+struct NoAuxiliaryCandidateHeuristic {
+  static constexpr bool enabled = false;
+  // No auxiliary state or run method is required.
+};
+\end{verbatim}\end{small}
+Apply the run-contract concept only to enabled policies. A separate policy
+selector validates the enabled flag; do not require a no-op strategy to
+instantiate unused numerical types merely to satisfy the enabled contract.
+Include the appropriate concepts/type-traits headers.
+
+The publisher accepts candidate proposals only. A separate optional certified
+bound interface prevents accidental lower-bound publication through the
+candidate channel. HeuristicOutcome includes skipped, completed, budget-stopped,
+cancelled and failed states, candidate counts and optional enabled statistics.
+None of these outcomes is a node-optimality certificate.
+
+\section{Context, identity and ownership}
+Context supplies immutable target data, original beta/rho, centering and loss
+normalization, node partition and mapping, incumbent snapshot, task ID and
+cancellation information. Use the existing undecided/selected/fixed-zero
+semantics. Selected coordinates use ridge updates with paid rho in the BCR
+node objective; excluded coordinates are exactly zero. Never add an epsilon
+ridge penalty without an explicit different target and subsequent original
+candidate evaluation.
+
+The auxiliary workspace owns its coefficients, residuals, mutable caches and
+solver status. It must not alias the primary solver's mutable numerical state.
+Data matrices, column norms and validated immutable factorizations can be
+shared. Allocate workspaces lazily and reuse one compatible workspace per worker.
+Do not allocate an auxiliary workspace for every stored branch node by default.
+
+Warm-start options include the primary point, inherited BCR point, projected
+incumbent or zero. Check model identity and project excluded coordinates to
+zero; repair residuals and gradients. Do not copy primary outer-curvature or
+dual state as if it were BCR state. Snapshot cost must be charged to the heuristic.
+
+\section{Candidate pipeline and incumbent update}
+For each proposed vector:
+\begin{enumerate}
+\item Verify target identity, dimension, coordinate mapping and finite values.
+Reconstruct eliminated selected variables and any free intercept consistently.
+\item Enforce excluded zeros for a node-local proposal. If sparsifying, actually
+zero coefficients before objective evaluation.
+\item Recompute the original residual, ridge term and actual cardinality.
+Use the original-target objective, not the auxiliary primal relaxation value
+or the paid-node value.
+\item Optionally run support proposals and restricted ridge refits through
+existing utilities. Evaluate each result; retain the raw candidate too.
+\item Submit an owned candidate or an immutable registry reference. The
+coordinator compares against the latest incumbent and atomically updates both
+value and witness when improved.
+\end{enumerate}
+A candidate whose selected entries vanish is still a feasible global incumbent;
+record its scope and do not reject it merely for that reason. Additional user
+constraints beyond the unconstrained sparse model require their own feasibility
+validation. Round-off enclosures belong to the certificate/numerical policy.
+
+Do not use an epsilon in cardinality counting while leaving small coefficients
+nonzero. Do not update the incumbent value without retaining its matching
+solution. Equal candidates can be deduplicated by support/model identity.
+Optionally register future-useful supports with the full-path engine even if
+there is no current incumbent improvement.
+
+\section{Reference integration algorithm}
+\begin{small}\begin{verbatim}
+primary = solve_primary_node(context, primary_workspace);
+commit_primary_certificates(primary);
+publish_primary_candidates(primary);
+
+if (!node_is_pruned_or_terminal()) {
+  if constexpr (!PrimaryTraits::is_baseline_bcr &&
+                AuxiliaryPolicy::enabled) {
+    if (activation_policy.should_run(context, progress)) {
+      auto& work = lazy_auxiliary_workspace();
+      auto outcome = auxiliary_policy.run(
+          context, budget_policy.make(context), work, publisher);
+      handle_auxiliary_outcome(outcome);
+    }
+  }
+}
+recheck_pruning_with_latest_incumbent();
+continue_normal_node_processing();
+\end{verbatim}\end{small}
+This is pseudocode, not a complete compilable API. Baseline detection must
+reflect objective semantics, not a solver-name string. For a BCR primary,
+either statically select the disabled effective policy or reject a duplicate
+configuration explicitly. Preserve existing primary candidate refits.
+
+The version-one auxiliary channel never overwrites the primary lower bound,
+status, basis or curvature. If future code accepts a certified BCR lower bound,
+merge it only through the established typed certificate channel and take the
+maximum of compatible valid bounds. Never infer it from an unfinished BCR
+primal value or an ambiguous relative gap.
+
+\section{Activation and budgets}
+Implement a simple root-only activation strategy first, with caller-configured
+sweep/refit limits. Additional policies can trigger periodically, by depth or
+incumbent stagnation. No mandatory magic constants or claim of an optimal
+schedule is part of this specification. Budget zero skips all auxiliary work.
+
+Support deterministic sweep budgets for tests and optional wall-time budgets
+for production. Budget checks include refits and candidate processing, not
+only CCD iterations. Candidate checkpoints may use final-only or periodic
+publication; every-sweep original-objective evaluation can be expensive.
+Record the best original candidate evaluated during the auxiliary run, since
+BCR descent does not imply original-objective descent.
+
+Skip already pruned nodes and solved leaves by default. Failure or timeout
+keeps validated earlier candidates and returns control to ordinary search;
+it does not discard the node. Avoid unlimited retries that starve search.
+
+\section{Compile-time disabled-mode performance contract}
+When disabled, auxiliary work must disappear: no workspace allocations,
+warm-start copies, activation checks, heuristic counters, clock reads,
+serialization, task submissions or extra candidate evaluations. Put all such
+work inside the if-constexpr branch, including argument construction and
+context snapshots. An empty function with eagerly constructed arguments is
+insufficient. Use empty storage or specialization, with
+\texttt{[[no\_unique\_address]]} where appropriate.
+
+If a runtime setting selects enabled or disabled mode, dispatch once at solve
+entry to concrete template instantiations. Do not add a per-coordinate flag
+check. Existing primary solver counters and candidate handling remain core
+work. Animation/recording is independently optional; disabling it does not
+implicitly disable this optimization heuristic, or conversely.
+
+Verify optimized hot-path code and allocation behavior against the existing
+solver with no auxiliary feature. Use repeated benchmarks to identify any
+reproducible regression; identical measured wall times cannot be guaranteed
+in a noisy environment. Do not claim zero overhead before repository checks.
+
+\section{Parallel execution and publication}
+Start with synchronous auxiliary work inside the worker already processing
+its node. A future asynchronous execution strategy may submit separate tasks
+to the existing thread pool. Use one concurrency budget across node solves,
+heuristic solves, refits and Eigen threading to avoid oversubscription.
+
+Every concurrent auxiliary run needs private mutable state. The coordinator
+owns incumbent commits and shared registries. Recheck the current upper bound
+on publication; a stale snapshot can motivate unnecessary work but must not
+replace a better incumbent. A candidate for the unchanged target can remain
+useful after its originating node is pruned.
+
+Cancellation must occur at safe checkpoints. Auxiliary tasks do not represent
+unresolved branch regions and must not prevent proof-based global termination.
+Cancel or safely drain them before destroying shared data and publishers.
+Do not let nested synchronous child waits deadlock a saturated pool.
+
+\section{Metrics and optional events}
+When enabled and requested, track calls/skips, CCD sweeps, warm-start cost,
+refits, elapsed work, candidates, incumbent improvements and objective decrease.
+Attach candidate source and originating node to existing candidate events.
+These measurements allow comparison of total search time and node count,
+not just the number of BCR improvements. Do not attribute every later prune
+causally to the heuristic without a controlled comparison.
+
+Event construction and optional timing remain compile-time removable under
+the existing EventSink contract. Core candidate commits are independent of
+observation. The disabled heuristic records no per-node heuristic statistics.
+
+\section{Acceptance tests and benchmarks}
+\begin{enumerate}
+\item Baseline BCR branch-and-bound performs no duplicate solve and retains
+its deterministic-work behavior. Disabled weighted/OTR mode matches the
+pre-feature primary execution under a fixed deterministic schedule.
+\item A mock or constructed case where the BCR candidate is better updates
+the incumbent; a worse candidate cannot worsen it. Do not assume auxiliary
+improvement on every test instance.
+\item Partition tests cover excluded zeros, selected zeros, all-selected leaves,
+empty supports, centering and identical beta/rho across engines.
+\item Early-stop and failed auxiliary solves can publish finite validated
+candidates but never unproven lower bounds. Nonfinite proposals are rejected.
+\item Support refits improve or preserve the raw objective when refitting its
+actual support; changed-support trials are compared explicitly.
+\item The primary lower bound and certificates remain intact. A candidate may
+improve pruning only through a valid incumbent update.
+\item Concurrent publication retains the best witness/value pair; stale tasks,
+cancellation and node pruning cannot lose unresolved original search work.
+\item Small-instance exhaustive support enumeration checks final original
+optima and every accepted/pruned node's bound validity.
+\item Disabled mode constructs no auxiliary workspace or heavy payload.
+Inspect optimized code and benchmark separately from enabled recording.
+\item Compare primary-only, root-only and budgeted periodic policies on
+correlated and rank-deficient designs at equal target/tolerance. Report total
+time, nodes, incumbent trajectory, auxiliary cost and final guarantee. Gains
+in upper bounds need not imply lower total runtime.
+\end{enumerate}
+
+\section{Delivery requirements}
+Implement the candidate channel and disabled policy first, then partition-aware
+BCR reuse, budgets and refits, followed by optional advanced scheduling.
+Document configuration, defaults, scope and result provenance. Report actual
+files changed, tests executed and limitations. This document and its companion
+are implementation specifications; generating them is not execution of the
+repository changes or acceptance tests.
+\end{document}

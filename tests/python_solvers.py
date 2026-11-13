@@ -281,6 +281,26 @@ for suffix in ("f", "d"):
         np.testing.assert_allclose(search.upper, reference, atol=atol)
         assert search.lower <= reference + atol and search.history
         assert not search.rigorouslyCertified and search.failures == 0, (suffix, family, search.failures, search.status)
+        heuristic = cls("BCRCandidateHeuristic")()
+        heuristic.maximumSweeps = 3
+        heuristic.maximumRefits = 1
+        heuristic.nodePeriod = 1
+        heuristic.recordStatistics = True
+        bb.candidateHeuristic = heuristic
+        bb.useBCRCandidates = True
+        enhanced = bb.solve(A, b)
+        np.testing.assert_allclose(enhanced.upper, reference, atol=atol)
+        assert enhanced.failures == 0 and not enhanced.rigorouslyCertified
+        for call in enhanced.auxiliaryHistory:
+            assert call.sweeps <= 3 and call.refits <= 1
+            assert call.status != lm.HeuristicStatus.Failed
+        if family in (lm.BBBoundFamily.BCR, lm.BBBoundFamily.StateBCR):
+            assert not enhanced.auxiliaryHistory
+        heuristic.maximumSweeps = 0
+        bb.candidateHeuristic = heuristic
+        skipped = bb.solve(A, b)
+        assert skipped.upper == search.upper and skipped.processed == search.processed
+        assert not skipped.auxiliaryHistory
         checks += 1
     bb_options.workers = 2
     state_parallel = cls("BranchAndBound")(

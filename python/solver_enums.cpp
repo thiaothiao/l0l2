@@ -176,6 +176,27 @@ namespace l0l2::python
             .value("UnsupportedBoundary",
                    ls::OTRSolveStatus::UnsupportedBoundary)
             .value("NumericalFailure", ls::OTRSolveStatus::NumericalFailure);
+        py::enum_<ls::HeuristicStatus>(module, "HeuristicStatus")
+            .value("Skipped", ls::HeuristicStatus::Skipped)
+            .value("Completed", ls::HeuristicStatus::Completed)
+            .value("BudgetStopped", ls::HeuristicStatus::BudgetStopped)
+            .value("Cancelled", ls::HeuristicStatus::Cancelled)
+            .value("Failed", ls::HeuristicStatus::Failed);
+        py::enum_<ls::BCRCandidateStart>(module, "BCRCandidateStart")
+            .value("Primary", ls::BCRCandidateStart::Primary)
+            .value("Inherited", ls::BCRCandidateStart::Inherited)
+            .value("Incumbent", ls::BCRCandidateStart::Incumbent)
+            .value("Zero", ls::BCRCandidateStart::Zero);
+        py::class_<ls::HeuristicOutcome>(module, "HeuristicOutcome")
+            .def_readonly("status", &ls::HeuristicOutcome::status)
+            .def_readonly("sweeps", &ls::HeuristicOutcome::sweeps)
+            .def_readonly("refits", &ls::HeuristicOutcome::refits)
+            .def_readonly("candidates", &ls::HeuristicOutcome::candidates)
+            .def_readonly("improvements", &ls::HeuristicOutcome::improvements)
+            .def_readonly("nodeIdentity", &ls::HeuristicOutcome::nodeIdentity)
+            .def_readonly("seconds", &ls::HeuristicOutcome::seconds)
+            .def_readonly("objectiveDecrease",
+                          &ls::HeuristicOutcome::objectiveDecrease);
         py::enum_<ls::BBReliability>(module, "BBReliability")
             .value("Numerical", ls::BBReliability::Numerical)
             .value("Strict", ls::BBReliability::Strict);

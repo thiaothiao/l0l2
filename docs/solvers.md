@@ -34,6 +34,9 @@ The [direct-q guide](../l0l2/leastsquares/linear/ksi_q.md) describes curvature-s
 diagnostics and static numerical policies.
 The [coordinate partition guide](../l0l2/leastsquares/partitions.md) covers paid
 states, explicit/reduced backends, child-domain OTR and certificate scope.
+Weighted/OTR branch-and-bound also supports an optional
+[budgeted BCR candidate heuristic](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
+through a separate candidate-only channel.
 
 ## Generate and validate
 
