@@ -139,6 +139,10 @@ center their input. `kappa=` selects fixed WBCR/OTR curvature; it is not direct 
 or legacy simplex weights. For envelopes select `WBCREnvelope`/`OTREnvelope`,
 optionally pass `wbcrQVertices=`, and configure `envelopeOptions=`. The default
 fixed WBCR/OTR curvature is the admissible BCR point if no kappa is supplied.
+For the prepared OTR radial atom, `envelopeOptions.spectralMethod =
+OTRSpectralMethod.GramIteration` selects the [rescaled Gram upper estimate](../leastsquares/otr.md),
+with `gramIterations=8` by default. Preparation fixes this geometry; changing
+spectral controls invalidates an existing native component workspace.
 `inner=SPCAInnerSolver.Continuation` and
 `orthogonal=SPCAOrthogonalMethod.Polar` select the alternative C++ strategies.
 Unsupported boundary/recovery statuses are preserved in Python.

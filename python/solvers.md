@@ -207,6 +207,16 @@ does not change it into a WBCR-only full-domain optimizer.
 
 `DenseOTRPolytopeBuilder` exposes actual vertices, implicit maps/adjoints,
 conditioning, spectral diagnostics and numerical feasibility evidence.
+For Algorithm 2's rescaled Gram alternative, set
+`options.spectralMethod = lm.OTRSpectralMethod.GramIteration` and
+`options.gramIterations = 8` before constructing the optimizer. These options
+also apply to SPCA and branch-and-bound OTR envelopes. Standalone builders
+accept the same `spectralMethod` and `gramIterations` keyword arguments.
+`lm.gramSpectralNormUpperBoundf(data, iterations=8)` and its `d` counterpart
+return a numerical spectral-norm upper estimate; for PSD input this bounds
+the maximum eigenvalue. The exact-arithmetic upper-bound property does not
+make ordinary floating-point products a rigorous certificate. See the
+[OTR spectral guide](../l0l2/leastsquares/otr.md) for scaling and failure rules.
 `OTRResult` exposes achieved inner points, domain/target identities, all scoped
 upper/lower estimates, support-refit original upper estimates, contraction loss,
 status and timing/work counters. `otrScopedGap` rejects different domains,

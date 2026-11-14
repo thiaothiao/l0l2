@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional rescaled Gram iteration (Algorithm 2, Delattre et al., ICML 2023)
+  for OTR radial maximum-eigenvalue upper estimates, with reusable rectangular
+  spectral-norm helper, float/double Python controls and independent spectral
+  regressions. Exact-arithmetic bounds remain explicitly numerical in floating
+  point; the existing Eigen backend remains the default.
+
 - Deterministic float/double radial q=c*d fixtures with independent SVD and
   spectral references, analytic singular/boundary cases, metamorphic checks,
   scalar CCD oracles, OTR total-curvature tests and paid-node/BB comparisons.

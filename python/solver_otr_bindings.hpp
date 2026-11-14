@@ -58,6 +58,8 @@ namespace l0l2::python
         auto options = py::reinterpret_borrow<py::class_<Options>>(
             module.attr(("SPCASaddleOptions" + suffix).c_str()));
         options.def_readwrite("extraRidge", &Options::extraRidge)
+            .def_readwrite("spectralMethod", &Options::spectralMethod)
+            .def_readwrite("gramIterations", &Options::gramIterations)
             .def_readwrite("innerTolerance", &Options::innerTolerance)
             .def_readwrite("maximumInnerWork", &Options::maximumInnerWork)
             .def_readwrite("workers", &Options::workers)
@@ -131,15 +133,24 @@ namespace l0l2::python
             .def(
                 "build",
                 [](Builder builder, Matrix<Scalar> A, Scalar beta,
-                   py::object imported) {
+                   py::object imported, ls::OTRSpectralMethod method,
+                   unsigned iterations) {
                     Matrix<Scalar> q;
                     if (!imported.is_none())
                         q = imported.cast<Matrix<Scalar>>();
                     py::gil_scoped_release release;
-                    return builder.build({A, beta, q});
+                    return builder.build({A, beta, q, method, iterations});
                 },
                 py::arg("data"), py::arg("beta") = Scalar(1),
-                py::arg("wbcrQVertices") = py::none());
+                py::arg("wbcrQVertices") = py::none(),
+                py::arg("spectralMethod") = ls::OTRSpectralMethod::Eigen,
+                py::arg("gramIterations") = 8);
+        module.def(("gramSpectralNormUpperBound" + suffix).c_str(),
+                   [](Matrix<Scalar> data, unsigned iterations) {
+                       py::gil_scoped_release release;
+                       return ls::gramSpectralNormUpperBound(data, iterations);
+                   },
+                   py::arg("data"), py::arg("iterations") = 8);
         {
             using Type = ls::OTRMinimizationResult<Scalar>;
             auto binding = py::class_<Type>(

@@ -5,6 +5,7 @@
 #pragma once
 #include <chrono>
 #include <l0l2/leastsquares/curvature.hpp>
+#include <l0l2/leastsquares/spectral.hpp>
 #include <string>
 
 namespace l0l2::linearmodel::leastsquares
@@ -53,7 +54,7 @@ namespace l0l2::linearmodel::leastsquares
             validations; ///< Numerical construction/domain evidence per atom.
         Scalar lambdaEstimate =
             1; ///< Estimated largest scaled-inverse eigenvalue.
-        Scalar lambdaUpper = 1; ///< Enlarged spectral/row-sum upper estimate
+        Scalar lambdaUpper = 1; ///< Enlarged spectral upper estimate
                                 ///< used in radial construction.
         Scalar conditionEstimate =
             1; ///< Estimated spectral condition number of H.
@@ -195,6 +196,12 @@ namespace l0l2::linearmodel::leastsquares
                 scope == OTRDomainScope::ContractedPolytope ? zeta : Scalar(0));
         }
     };
+    /** @brief Alternative scaled-inverse spectral calculations for OTR. */
+    enum class OTRSpectralMethod
+    {
+        Eigen,        ///< Existing eigensolver and row-sum enlargement.
+        GramIteration ///< Rescaled Schatten-norm upper estimate (Algorithm 2).
+    };
     /** @brief Builder setup controls.
      * @tparam Scalar Floating-point data type.
      */
@@ -205,6 +212,9 @@ namespace l0l2::linearmodel::leastsquares
         Scalar beta = 1; ///< Positive construction ridge.
         Matrix<Scalar> wbcrQVertices; ///< Optional validated WBCR q vertices to
                                       ///< shift by beta.
+        OTRSpectralMethod spectralMethod =
+            OTRSpectralMethod::Eigen; ///< Radial backend.
+        unsigned gramIterations = 8;  ///< Gram products in [0,64].
     };
     /** @brief Numerical build completion state. */
     enum class OTRBuildStatus
@@ -250,6 +260,10 @@ namespace l0l2::linearmodel::leastsquares
             detail::validateRidgeBeta(context.beta);
             const auto &A = context.data;
             const Index n = A.cols();
+            if ((context.spectralMethod != OTRSpectralMethod::Eigen &&
+                 context.spectralMethod != OTRSpectralMethod::GramIteration) ||
+                context.gramIterations > 64)
+                throw std::invalid_argument("invalid OTR spectral controls");
             if (!A.rows() || !n || !A.allFinite() ||
                 (context.wbcrQVertices.size() &&
                  (context.wbcrQVertices.rows() != n ||
@@ -326,11 +340,32 @@ namespace l0l2::linearmodel::leastsquares
                 Matrix<Scalar> scaled = roots.asDiagonal() * solved;
                 scaled = (scaled * Scalar(.5) + scaled.transpose() * Scalar(.5))
                              .eval();
-                Eigen::SelfAdjointEigenSolver<Matrix<Scalar>> eigen(
-                    scaled, Eigen::EigenvaluesOnly);
-                if (eigen.info() != Eigen::Success)
+                if (!scaled.allFinite())
                     return out;
-                poly.lambdaEstimate = eigen.eigenvalues()[n - 1];
+                if (context.spectralMethod == OTRSpectralMethod::GramIteration)
+                {
+                    try
+                    {
+                        poly.lambdaEstimate = gramSpectralNormUpperBound(
+                            scaled, context.gramIterations);
+                    }
+                    catch (const std::overflow_error &)
+                    {
+                        return out;
+                    }
+                    catch (const std::runtime_error &)
+                    {
+                        return out;
+                    }
+                }
+                else
+                {
+                    Eigen::SelfAdjointEigenSolver<Matrix<Scalar>> eigen(
+                        scaled, Eigen::EigenvaluesOnly);
+                    if (eigen.info() != Eigen::Success)
+                        return out;
+                    poly.lambdaEstimate = eigen.eigenvalues()[n - 1];
+                }
                 const Scalar error =
                     roots.maxCoeff() * (H * solved - rhs).stableNorm() /
                         minimum +
@@ -339,7 +374,10 @@ namespace l0l2::linearmodel::leastsquares
                 const Scalar rowBound =
                     scaled.cwiseAbs().rowwise().sum().maxCoeff();
                 poly.lambdaUpper = std::nextafter(
-                    std::max(rowBound, poly.lambdaEstimate) + error,
+                    (context.spectralMethod == OTRSpectralMethod::Eigen
+                         ? std::max(rowBound, poly.lambdaEstimate)
+                         : poly.lambdaEstimate) +
+                        error,
                     std::numeric_limits<Scalar>::infinity());
                 poly.radial = poly.eta / poly.lambdaUpper;
             }

@@ -154,6 +154,9 @@ namespace l0l2::python
             .value("Radial", ls::OTRAtomKind::Radial)
             .value("BCR", ls::OTRAtomKind::BCR)
             .value("ShiftedWBCR", ls::OTRAtomKind::ShiftedWBCR);
+        py::enum_<ls::OTRSpectralMethod>(module, "OTRSpectralMethod")
+            .value("Eigen", ls::OTRSpectralMethod::Eigen)
+            .value("GramIteration", ls::OTRSpectralMethod::GramIteration);
         py::enum_<ls::OTRBuildStatus>(module, "OTRBuildStatus")
             .value("Built", ls::OTRBuildStatus::Built)
             .value("NumericalFailure", ls::OTRBuildStatus::NumericalFailure);

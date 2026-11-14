@@ -405,6 +405,9 @@ namespace l0l2::linearmodel::leastsquares
                            ///< this coefficient vector.
         Matrix<Scalar> wbcrQVertices; ///< Optional WBCR q hull imported into
                                       ///< the original OTR polytope.
+        OTRSpectralMethod spectralMethod =
+            OTRSpectralMethod::Eigen; ///< Radial backend.
+        unsigned gramIterations = 8;  ///< Gram products in [0,64].
     };
     /** @brief Outer termination reason and certificate strength. */
     enum class OTRSolveStatus
@@ -546,7 +549,9 @@ namespace l0l2::linearmodel::leastsquares
                 !options.maximumInnerWork || !options.workers)
                 throw std::invalid_argument("invalid OTR outer controls");
             OTRResult<Scalar> result;
-            auto built = builder.build({data, beta, options.wbcrQVertices});
+            auto built =
+                builder.build({data, beta, options.wbcrQVertices,
+                               options.spectralMethod, options.gramIterations});
             result.setupSolves = built.factorizationSolves;
             result.domain = std::move(built.polytope);
             result.hSetupSeconds = built.hSetupSeconds;

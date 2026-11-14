@@ -293,6 +293,10 @@ namespace l0l2::linearmodel
             Scalar beta = 0;            ///< Original ridge.
             Scalar delta = 0;           ///< Original threshold.
             Scalar zeta = 0;            ///< Fixed prepared contraction stage.
+            leastsquares::OTRSpectralMethod spectralMethod =
+                leastsquares::OTRSpectralMethod::Eigen; ///< Prepared radial
+                                                        ///< backend.
+            unsigned gramIterations = 8; ///< Prepared Gram budget.
             std::uint64_t geometryIdentity =
                 0;                 ///< Effective immutable loss geometry.
             std::size_t calls = 0; ///< Component saddle-call count.
@@ -318,7 +322,8 @@ namespace l0l2::linearmodel
                     "SPCA envelope requires a fixed positive contraction and "
                     "unperturbed target");
             auto built = leastsquares::DenseOTRPolytopeBuilder<Scalar>{}.build(
-                {backend.design, beta, wbcrQVertices});
+                {backend.design, beta, wbcrQVertices, options.spectralMethod,
+                 options.gramIterations});
             if (built.status != leastsquares::OTRBuildStatus::Built)
                 throw std::runtime_error("SPCA envelope geometry failed");
             auto domain = std::make_shared<leastsquares::OTRPolytope<Scalar>>(
@@ -369,6 +374,8 @@ namespace l0l2::linearmodel
                 w.beta = beta;
                 w.delta = delta;
                 w.zeta = options.zeta;
+                w.spectralMethod = options.spectralMethod;
+                w.gramIterations = options.gramIterations;
                 w.geometryIdentity = backend.identity;
                 if constexpr (requires {
                                   w.outer.configure(
@@ -416,6 +423,8 @@ namespace l0l2::linearmodel
             if (problem.beta != workspace.beta ||
                 problem.delta != workspace.delta ||
                 options.zeta != workspace.zeta ||
+                options.spectralMethod != workspace.spectralMethod ||
+                options.gramIterations != workspace.gramIterations ||
                 problem.backend.identity != workspace.geometryIdentity)
                 throw std::invalid_argument("changed SPCA envelope objective");
             return SPCAEnvelopeEvaluation<Scalar>{}.evaluate(
@@ -438,6 +447,8 @@ namespace l0l2::linearmodel
             if (problem.beta != workspace.beta ||
                 problem.delta != workspace.delta ||
                 options.zeta != workspace.zeta ||
+                options.spectralMethod != workspace.spectralMethod ||
+                options.gramIterations != workspace.gramIterations ||
                 problem.backend.identity != workspace.geometryIdentity)
                 throw std::invalid_argument(
                     "changed SPCA envelope target parameters");
