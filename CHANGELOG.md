@@ -72,6 +72,10 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Changed
 
+- Branch-and-bound example accepts optional positional beta and delta, validates
+  numeric ranges and overflow, and reports argument/solver errors with nonzero
+  exit codes. Existing defaults remain 0.001 and 1900.
+
 - Extended paid-support coordinate partitions to weighted/direct-q/canonical
   CCD and the OTR CCD inner oracle, retaining BCR objective semantics. Added
   original-index maps, child-domain validation, parent/child primal starts,
