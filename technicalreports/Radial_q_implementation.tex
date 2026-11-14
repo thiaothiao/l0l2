@@ -1,0 +1,201 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Radial q fixtures for existing solvers\\C++20/Eigen implementation and test handoff}
+\author{Homotopy BCR project}
+\date{14 November 2026}
+\begin{document}
+\maketitle
+\section{Codex task}
+Read \texttt{Radial\_q\_mathematics.tex} and implement tests for $q=cd$ in
+the existing project. Inspect repository instructions, test framework,
+curvature validators and solver parameter conventions first. Reuse current
+utilities where correct; do not replace the solver architecture or introduce
+CRTP. Use concepts/templates for genuinely interchangeable numerical policies.
+No current repository code was inspected or executed to produce this handoff.
+
+The primary deliverable is a deterministic fixture suite with independent
+expected values. Optional reusable radial-domain helpers may be added when
+existing APIs lack them. Do not make the tests merely compare two calls to
+the same production formula.
+
+\section{Reference construction of residual d}
+For small test matrices, calculate each d from a rank-revealing least-squares
+projection of column i onto the other columns, using JacobiSVD or an existing
+validated rank-revealing backend. Test analytic zero residuals explicitly.
+Do not form a matrix inverse for projections. For positive definite Q,
+an independent reference may solve $Qy=e_i$ and compute $d_i=1/y_i$.
+
+For singular Q, use SVD to determine the range and kernel and validate
+$e_i\in\range(Q)$ before applying a reciprocal pseudoinverse diagonal.
+Use one documented rank policy consistently. The naive formula on every
+pseudoinverse diagonal is wrong for redundant columns.
+
+A tiny residual does not establish an exact algebraic nonzero d. Near rank
+changes, record numerical uncertainty and avoid certifying a positive radial
+step from noise. For exact fixtures use known ranks and analytic d; for
+random fixtures choose controlled singular values separated from the rank
+threshold. Include a separate near-singular stress suite whose expected
+outcome can be uncertainty rather than exact rank classification.
+
+\section{Compute the spectral bound without dense inversion}
+For positive definite Q, factor it and solve against columns of
+$D^{1/2}$, forming the symmetric active matrix
+$M=D^{1/2}Q^{-1}D^{1/2}$ only for test-scale inputs. Use
+Eigen's self-adjoint eigensolver for its largest eigenvalue. Check solve
+residuals and symmetry before optionally symmetrizing round-off noise.
+
+For singular Q, form its positive-eigenvalue subspace with a rank-revealing
+factorization, check range compatibility, and solve in that subspace. Avoid
+computing the squared Gram condition number unnecessarily when an SVD of A
+is already available. The active block has size p, which can reduce test cost.
+
+Suggested result information:
+\begin{verbatim}
+enum class RadialStatus {
+  FiniteBound, ZeroDirection, NoPositiveStep,
+  NumericallyUncertain, InvalidInput, NumericalFailure
+};
+// Result: status, d, active indices, rank, c_max,
+// eigenvalue estimate/enclosure, residual diagnostics.
+\end{verbatim}
+ZeroDirection means q is zero for every finite c and must not evaluate
+infinity times zero. NoPositiveStep applies to an incompatible arbitrary
+nonnegative direction; it should not occur for exact residual d unless D is
+miscomputed. Validate finite inputs, nonnegative multipliers, dimensions and
+factorization success. Reject negative c by contract even if a matrix happens
+to be positive semidefinite for that c.
+
+\section{Multiplier sampling and validation}
+For finite positive $c_{\max}$ use a deterministic set such as
+\[
+ c=0,\quad 1/n,\quad 1/p,\quad c_{\max}/2,\quad
+ (1-\epsilon)c_{\max},\quad c_{\max},\quad
+ (1+\epsilon)c_{\max}.
+\]
+Remove duplicates and test only defined denominators. Choose epsilon well
+above numerical error for well-conditioned rejection fixtures, for example
+$10^{-3}$; boundary tests use separate uncertainty assertions. Small n is
+sufficient for complete matrix/eigenvalue inspection.
+
+For each c, construct q and independently evaluate $Q-\Diag(q)$.
+Use a scale-aware absolute-plus-relative eigenvalue tolerance and report
+scale and residuals. An LDLT factorization success flag alone does not prove
+positive semidefiniteness. Never require Cholesky success on singular feasible
+matrices. Never require strict positivity for singular Q at an interior c.
+
+At the boundary test the extra null direction on the range of Q. Above it,
+check the analytic or computed Rayleigh witness from the mathematical file
+is negative by more than its error margin. Distinguish numerical PSD acceptance
+from a rigorous certificate. A safe numerical interior candidate can use a
+verified upper enclosure on lambda and c at most its reciprocal. An uncertified
+lambda estimate plus a shrink factor is a heuristic safeguard, not a proof.
+
+\section{Mandatory analytic fixtures}
+\begin{enumerate}
+\item A one-column nonzero matrix: d equals its squared norm and c-max equals
+one. An all-zero one-column matrix has ZeroDirection.
+\item Orthogonal nonunit columns, such as diag(2,3): d=(4,9), c-max=1.
+\item Two-column correlation family from the mathematical file for r equal
+to zero, positive and negative moderate values: d=(1-r-squared) times ones,
+c-max=1/(1+abs(r)). Verify signed correlation does not change the bound.
+\item Singular mixed matrix with rows (1,0,0) and (0,1,1): d=(1,0,0),
+c-max=1, with a persistent original nullspace below the boundary.
+\item Rectangular block diagonal of the correlated two-column matrix and
+(1,1): two positive d values, two zero values, and the correlated bound.
+\item Duplicate columns, the zero matrix, and the two-row three-column redundant
+fixture: all d zero; any finite c gives q zero.
+\item A nonzero column plus a zero column: d=(1,0), c-max=1.
+\item An arbitrary incompatible direction Q=diag(1,0), D=diag(0,1): no
+positive step. This guards the range test in a general-purpose helper.
+\end{enumerate}
+Check explicit expected matrices and null directions, not just helper output.
+Store random seeds when adding randomized fixtures; random tests complement
+rather than replace these analytic tests.
+
+\section{Metamorphic and property tests}
+For controlled full-column-rank matrices and controlled singular block fixtures,
+test coordinate permutations, orthogonal row transformations, global scaling
+and invertible diagonal column scaling. Transform d and q as prescribed and
+check invariant c-max. Include a zero-column placement permutation to catch
+active-index mapping errors.
+
+Verify active normalized diagonal entries equal one, the spectral trace equals
+p, and $1/p\le c_{\max}\le1$. For p greater than one the mathematical lower
+inequality is strict, but do not demand a floating-point strict margin when
+ill-conditioning makes the gap tiny. Test the parent matrix rank and the
+additional boundary nullity separately. Include p=0 and p=1 explicitly.
+
+\section{Solver adapters and parameter conventions}
+Test each exposed direct-q or weighted-curvature entry point against its
+actual mathematical convention. In a ridge model, q means excess curvature:
+$\kappa=\beta\mathbf1+q$. For q=0, verify baseline BCR behavior. Do not feed
+these q values directly into an API expecting total kappa.
+
+For full OTR total curvature use the distinct construction based on
+$H=A^\top A+\beta I$ and eta from its inverse diagonal. Test kappa=c*eta
+against H-Diag(kappa). At c zero the total curvature is zero, not beta.
+On a redundant A, residual d from Q can vanish while eta is strictly positive;
+include this fixture to detect conflation of the two domains.
+
+If the project supports rho directly and via delta, test consistency using
+rho=beta*delta*delta for beta positive. Use a positive rho for threshold tests.
+Use identical centering and loss scaling when comparing engines. A free
+intercept changes the centered matrix and therefore d; compute d after
+applying the model's actual preprocessing.
+
+\section{Objective and CCD integration tests}
+For feasible radial choices, independently evaluate the relaxation penalty
+and check pointwise monotonicity along the ray at fixed vectors. Compare
+well-solved optimal values using valid error brackets rather than requiring
+unfinished CCD primal values to be ordered. Do not expect original-objective
+values at minimizers to be monotone.
+
+Use separable orthogonal designs as independent scalar CCD references.
+Include q zeros, scalar threshold equality and flat coordinate minimizer
+intervals; the spectral boundary need not imply a flat scalar coordinate
+for every design. Check KKT residuals, objective evaluation and certificates
+using existing independent tests. Above-boundary choices must be rejected by
+convexity-required APIs or return an explicit invalid-domain result; do not
+silently run a purported convex certified solve.
+
+For ridge-free support, test q zero as least squares, nonuniqueness and zero
+columns. If ridge-free operation is unsupported, report that scope rather
+than modifying beta to make a test pass. Exact boundary cases must not be
+silently shifted inward by a validator and then reported as boundary tests.
+
+\section{Node partitions and branch-and-bound tests}
+At mixed undecided/selected/excluded nodes, use the precise node matrix and
+curvature convention. Selected coefficients retain their ridge term and paid
+rho but no undecided relaxation curvature. Restricting a parent feasible
+curvature on exclusion and removing its curvature on selection preserves
+feasibility; verify this separately from recomputing the maximal child ray.
+
+For reduced selected-variable elimination, compute node-specific eta or d
+from the reduced matrix required by the adapter, preserving all constants.
+Compare the explicit allowed-coordinate and reduced tests on small problems.
+Do not assert that a root radial maximum is the child radial maximum.
+
+On small examples enumerate supports to check original optima and bound
+validity. Invalid q must never enable pruning. Keep numerical estimates,
+certified lower bounds and feasible original upper bounds separate. An
+optional auxiliary BCR candidate heuristic may be tested independently;
+its presence does not change curvature admissibility.
+
+\section{Architecture, reproducibility and reporting}
+Use the repository test framework and existing C++20/Eigen policies. Optional
+rank, factorization and certificate variants can be concept-constrained;
+no CRTP or new runtime hierarchy is needed. Keep production dependencies
+unchanged unless a specific test requirement justifies an addition.
+
+Implement analytic matrix fixtures first, residual-d and spectral reference
+checks second, validator tests third, and solver/node integrations last.
+Run relevant existing tests and the new suite. Report actual paths changed,
+commands executed, rank tolerances, compiler/scalar types and unsupported
+cases. Do not claim rigorous PSD certificates from ordinary double-precision
+eigenvalues. These instructions specify tests to generate in the project;
+they are not a claim that repository tests were run with this document.
+\end{document}

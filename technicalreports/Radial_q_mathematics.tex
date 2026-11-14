@@ -1,0 +1,200 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\Diag}{\operatorname{Diag}}
+\newcommand{\range}{\operatorname{range}}
+\setlength{\emergencystretch}{3em}
+\title{Radial curvature choices $q=c\,d$\\Mathematical reference and test oracles}
+\author{Homotopy BCR project}
+\date{14 November 2026}
+\begin{document}
+\maketitle
+\section{Definitions and scope}
+Let $A\in\mathbb R^{m\times n}$, $Q=A^\top A$, and
+\[
+ d_i=\|(I-A_{-i}A_{-i}^{\dagger})A_i\|^2,\quad
+ D=\Diag(d),\quad J=\{i:d_i>0\},\quad p=|J|.
+\]
+For a single column, the span of the empty collection is zero.
+We seek all $c\ge0$ such that
+\[
+ q=cd,\qquad Q-cD\succeq0.
+\]
+The values $d_i$ are residual squared norms, not column squared norms in
+ general. They do not depend on b, rho or beta for this definition of Q.
+These formulas provide analytic fixtures for testing direct-q, WBCR and OTR
+adapters. They do not assert that radial choices optimize the full matrix domain.
+
+\section{Single-coordinate curvature and range compatibility}
+\begin{proposition}
+For every i,
+\[
+ d_i=\inf_{z:z_i=1}z^\top Qz,\qquad
+ Q-t e_ie_i^\top\succeq0\ \Longleftrightarrow\ 0\le t\le d_i
+ \quad(t\ge0).
+\]
+Moreover,
+\[
+ d_i>0\ \Longleftrightarrow\ e_i\in\range(Q),\qquad
+ d_i=1/(Q^\dagger)_{ii}\quad\text{when }d_i>0.
+\]
+\end{proposition}
+\begin{proof}
+Minimizing $\|A_i+A_{-i}z_{-i}\|^2$ gives the residual formula.
+Homogeneity gives $z^\top Qz\ge d_i z_i^2$ for all z, proving the
+single-coordinate criterion. A null vector with nonzero i-th entry forces
+the infimum to zero. Its absence is precisely $e_i\perp\ker Q$, or
+$e_i\in\range(Q)$. In that case constrained quadratic minimization gives
+the value $1/(e_i^\top Q^\dagger e_i)$.
+\end{proof}
+Do not apply the reciprocal-pseudoinverse formula to an index outside J.
+It can return a positive number for a redundant column whose true d is zero.
+
+\section{Exact multiplier bound}
+If $D=0$, every $c\ge0$ is feasible and every resulting q is zero. Treat
+$c_{\max}=+\infty$ as a status; do not multiply infinity by the zero vector.
+Otherwise define
+\[
+ M=D^{1/2}Q^\dagger D^{1/2},\qquad
+ \lambda=\lambda_{\max}(M)>0.
+\]
+\begin{proposition}
+For these residual curvatures,
+\[
+ \boxed{Q-cD\succeq0\ \Longleftrightarrow\ 0\le c\le
+ c_{\max}:=1/\lambda.}
+\]
+Equivalently,
+\[
+ c_{\max}=\inf_{z:z^\top Dz>0}\frac{z^\top Qz}{z^\top Dz}.
+\]
+\end{proposition}
+\begin{proof}
+The preceding result implies $\range(D)\subseteq\range(Q)$. Restrict Q
+and D to $\range(Q)$, where Q is positive definite. Congruence by its
+inverse square root reduces feasibility to $I-cQ^{-1/2}DQ^{-1/2}\succeq0$
+on that subspace. Its nonzero eigenvalues agree with those of M. On the
+kernel both Q and D vanish. The Rayleigh quotient gives the equivalent form.
+\end{proof}
+For $Q\succ0$, replace $Q^\dagger$ by $Q^{-1}$.
+For an arbitrary nonnegative diagonal D, range compatibility must be checked
+first. If it fails, no positive c is feasible; the pseudoinverse formula
+alone is incorrect. For example $Q=\Diag(1,0)$ and $D=\Diag(0,1)$ give
+$c_{\max}=0$ despite $D^{1/2}Q^\dagger D^{1/2}=0$.
+
+\section{Universal bounds and boundary behavior}
+The active block $M_{JJ}$ is positive definite and has diagonal entries one.
+Therefore
+\[
+ \boxed{1/p\le c_{\max}\le1.}
+\]
+When $p>1$, positivity of all p eigenvalues gives the strict inequality
+$c_{\max}>1/p$; it can approach $1/p$ arbitrarily closely. When $p=1$,
+$c_{\max}=1$. Also $c_{\max}=1$ exactly when $M_{JJ}=I$.
+
+For $0\le c<c_{\max}$ the restriction of $Q-cD$ to $\range(Q)$ is
+positive definite. A singular Q remains singular on its original kernel;
+interior feasibility does not imply full positive definiteness. At the
+boundary at least one additional null direction occurs in $\range(Q)$.
+Above the boundary a negative-curvature direction exists.
+
+Let $Mv=\lambda v$, with $\|v\|=1$, and set
+$z=Q^\dagger D^{1/2}v$. Then
+\[
+ z^\top Qz=\lambda,\quad z^\top Dz=\lambda^2,\quad
+ z^\top(Q-cD)z=\lambda(1-c\lambda).
+\]
+This supplies an explicit rejection witness for an above-boundary test.
+
+\section{Relation to simplex choices and invariances}
+Uniform weights on the p positive coordinates give $q=d/p$ and are always
+feasible. Uniform weights on all n coordinates give $d/n$, also feasible
+but potentially weaker when $p<n$. For $p>1$, the maximal radial q lies
+outside the downward simplex hull $\sum_{i\in J}q_i/d_i\le1$.
+
+Multiplying A by a nonzero scalar multiplies d and q by its square, but
+leaves $c_{\max}$ unchanged. More generally, invertible diagonal column
+rescaling $A'=AS$ gives $d'_i=S_{ii}^2d_i$ and preserves $c_{\max}$ by
+congruence. Coordinate permutations permute d and q; orthogonal row
+transformations leave Q and d unchanged.
+
+\section{Analytic fixtures}
+\paragraph{Orthogonal columns.}
+For $A=\Diag(2,3)$, $d=(4,9)$ and $c_{\max}=1$.
+The residual matrix is $(1-c)\Diag(4,9)$.
+
+\paragraph{Correlated two-column family.}
+For $|r|<1$, use
+\[
+ A=\begin{pmatrix}1&r\\0&\sqrt{1-r^2}\end{pmatrix},\quad
+ Q=\begin{pmatrix}1&r\\r&1\end{pmatrix}.
+\]
+Then $d=(1-r^2,1-r^2)$ and
+\[
+ c_{\max}=\frac1{1+|r|}.
+\]
+Test both signs, zero correlation and values approaching magnitude one.
+At $|r|=1$ the columns become redundant, $D=0$, and the zero-direction
+case replaces the finite-bound formula; the multiplier itself is discontinuous.
+
+\paragraph{Singular mixed case.}
+For
+\[
+ A=\begin{pmatrix}1&0&0\\0&1&1\end{pmatrix},
+\]
+$d=(1,0,0)$ and $c_{\max}=1$. For
+$A=\Diag(\begin{smallmatrix}1& r\\0&\sqrt{1-r^2}\end{smallmatrix},[1\ 1])$
+interpreted as a rectangular block diagonal matrix, d equals
+$(1-r^2,1-r^2,0,0)$ and $c_{\max}=1/(1+|r|)$.
+
+\paragraph{All redundant and zero columns.}
+$A=[1\ 1]$, the zero matrix, and
+$A=\begin{pmatrix}1&0&1\\0&1&1\end{pmatrix}$ all give $D=0$.
+The matrix $A=[1\ 0]$ gives $d=(1,0)$ and $c_{\max}=1$.
+
+\section{Ridge, OTR and node adapters}
+Do not confuse excess curvature q with total curvature kappa.
+For a ridge target, the convention $\kappa=\beta\mathbf1+q$ gives
+\[
+ Q+\beta I-\Diag(\kappa)=Q-\Diag(q).
+\]
+Thus the q choices above are valid direct-q ridge fixtures. Baseline BCR
+is q zero, or total curvature kappa equal to beta.
+
+For full OTR, let $H=Q+\beta I\succ0$, define
+$\eta_i=1/(H^{-1})_{ii}$ and $E=\Diag(\eta)$. The distinct radial family
+$\kappa=c\eta$ is feasible exactly when
+\[
+ 0\le c\le\frac1{\lambda_{\max}(E^{1/2}H^{-1}E^{1/2})}.
+\]
+Here c zero means kappa zero, not baseline BCR. Do not reuse d from Q
+or add beta twice. A singular Q with all d zero can still have positive
+OTR eta because H is positive definite.
+
+At a branch node, compute the bound for the actual allowed or reduced
+matrix used by that model. For selected-variable elimination, form the
+reduced Hessian and apply its own curvature convention. Reusing a root
+$c_{\max}$ as a child-optimal multiplier is not justified. A root feasible
+curvature restricted to excluded coordinates and removed from selected
+coordinates remains a feasible inherited choice under the usual node model.
+
+\section{Relaxation checks supplied by these fixtures}
+For fixed rho greater than zero, the ridge-free relaxation is
+\[
+ B_q(x)=\|Ax-b\|^2+\sum_i
+ [\rho-(\sqrt\rho-\sqrt{q_i}|x_i|)_+^2].
+\]
+It is convex exactly on the feasible curvature domain. Along the feasible
+ray, $B_{c_1d}(x)\le B_{c_2d}(x)$ when $c_1\le c_2$, hence their exact
+minimum values are also ordered. Approximate primal values from unfinished
+solves need not have that order. No ordering of original objective values
+at the corresponding minimizers follows. For rho zero the penalty vanishes,
+so use positive rho to test curvature-induced nonconvexity.
+
+The radial spectral bound is an exact algebraic reference. Numerical rank
+thresholds and eigensolver errors require explicit uncertainty handling and
+must not be mistaken for rigorous certificates.
+\end{document}

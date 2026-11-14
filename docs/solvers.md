@@ -37,6 +37,8 @@ states, explicit/reduced backends, child-domain OTR and certificate scope.
 Weighted/OTR branch-and-bound also supports an optional
 [budgeted BCR candidate heuristic](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
 through a separate candidate-only channel.
+The [radial curvature fixture guide](../tests/radial_q.md) describes independent
+q=c*d and total-kappa spectral/domain, CCD, continuation and node regressions.
 
 ## Generate and validate
 

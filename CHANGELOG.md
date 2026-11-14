@@ -7,6 +7,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Deterministic float/double radial q=c*d fixtures with independent SVD and
+  spectral references, analytic singular/boundary cases, metamorphic checks,
+  scalar CCD oracles, OTR total-curvature tests and paid-node/BB comparisons.
+  Python regressions exercise existing direct-q and canonical APIs separately.
+
 - Optional partition-aware BCR candidate heuristics for weighted/OTR
   branch-and-bound, with compile-time disabled defaults, root/periodic
   activation, explicit sweep/refit/time budgets, worker-local primal starts,
@@ -95,6 +100,10 @@ existing version remains 0.1.0; no release date is inferred here.
   legacy implementation dependency is absent.
 
 ### Fixed
+
+- Weighted residual projection handles an all-zero other-column span without
+  solving a rank-zero QR system, preserving the positive curvature of an
+  independent nonzero column next to zero columns.
 
 - MSVC native test targets enable `/bigobj` for template-heavy Debug builds.
 

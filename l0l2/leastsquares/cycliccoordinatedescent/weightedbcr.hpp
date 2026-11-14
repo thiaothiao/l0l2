@@ -171,8 +171,14 @@ namespace l0l2::linearmodel::leastsquares
                         others.rightCols(n - j - 1) = a.rightCols(n - j - 1);
                     qr.compute(others);
                     qr.setThreshold(rankTolerance);
-                    projectionCoefficients = qr.solve(a.col(j));
-                    residual.noalias() -= others * projectionCoefficients;
+                    // The rank-zero span is {0}; Eigen's zero-pivot solve can
+                    // produce nonfinite coefficients instead of a zero
+                    // projection.
+                    if (qr.rank() > 0)
+                    {
+                        projectionCoefficients = qr.solve(a.col(j));
+                        residual.noalias() -= others * projectionCoefficients;
+                    }
                 }
                 const Scalar z = a.col(j).squaredNorm();
                 Scalar d = residual.squaredNorm();

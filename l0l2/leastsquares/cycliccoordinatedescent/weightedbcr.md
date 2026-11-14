@@ -93,3 +93,13 @@ conditions, the certificate, all initialization strategies, intercepts,
 flat curvature, dependent/zero columns, ridge and zero plateaus, random
 tall/wide designs, invalid inputs, float instantiation, and existing
 two-argument coordinate implementations.
+
+## Radial regression coverage
+
+The [radial fixture suite](../../../tests/radial_q.md) compares the QR residual
+geometry against independent SVD projections and analytic values. An all-zero
+other-column span has rank zero: its projection is zero, so the current
+nonzero column retains its full squared norm. This also covers zero columns
+in either coordinate position. The test reference reports spectral uncertainty
+near rank transitions; numerical rank decisions do not certify algebraic
+positivity.

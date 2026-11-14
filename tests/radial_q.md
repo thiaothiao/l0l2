@@ -1,0 +1,56 @@
+# Radial curvature regression fixtures
+
+The native `radial_q` and `radial_q_solvers` tests and Python `python_radial_q`
+test exercise existing APIs; the SVD/spectral helpers in `radial_reference.hpp`
+are small-matrix test oracles, not new production selectors.
+
+```sh
+cmake --build build --config Release --parallel 2
+ctest --test-dir build -C Release -R radial_q --output-on-failure
+```
+
+`q=c*d` uses residual squared column projections from `A`, with admissibility
+`A.transpose()*A-diag(q) >= 0`. In ridge adapters, total curvature is
+`kappa=beta+q`. The distinct OTR test constructs `H=A.transpose()*A+beta*I`
+using an augmented design and tests `kappa=c*eta`; zero total curvature is not
+baseline BCR. Redundant columns can have all residual d zero and all eta positive.
+
+Analytic cases include a single column, nonunit orthogonal columns, positive
+and negative correlations, mixed singular/rectangular blocks, duplicate and
+zero columns, a fully redundant wide design and an incompatible arbitrary
+direction. Samples include zero, uniform-all/uniform-active choices, interior,
+exact numerical boundary and 1% above-boundary multipliers. Zero directions
+use finite multipliers only. Negative-q input is rejected.
+
+Independent JacobiSVD projections use relative rank threshold
+`10*epsilon*max(rows,columns)`, matching the existing QR geometry's documented
+policy. Residual norms at most that threshold times the column norm snap to
+zero. Spectral rank decisions use singular values of A, not squared Gram
+eigenvalues. The test reference reports uncertainty for singular values within
+a factor four of the rank threshold, or a retained singular-value ratio below
+`8*sqrt(epsilon)`. Controlled fixtures stay away from these zones; a separate
+near-rank-change case requires uncertainty. Such outcomes are test-reference
+diagnostics, not production status additions or algebraic rank certificates.
+
+The active spectral matrix uses solves in the SVD range. Full-rank cases also
+check independent LDLT solves and residuals. Checks cover unit active diagonal,
+trace, universal multiplier bounds, persistent original kernels, additional
+boundary null directions and above-boundary Rayleigh witnesses. PSD reference
+tolerances use `128*epsilon*columns*norm(Q)` plus the smallest subnormal value;
+ordinary eigensolver acceptance is never called rigorous certification.
+
+Fixed-seed (41027) metamorphic cases test row orthogonal transforms, coordinate
+permutations, signed global scaling and invertible signed column scaling.
+Independent piecewise scalar minima check orthogonal CCD values and numerical
+primal/dual brackets. Exactly representable coefficients exercise flat scalar
+ties separately from spectral boundaries. Native continuation, legacy weights,
+direct q, total kappa, centering, all 27 three-coordinate paid partitions,
+selected elimination and exhaustive-support branch-and-bound are included in
+float and double. Child radial domains are recomputed from actual reduced
+matrices; inherited feasible curvature is checked separately. Invalid root q
+must suspend search without pruning.
+
+Ridge-free optimization is unsupported by these beta-positive CCD/path APIs;
+the tests require rejection rather than adding a ridge perturbation. General
+PSD validation, support enumeration and selected elimination remain dense
+small-problem checks; no wide-matrix performance improvement is claimed.
