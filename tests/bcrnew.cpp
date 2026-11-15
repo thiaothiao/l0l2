@@ -1,3 +1,4 @@
+#include "../examples/simu.hpp"
 #include <iostream>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/linear/bcrnew.hpp>
@@ -285,10 +286,67 @@ void check(const Matrix<double> &a, const Vector<double> &b)
                                 "repeat fit");
                     }
 }
+template <std::floating_point Scalar> void checkSmallBetaContinuation()
+{
+    using Path = BCRNEW<Scalar>;
+    Matrix<Scalar> a(2, 2);
+    a << 7, 3, 2, 5;
+    Vector<Scalar> b(2), expected(2);
+    b << 1000, 700;
+    // Both coordinates are positive and inside the BCR threshold. Solve the
+    // resulting two Lasso stationarity equations independently in closed form.
+    expected << Scalar(34 * 8380 - 31 * 6480) / Scalar(841),
+        Scalar(53 * 6480 - 31 * 8380) / Scalar(841);
+    typename Path::Param param;
+    param.beta = Scalar(0.001);
+    param.delta = Scalar(20000);
+    param.tolerance =
+        std::is_same_v<Scalar, float> ? Scalar(1e-6) : Scalar(1e-10);
+    const Scalar relativeTolerance =
+        std::is_same_v<Scalar, float> ? Scalar(1e-5) : Scalar(1e-10);
+    for (bool reuse : {false, true})
+    {
+        param.reuseDictionary = reuse;
+        const auto result = Path(param).fit(a, b);
+        require(result.status == Path::Status::Complete &&
+                    result.solution.delta == param.delta,
+                "small-beta continuation did not reach target");
+        require((result.solution.x - expected).norm() <=
+                    relativeTolerance * (1 + expected.norm()),
+                "small-beta continuation disagrees with analytic solution");
+    }
+}
+
+void checkDiabetesContinuation()
+{
+    const auto [a, b] = l0l2::linearmodel::diabetes<double>();
+    Solver::Param param;
+    param.beta = 0.001;
+    param.delta = 20000;
+    param.tolerance = 1e-10;
+    param.relocation = PathRelocation::Exhaustive;
+    for (bool reuse : {false, true})
+    {
+        param.reuseDictionary = reuse;
+        const auto result = Solver(param).fit(a, b);
+        require(result.status == Solver::Status::Complete &&
+                    result.solution.delta == param.delta,
+                "diabetes small-beta continuation did not reach target");
+        require(
+            objectiveAndGap(a, b, result.solution, param.beta, false).second <
+                1e-10,
+            "diabetes small-beta continuation has a nonzero Fenchel gap");
+        compareSolution(a, b, result.solution, param.beta, false, true);
+    }
+}
+
 int main()
 {
     try
     {
+        checkSmallBetaContinuation<float>();
+        checkSmallBetaContinuation<double>();
+        checkDiabetesContinuation();
         Matrix<double> a = Matrix<double>::Identity(3, 3);
         Vector<double> b(3);
         b << 2, -0.7, 0.1;

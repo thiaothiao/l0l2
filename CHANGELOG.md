@@ -111,6 +111,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Fixed
 
+- BCRNEW scales upper-slack feasibility and refines dictionary directions to
+  avoid spurious `SearchInconclusive` stops with small ridge coefficients and
+  long threshold intervals, including the diabetes example at beta=0.001 and
+  delta=20000. Fixed anchors and accepted-segment stationarity checks remain.
+
 - Weighted residual projection handles an all-zero other-column span without
   solving a rank-zero QR system, preserving the positive curvature of an
   independent nonzero column next to zero columns.

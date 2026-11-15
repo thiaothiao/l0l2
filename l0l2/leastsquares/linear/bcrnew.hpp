@@ -4,7 +4,6 @@
 #pragma once
 #include <atomic>
 #include <cassert>
-#include <future>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <l0l2/leastsquares/utils.hpp>
@@ -1324,9 +1323,17 @@ namespace l0l2::linearmodel::leastsquares
                                              ? m_Param.rankTolerance
                                              : m_Param.tolerance;
             Candidate out;
+            // The upper slack subtracts threshold-sized quantities, including
+            // gradients divided by small model coefficients. Test its relative
+            // feasibility in those units, rather than against an absolute
+            // tolerance. Keep the anchor fixed and validate accepted segments.
+            const bool infeasibleSlack =
+                (q.array() < -tol * Scalar(50) *
+                                 (Scalar(1) + (delta * ell).array().abs() +
+                                  p.array().abs()))
+                    .any();
             if ((S * p - rhs).norm() > tol * Scalar(50) * (1 + rhs.norm()) ||
-                p.minCoeff() < -tol * Scalar(50) ||
-                q.minCoeff() < -tol * Scalar(50))
+                p.minCoeff() < -tol * Scalar(50) || infeasibleSlack)
             {
                 out.numericalFailure = true;
                 return out;
@@ -1400,6 +1407,11 @@ namespace l0l2::linearmodel::leastsquares
                 state.inverse = inverse;
                 state.updates = reused ? state.updates + 1 : 0;
                 v = -inverse * a;
+                // Column updates can lose digits when a small diagonal is
+                // replaced by a data column. Refine the direction against the
+                // actual dictionary before extending it over a long interval.
+                const Vector<Scalar> directionResidual = S * v + a;
+                v -= inverse * directionResidual;
             }
             Vector<Scalar> w = D.cwiseProduct(-tau * ell - v);
             Scalar step = bound;

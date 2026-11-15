@@ -72,6 +72,12 @@ ridge initialization reuses its LDLT factorization for the signed dictionary.
 Matrices are compared when signs, representations, or anchors
 change, so stale signed dictionaries are never reused unchanged. Exhaustive
 workers own separate caches, and share only read-only problem/anchor data.
+Nonsingular directions receive one residual correction against the current
+dictionary before continuation, limiting accumulated error from inverse column updates
+over long threshold intervals. Upper-slack feasibility uses the scale of
+the threshold and basic variable being subtracted; small ridge/model
+coefficients can put these quantities far above coefficient magnitudes.
+These checks preserve the fixed anchor and the segment stationarity checks.
 At most `workers` assignments are in flight. Deterministic selection uses
 enumeration order; fast selection uses the first positive completed result
 in the current batch. All workers are joined before accepting a segment.
