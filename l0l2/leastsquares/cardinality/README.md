@@ -78,6 +78,35 @@ Cancellation is cooperative between point nodes; all in-flight quanta are joined
 before returning. `Partial`, `Cancelled`, `Failure`, and `RecordingFailure` remain
 distinct from successful value completion.
 
+## Merged coverage view
+
+`result.mergedSegments()` returns an owned postprocessed view of consecutive
+certified intervals with the same exact representative support ID. It merges
+overlaps and touching intervals when their shared endpoint is included by at
+least one interval. It preserves unresolved gaps, excluded shared endpoints,
+different representatives and explicit empty domains. Equal cardinality or
+equal objective values alone do not imply the same solution.
+
+```cpp
+const auto result = engine.advance(10000);
+for (const auto &piece : result.mergedSegments()) {
+    // piece.domain: merged exact rho interval, with symbolic infinity.
+    // piece.support: index into result.supports.
+    // piece.proofs: original scoped proof IDs in result.proofs.
+}
+```
+
+For `A=I`, `b=(2,2,2)` and `beta=0.5`, the four certificate intervals
+`[0,8/9]`, `[8/9,8/3]`, `[8/3,8]`, `[8,+Inf)` become two solution intervals:
+`[0,8/3]` and `[8/3,+Inf)`. The endpoint at `8/3` retains both representatives;
+singleton ties and cardinality classifications are unchanged.
+
+Each merged piece retains all source proof IDs; their domains jointly certify
+its coverage. An individual proof is not extended to the union. Raw `segments`,
+the proof graph, handshakes, recordings, checkpoints and engine state are
+unchanged. The same operation is available on partial snapshots and replay
+results, and in Python for both scalar precisions.
+
 ## Recording, replay and restart
 
 Include `recording.hpp` and select `CardinalityRecordingSink<Scalar>` to record.

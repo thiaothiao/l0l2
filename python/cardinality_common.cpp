@@ -15,6 +15,7 @@ namespace l0l2::python
         using Region = ls::CardinalityRegion;
         using Record = ls::CardinalityRecord;
         using Segment = ls::CardinalitySegment;
+        using MergedSegment = ls::CardinalityMergedSegment;
         using Handshake = ls::CardinalityHandshake;
         using Proof = ls::CardinalityProof;
         using Pending = ls::CardinalityPendingInterval;
@@ -81,6 +82,10 @@ namespace l0l2::python
             .def_readonly("domain", &Segment::domain)
             .def_readonly("support", &Segment::support)
             .def_readonly("proof", &Segment::proof);
+        py::class_<MergedSegment>(module, "CardinalityMergedSegment")
+            .def_readonly("domain", &MergedSegment::domain)
+            .def_readonly("support", &MergedSegment::support)
+            .def_readonly("proofs", &MergedSegment::proofs);
         py::class_<Handshake>(module, "CardinalityHandshake")
             .def_readonly("rho", &Handshake::rho)
             .def_readonly("value", &Handshake::value)

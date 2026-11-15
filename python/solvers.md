@@ -53,6 +53,13 @@ and `float(value)` explicitly rounds. Queries accept rational strings, integers,
 NumPy vector (or `None` if nonzero coefficients cannot be represented).
 Use `rho = beta*delta**2` to translate a threshold query.
 
+`path.mergedSegments()` returns owned `CardinalityMergedSegment` objects with
+`domain`, `support` and `proofs`. Consecutive connected intervals sharing the
+same exact support are merged, preserving open endpoints and unresolved gaps.
+`support` indexes `path.supports`; `proofs` retains every source ID in
+`path.proofs` with its original scope. Raw `path.segments`, proof records and
+cardinality classifications are unchanged. This also works on replay results.
+
 The primary `cardinalities` vector has n+1 actual-size records. `pathComplete`
 can be true while `cardinalityClassificationComplete` is false: undiscovered
 singleton ties remain `Unknown`. The default does no extra tie searches.

@@ -21,11 +21,20 @@ for suffix, dtype in [('f', np.float32), ('d', np.float64)]:
         assert result.pathComplete and not result.cardinalityClassificationComplete
         assert result.cardinalities[1].status == ls.CardinalityStatus.Unknown
         assert result.processedCompletionNodes == 0
+        raw_count = len(result.segments)
+        merged = result.mergedSegments()
+        assert [(str(s.domain.lower), None if s.domain.upper is None else str(s.domain.upper))
+                for s in merged] == [('0', '2'), ('2', None)]
+        assert len(result.segments) == raw_count
+        assert [p for s in merged for p in s.proofs] == [s.proof for s in result.segments]
+        assert [len(result.supports[s.support].indices) for s in merged] == [3, 0]
         assert Fraction(str(result.solutionAt('2').cost)) + 2 * len(result.solutionAt('2').indices) == 12
         assert result.solutionAt(Fraction(0)).x.shape == (3,)
         assert not result.segments[-1].domain.upper or any(s.domain.upper is None for s in result.segments)
         replay = getattr(ls, 'replayCardinality' + suffix)(log)
         assert replay.pathComplete and replay.traceComplete
+        assert [(str(s.domain.lower), None if s.domain.upper is None else str(s.domain.upper))
+                for s in replay.mergedSegments()] == [('0', '2'), ('2', None)]
         assert [r.status for r in replay.cardinalities] == [r.status for r in result.cardinalities]
         del engine  # Close the owned recording file before Windows temporary-directory cleanup.
         completion = Engine(A, b, workers=2, completeUnknown=True)

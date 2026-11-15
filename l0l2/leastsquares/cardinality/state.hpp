@@ -8,6 +8,7 @@
 #include <span>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 namespace l0l2::linearmodel::leastsquares
 {
@@ -28,6 +29,16 @@ namespace l0l2::linearmodel::leastsquares
         CardinalityRegion domain; ///< Exact original parameter scope.
         std::size_t support = 0;  ///< Actual witness ID.
         std::size_t proof = 0;    ///< Scoped proof dependency.
+    };
+    /** @brief Connected value coverage for one exact representative, retaining
+     * the original scoped certificates. */
+    struct CardinalityMergedSegment
+    {
+        CardinalityRegion domain; ///< Union of the source coverage domains.
+        std::size_t support = 0;  ///< Shared exact witness ID.
+        std::vector<std::size_t>
+            proofs; ///< Source proof IDs in segment order; each retains its
+                    ///< original domain in the result's proof graph.
     };
     /** @brief Several discovered cardinalities can share one exact handshake.
      */
@@ -187,6 +198,59 @@ namespace l0l2::linearmodel::leastsquares
             handshakes; ///< Shared exact ties discovered so far.
         std::vector<CardinalityProof>
             proofs; ///< Ordered proof dependency graph.
+        /** @brief Merge consecutive coverage intervals sharing one exact
+         * support without changing the stored certificates or search state.
+         *
+         * Uses the lower-endpoint order produced by the engine. Overlapping
+         * domains and touching domains with at least one included boundary
+         * merge. Gaps, different support IDs and explicit empty domains remain
+         * separate. Equal value lines alone do not establish equal solutions.
+         * @return Owned merged domains and their original scoped proof IDs.
+         */
+        std::vector<CardinalityMergedSegment> mergedSegments() const
+        {
+            std::vector<CardinalityMergedSegment> merged;
+            merged.reserve(segments.size());
+            for (const auto &segment : segments)
+            {
+                merged.push_back(
+                    {segment.domain, segment.support, {segment.proof}});
+                while (merged.size() > 1)
+                {
+                    auto &last = merged[merged.size() - 2];
+                    const auto &nextPiece = merged.back();
+                    const auto &next = nextPiece.domain;
+                    const bool connected =
+                        !last.domain.upper || next.lower < *last.domain.upper ||
+                        (next.lower == *last.domain.upper &&
+                         (last.domain.includeUpper || next.includeLower));
+                    if (last.support == nextPiece.support &&
+                        !last.domain.empty && !next.empty && connected &&
+                        next.lower >= last.domain.lower)
+                    {
+                        if (next.lower == last.domain.lower)
+                            last.domain.includeLower |= next.includeLower;
+                        if (last.domain.upper)
+                        {
+                            if (!next.upper || *next.upper > *last.domain.upper)
+                            {
+                                last.domain.upper = next.upper;
+                                last.domain.includeUpper = next.includeUpper;
+                            }
+                            else if (*next.upper == *last.domain.upper)
+                                last.domain.includeUpper |= next.includeUpper;
+                        }
+                        last.proofs.insert(last.proofs.end(),
+                                           nextPiece.proofs.begin(),
+                                           nextPiece.proofs.end());
+                        merged.pop_back();
+                    }
+                    else
+                        break;
+                }
+            }
+            return merged;
+        }
         /** @brief Query an already certified representative without
          * extrapolating through gaps.
          * @param rho Finite exact nonnegative original penalty.

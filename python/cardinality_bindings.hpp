@@ -320,6 +320,9 @@ namespace l0l2::python
             .def_readonly("segments", &Result::segments)
             .def_readonly("handshakes", &Result::handshakes)
             .def_readonly("proofs", &Result::proofs)
+            .def("mergedSegments", &Result::mergedSegments,
+                 "Merge connected coverage for the same exact support, "
+                 "retaining all source proof IDs.")
             .def(
                 "solutionAt",
                 [](const Result &result, py::object rho) {

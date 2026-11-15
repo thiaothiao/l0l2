@@ -7,6 +7,10 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Cardinality result `mergedSegments()` postprocessing in C++ and float/double
+  Python bindings, combining connected coverage for the same exact support
+  while retaining every original scoped proof and preserving unresolved gaps.
+
 - Optional rescaled Gram iteration (Algorithm 2, Delattre et al., ICML 2023)
   for OTR radial maximum-eigenvalue upper estimates, with reusable rectangular
   spectral-norm helper, float/double Python controls and independent spectral

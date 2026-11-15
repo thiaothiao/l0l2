@@ -15,7 +15,7 @@ Python names use `f` and `d` suffixes for float and double precision.
 | OTR relaxation and outer optimization | `OTRKSI` and OTR saddle/vertex policies | [OTR guide](../l0l2/leastsquares/otr.md) |
 | Spectral upper estimates | `gramSpectralNormUpperBound`, optional OTR Gram iteration | `l0l2/leastsquares/spectral.hpp`; [spectral semantics](../l0l2/leastsquares/otr.md) |
 | Global sparse optimization | Branch-and-bound engine and compatibility solver | [Bounds, certificates and search](../l0l2/leastsquares/branchandbound/branchandbound.md) |
-| Original cardinality full path | `CardinalityPath`, exact rho geometry, optional completion, sequential/pool execution | [Cardinality state, certificates and restart](../l0l2/leastsquares/cardinality/README.md) |
+| Original cardinality full path | `CardinalityPath`, exact rho geometry, optional completion, sequential/pool execution, merged coverage view | [Cardinality state, certificates and restart](../l0l2/leastsquares/cardinality/README.md) |
 | Sparse PCA | `SPCA` with BCR, weighted, direct-q, OTR and branch-and-bound loading policies | [SPCA input formats and policies](../l0l2/pca/spca.md) |
 | Python | All registered solver families and diagnostic/result types | [Python solver guide](../python/solvers.md) |
 
