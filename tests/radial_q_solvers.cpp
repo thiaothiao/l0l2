@@ -176,45 +176,93 @@ template <class S> void pointAndPath()
         CCD(options).solve(A, b);
     }); // Ridge-free target is not supported by this API.
 }
-template <class S> void totalCurvature()
+template <class S>
+void totalCurvatureFixture(const Matrix<S> &A, S beta, const char *name,
+                           S expectedCMax, Index boundaryNullity)
+try
 {
-    const S beta = S(.7), tol = std::is_same_v<S, float> ? S(8e-4) : S(1e-8);
-    Matrix<S> A(2, 3);
-    A << 1, 0, 1, 0, 1, 1; // All residual d are zero, but all eta are positive.
-    const Vector<S> b = (Vector<S>(2) << S(.8), S(-.3)).finished();
-    require(residualD(A).isZero(S(0)),
-            "redundant residual direction must vanish");
+    const S tol = std::is_same_v<S, float> ? S(8e-4) : S(1e-8);
+    const Vector<S> b = Vector<S>::LinSpaced(A.rows(), S(-.3), S(.8));
+    Matrix<S> H = A.transpose() * A;
+    H.diagonal().array() += beta;
+    Eigen::LDLT<Matrix<S>> factor(H);
+    require(factor.info() == Eigen::Success && factor.isPositive(),
+            "ridge Hessian must be positive definite");
+    Vector<S> eta(A.cols());
+    for (Index i = 0; i < A.cols(); ++i)
+    {
+        const Vector<S> e = Vector<S>::Unit(A.cols(), i);
+        const Vector<S> solved = factor.solve(e);
+        close(Vector<S>(H * solved), e, tol, "OTR intercept solve residual");
+        eta[i] = S(1) / solved[i];
+    }
+    require((eta.array() > 0).all(), "ridge eta must be strictly positive");
+    const Matrix<S> roots = eta.array().sqrt().matrix().asDiagonal();
+    const Matrix<S> solved = factor.solve(roots);
+    close(S((H * solved - roots).stableNorm()), S(0), tol,
+          "OTR spectral solve residual");
+    Matrix<S> normalized = roots * solved;
+    close(S((normalized - normalized.transpose()).stableNorm()), S(0), tol,
+          "OTR spectral matrix symmetry");
+    normalized = (normalized + normalized.transpose()).eval() * S(.5);
+    close(Vector<S>(normalized.diagonal()), Vector<S>::Ones(A.cols()).eval(),
+          tol, "OTR normalized diagonal must be one");
+    close(S(normalized.trace()), S(A.cols()), tol, "OTR normalized trace");
+    Eigen::SelfAdjointEigenSolver<Matrix<S>> eigen(normalized);
+    require(eigen.info() == Eigen::Success, "OTR spectral reference failed");
+    const S lambda = eigen.eigenvalues().maxCoeff(), cMax = S(1) / lambda;
+    require(cMax >= S(1) / S(A.cols()) - tol && cMax <= S(1) + tol,
+            "OTR multiplier outside universal bounds");
+    if (expectedCMax > 0)
+        close(cMax, expectedCMax, tol, "analytic OTR radial threshold");
+    Vector<S> witness =
+        factor.solve(roots * eigen.eigenvectors().col(A.cols() - 1));
+    witness.normalize();
+
+    // Independent augmented-design SVD reference, including singular Q.
     Matrix<S> augmented = Matrix<S>::Zero(A.rows() + A.cols(), A.cols());
     augmented.topRows(A.rows()) = A;
     augmented.bottomRows(A.cols()).diagonal().setConstant(std::sqrt(beta));
-    const Vector<S> eta = residualD(augmented);
-    require((eta.array() > 0).all(), "ridge eta confused with residual d");
+    close(residualD(augmented), eta, tol, "OTR eta versus independent SVD");
     const auto bound = radialBound(augmented, eta);
     require(bound.status == Status::FiniteBound,
             "ridge radial reference failed");
-    const Matrix<S> H = augmented.transpose() * augmented;
-    const auto built = DenseOTRPolytopeBuilder<S>{}.build({A, beta});
-    require(built.status == OTRBuildStatus::Built,
-            "OTR radial atom construction");
-    const auto &poly = built.polytope;
-    for (Index i = 0; i < eta.size(); ++i)
+    close(bound.cMax, cMax, tol, "OTR spectral threshold versus SVD");
+    for (auto method :
+         {OTRSpectralMethod::Eigen, OTRSpectralMethod::GramIteration})
     {
-        require(poly.eta[i] <= eta[i] + tol && poly.etaUpper[i] >= eta[i] - tol,
-                "OTR eta solve enclosure mismatch");
-        require(poly.radial[i] <= eta[i] * bound.cMax + tol,
-                "OTR safe atom beyond radial boundary");
+        const auto built =
+            DenseOTRPolytopeBuilder<S>{}.build({A, beta, {}, method});
+        require(built.status == OTRBuildStatus::Built,
+                "OTR radial atom construction");
+        const auto &poly = built.polytope;
+        for (Index i = 0; i < eta.size(); ++i)
+        {
+            require(poly.eta[i] <= eta[i] + tol &&
+                        poly.etaUpper[i] >= eta[i] - tol,
+                    "OTR eta solve enclosure mismatch");
+            require(poly.radial[i] <= eta[i] * cMax + tol,
+                    "OTR safe atom beyond radial boundary");
+        }
     }
-    for (S c : multipliers(bound, A.cols()))
+    const Vector<S> negative = -S(.01) * eta;
+    require(DenseKappaValidator<S>{}.validate(A, negative, beta).status ==
+                CurvatureFeasibility::Infeasible,
+            "negative OTR radial multiplier accepted");
+    rejects([&] { makeKappaCoefficients(A, b, negative, beta); });
+    for (S c : {S(0), S(1) / S(A.cols()), S(.5) * cMax, S(.99) * cMax, cMax,
+                S(1.01) * cMax})
     {
         const Vector<S> kappa = c * eta;
         Matrix<S> residual = H;
         residual.diagonal() -= kappa;
         const auto validation =
             DenseKappaValidator<S>{}.validate(A, kappa, beta);
-        if (c > bound.cMax * S(1.005))
+        if (c > cMax * S(1.005))
         {
             require(validation.status == CurvatureFeasibility::Infeasible &&
-                        minimumEigenvalue(residual) < -psdTolerance(H),
+                        minimumEigenvalue(residual) < -psdTolerance(H) &&
+                        witness.dot(residual * witness) < -psdTolerance(H),
                     "invalid OTR total radial direction accepted");
             rejects([&] { makeKappaCoefficients(A, b, kappa, beta); });
         }
@@ -226,11 +274,83 @@ template <class S> void totalCurvature()
             const auto model = makeKappaCoefficients(A, b, kappa, beta);
             close(model.kappa, kappa, S(0),
                   "OTR boundary silently moved inward");
+            close(model.q, Vector<S>((kappa.array() - beta).matrix()), S(0),
+                  "OTR q must equal kappa minus beta exactly once");
+            if (c < S(.995) * cMax)
+                require(minimumEigenvalue(residual) > 0,
+                        "interior OTR residual must be positive definite");
+            if (c == cMax)
+            {
+                require((residual * witness).stableNorm() <= psdTolerance(H),
+                        "OTR spectral boundary null direction");
+                Eigen::SelfAdjointEigenSolver<Matrix<S>> boundary(residual);
+                require(boundary.info() == Eigen::Success &&
+                            (boundary.eigenvalues().array().abs() <=
+                             psdTolerance(H))
+                                    .count() == boundaryNullity,
+                        "OTR boundary nullity");
+                const Vector<S> doubleRidge = (kappa.array() + beta).matrix();
+                require(DenseKappaValidator<S>{}
+                                .validate(A, doubleRidge, beta)
+                                .status == CurvatureFeasibility::Infeasible,
+                        "adding beta twice must fail at the OTR boundary");
+                rejects(
+                    [&] { makeKappaCoefficients(A, b, doubleRidge, beta); });
+            }
             if (c == 0)
                 require(model.kappa.isZero(S(0)) &&
                             (model.q.array() == -beta).all(),
                         "OTR zero is not BCR kappa=beta");
         }
+    }
+}
+catch (const std::exception &error)
+{
+    throw std::runtime_error(
+        std::string(name) + " (beta=" + std::to_string(beta) +
+        ", precision=" + std::to_string(sizeof(S)) + "): " + error.what());
+}
+
+template <class S> void totalCurvature()
+{
+    for (S beta : {S(.1), S(.7), S(3)})
+    {
+        Matrix<S> single(1, 1);
+        single << 2;
+        totalCurvatureFixture(single, beta, "single", S(1), 1);
+        Matrix<S> orthogonal = Matrix<S>::Zero(2, 2);
+        orthogonal.diagonal() << 2, 3;
+        totalCurvatureFixture(orthogonal, beta, "orthogonal", S(1), 2);
+        const Matrix<S> zero = Matrix<S>::Zero(2, 3);
+        totalCurvatureFixture(zero, beta, "zero", S(1), 3);
+        for (S r : {S(-.6), S(.6)})
+        {
+            Matrix<S> correlated(2, 2);
+            correlated << 1, r, 0, std::sqrt(S(1) - r * r);
+            totalCurvatureFixture(correlated, beta, "correlated",
+                                  (S(1) + beta) / (S(1) + beta + std::abs(r)),
+                                  1);
+        }
+        const Matrix<S> duplicate = Matrix<S>::Ones(1, 2);
+        require(residualD(duplicate).isZero(S(0)),
+                "duplicate Q direction must vanish");
+        totalCurvatureFixture(duplicate, beta, "duplicate",
+                              (S(1) + beta) / (S(2) + beta), 1);
+        const Matrix<S> triplicate = Matrix<S>::Ones(1, 3);
+        totalCurvatureFixture(triplicate, beta, "triplicate",
+                              (S(2) + beta) / (S(3) + beta), 2);
+        Matrix<S> placedZero(1, 2);
+        placedZero << 1, 0;
+        totalCurvatureFixture(placedZero, beta, "zero column", S(1), 2);
+        Matrix<S> mixed(2, 3);
+        mixed << 1, 0, 0, 0, 1, 1;
+        totalCurvatureFixture(mixed, beta, "mixed",
+                              (S(1) + beta) / (S(2) + beta), 1);
+        Matrix<S> wide(2, 3);
+        wide << 1, 0, 1, 0, 1, 1;
+        require(residualD(wide).isZero(S(0)),
+                "redundant Q direction must vanish");
+        totalCurvatureFixture(wide, beta, "wide redundant", S(0), 1);
     }
 }
 // QR support enumeration is independent of production support-refit/BB

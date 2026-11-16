@@ -11,9 +11,25 @@ ctest --test-dir build -C Release -R radial_q --output-on-failure
 
 `q=c*d` uses residual squared column projections from `A`, with admissibility
 `A.transpose()*A-diag(q) >= 0`. In ridge adapters, total curvature is
-`kappa=beta+q`. The distinct OTR test constructs `H=A.transpose()*A+beta*I`
-using an augmented design and tests `kappa=c*eta`; zero total curvature is not
-baseline BCR. Redundant columns can have all residual d zero and all eta positive.
+`kappa=beta+q`. For the distinct full-OTR family, set
+`H=A.transpose()*A+beta*I`, `eta_i=1/(H^{-1})_ii`, and `E=diag(eta)`.
+The tests compute eta through LDLT solves, cross-check it against augmented-design
+SVD residuals, and check the exact-arithmetic bound
+`0 <= c <= 1/lambda_max(sqrt(E)*H^{-1}*sqrt(E))` for `kappa=c*eta`.
+Zero total curvature is not baseline BCR. Redundant columns can have all
+residual d zero and all eta positive.
+
+Full-OTR coverage includes ten designs at beta=0.1, 0.7 and 3, in float and
+double: scalar, nonunit orthogonal, zero, positive/negative correlated,
+duplicate/triplicate, zero-column, mixed and redundant wide matrices.
+Analytic thresholds and independent SVD references check the solve-based
+spectral bound. Interior residuals must be positive definite; exact numerical
+boundary residuals have the expected nullity (including repeated eigenvalues)
+and an explicit null witness. Negative and 1%-above-boundary multipliers are
+rejected; the latter also give a negative Rayleigh witness. Tests preserve
+the requested kappa, verify q=kappa-beta, and reject adding beta twice at the
+boundary. Both Eigen and Gram production builders must return radial atoms
+within the reference bound. These are numerical tests, not interval proofs.
 
 Analytic cases include a single column, nonunit orthogonal columns, positive
 and negative correlations, mixed singular/rectangular blocks, duplicate and

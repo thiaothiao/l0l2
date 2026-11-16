@@ -7,6 +7,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Expanded full-OTR kappa=c*eta regressions across singular, correlated,
+  orthogonal and zero designs, three ridge values and both precisions. Checks
+  cover independent spectral thresholds, boundary nullity/witnesses, invalid
+  multipliers, Eigen/Gram radial atoms and canonical q=kappa-beta semantics.
+
 - Cardinality result `mergedSegments()` postprocessing in C++ and float/double
   Python bindings, combining connected coverage for the same exact support
   while retaining every original scoped proof and preserving unresolved gaps.

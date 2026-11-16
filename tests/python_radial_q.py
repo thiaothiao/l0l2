@@ -115,19 +115,66 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-8
                     np.testing.assert_allclose(weighted.solution.x, x, atol=tolerance)
             checks += 1
 
-    # Independent H solve oracle; residual d vanishes on this redundant design.
-    A = np.array([[1, 0, 1], [0, 1, 1]], dtype=dtype)
-    H = A.astype(np.float64).T@A.astype(np.float64)+beta*np.eye(3)
-    solved = np.linalg.solve(H, np.eye(3))
-    np.testing.assert_allclose(H@solved, np.eye(3), atol=1e-12)
-    eta = 1/np.diag(solved)
-    normalized = np.sqrt(eta)[:, None]*solved*np.sqrt(eta)[None, :]
-    cmax = 1/np.linalg.eigvalsh(normalized)[-1]
-    for c in (0., .5*cmax, cmax, 1.01*cmax):
-        kappa = np.asarray(c*eta, dtype=dtype)
-        validation = cls("DenseKappaValidator")().validate(A, kappa, beta)
-        expected = lm.CurvatureFeasibility.Infeasible if c > 1.005*cmax else lm.CurvatureFeasibility.FeasibleWithinTolerance
-        assert validation.status == expected
-        checks += 1
+    # Full OTR: eta comes from H=Q+beta*I, not the possibly zero Q direction d.
+    fixtures = [
+        ("single", [[2]], 1), ("orthogonal", np.diag([2, 3]), 2),
+        ("zero", np.zeros((2, 3)), 3),
+        ("correlated+", [[1, .6], [0, .8]], 1),
+        ("correlated-", [[1, -.6], [0, .8]], 1),
+        ("duplicate", [[1, 1]], 1), ("triplicate", [[1, 1, 1]], 2),
+        ("zero column", [[1, 0]], 2),
+        ("mixed", [[1, 0, 0], [0, 1, 1]], 1),
+        ("wide redundant", [[1, 0, 1], [0, 1, 1]], 1),
+    ]
+    for ridge in (.1, .7, 3.):
+        beta_h = float(dtype(ridge))
+        for name, data, nullity in fixtures:
+            A = np.asarray(data, dtype=dtype)
+            n = A.shape[1]
+            H = A.astype(np.float64).T@A.astype(np.float64)+beta_h*np.eye(n)
+            solved = np.linalg.solve(H, np.eye(n))
+            np.testing.assert_allclose(H@solved, np.eye(n), atol=1e-12)
+            eta = 1/np.diag(solved)
+            assert np.all(eta > 0), (suffix, name, ridge)
+            roots = np.sqrt(eta)
+            normalized = roots[:, None]*solved*roots[None, :]
+            np.testing.assert_allclose(np.diag(normalized), np.ones(n), atol=1e-12)
+            eigenvalues, vectors = np.linalg.eigh(normalized)
+            cmax = 1/eigenvalues[-1]
+            assert 1/n-1e-12 <= cmax <= 1+1e-12
+            witness = np.linalg.solve(H, roots*vectors[:, -1])
+            witness /= np.linalg.norm(witness)
+            spectral_tol = 128*np.finfo(dtype).eps*n*np.linalg.norm(H)
+            b = np.linspace(-.3, .8, A.shape[0], dtype=dtype)
+            negative = np.asarray(-.01*eta, dtype=dtype)
+            assert cls("DenseKappaValidator")().validate(A, negative, beta_h).status == lm.CurvatureFeasibility.Infeasible
+            rejects(lambda: cls("makeKappaCoefficients")(A, b, negative, beta_h))
+            checks += 1
+            for c in (0., 1/n, .5*cmax, .99*cmax, cmax, 1.01*cmax):
+                kappa = np.asarray(c*eta, dtype=dtype)
+                validation = cls("DenseKappaValidator")().validate(A, kappa, beta_h)
+                residual = H-np.diag(kappa.astype(np.float64))
+                spectrum = np.linalg.eigvalsh(residual)
+                if c > 1.005*cmax:
+                    assert validation.status == lm.CurvatureFeasibility.Infeasible
+                    assert spectrum[0] < -spectral_tol
+                    assert witness@residual@witness < -spectral_tol
+                    rejects(lambda: cls("makeKappaCoefficients")(A, b, kappa, beta_h))
+                else:
+                    assert validation.status == lm.CurvatureFeasibility.FeasibleWithinTolerance, (suffix, name, ridge, c)
+                    model = cls("makeKappaCoefficients")(A, b, kappa, beta_h)
+                    np.testing.assert_array_equal(model.kappa, kappa)
+                    np.testing.assert_array_equal(model.q, kappa-dtype(beta_h))
+                    if c < .995*cmax:
+                        assert spectrum[0] > 0
+                    if c == cmax:
+                        assert np.linalg.norm(residual@witness) <= spectral_tol
+                        assert np.count_nonzero(np.abs(spectrum) <= spectral_tol) == nullity, (suffix, name, ridge)
+                        double_ridge = np.asarray(kappa+dtype(beta_h), dtype=dtype)
+                        assert cls("DenseKappaValidator")().validate(A, double_ridge, beta_h).status == lm.CurvatureFeasibility.Infeasible
+                    if c == 0:
+                        np.testing.assert_array_equal(model.kappa, np.zeros(n))
+                        np.testing.assert_array_equal(model.q, np.full(n, -beta_h, dtype=dtype))
+                checks += 1
 
 print(f"Radial Python domains, weighted bridges and original scaling passed: {checks} float/double cases")
