@@ -170,11 +170,56 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-8
                     if c == cmax:
                         assert np.linalg.norm(residual@witness) <= spectral_tol
                         assert np.count_nonzero(np.abs(spectrum) <= spectral_tol) == nullity, (suffix, name, ridge)
+                        for fraction in (0., .01, .2, 1.):
+                            original = kappa.copy()
+                            shrunk = cls("shrinkTotalCurvature")(kappa, fraction)
+                            np.testing.assert_array_equal(kappa, original)
+                            interior = H-np.diag(shrunk.astype(np.float64))
+                            assert np.linalg.eigvalsh(interior-fraction*H)[0] >= -spectral_tol
+                            if fraction > 0:
+                                assert np.linalg.eigvalsh(interior)[0] > 0
+                            model_shrunk = cls("makeKappaCoefficients")(A, b, shrunk, beta_h)
+                            np.testing.assert_array_equal(model_shrunk.kappa, shrunk)
                         double_ridge = np.asarray(kappa+dtype(beta_h), dtype=dtype)
                         assert cls("DenseKappaValidator")().validate(A, double_ridge, beta_h).status == lm.CurvatureFeasibility.Infeasible
                     if c == 0:
                         np.testing.assert_array_equal(model.kappa, np.zeros(n))
                         np.testing.assert_array_equal(model.q, np.full(n, -beta_h, dtype=dtype))
                 checks += 1
+
+    # Both endpoint families use total shrink; beta and rho remain fixed.
+    A = np.array([[1, 0, 0], [0, 1, 1]], dtype=dtype)
+    b = np.array([.8, -.4], dtype=dtype)
+    beta_ccd, delta_ccd = .7, .6
+    H = A.astype(np.float64).T@A.astype(np.float64)+float(dtype(beta_ccd))*np.eye(3)
+    wbcr = np.array([1+dtype(beta_ccd), dtype(beta_ccd), dtype(beta_ccd)], dtype=dtype)
+    otr = cls("DenseOTRPolytopeBuilder")().build(A, beta=beta_ccd).polytope.radial
+    for endpoint in (wbcr, otr):
+        for fraction in (.01, .2, 1.):
+            kappa = cls("shrinkTotalCurvature")(endpoint, fraction)
+            parameters = cls("DirectQWeightedBCRRegressorParam")(
+                kappa=kappa, beta=beta_ccd, delta=delta_ccd)
+            parameters.absoluteTolerance = tolerance/50
+            parameters.relativeTolerance = tolerance/50
+            point = cls("DirectQWeightedBCRRegressor")(parameters).solve(A, b)
+            assert point.status == lm.CurvatureSolveStatus.Converged
+            np.testing.assert_array_equal(point.coefficients.kappa, kappa)
+            assert np.any(point.coefficients.q < 0)
+            np.testing.assert_allclose(point.evaluation.beta, beta_ccd, atol=tolerance)
+            np.testing.assert_allclose(point.evaluation.rho, beta_ccd*delta_ccd**2, atol=tolerance)
+            if fraction == 1:
+                np.testing.assert_allclose(point.solution.x,
+                                           np.linalg.solve(H, A.T@b), atol=tolerance)
+            checks += 1
+    valid = np.ones(2, dtype=dtype)
+    np.testing.assert_array_equal(cls("shrinkTotalCurvature")(valid),
+                                  cls("shrinkTotalCurvature")(valid, .01))
+    np.testing.assert_array_equal(cls("shrinkTotalCurvature")(valid, 0), valid)
+    np.testing.assert_array_equal(cls("shrinkTotalCurvature")(valid, 1), np.zeros(2))
+    for bad_fraction in (-.1, 1.1, np.nan, np.inf, np.finfo(dtype).eps/8):
+        rejects(lambda: cls("shrinkTotalCurvature")(valid, bad_fraction))
+    for bad_kappa in (np.array([], dtype=dtype), np.array([-1], dtype=dtype),
+                      np.array([np.nan], dtype=dtype), np.array([np.inf], dtype=dtype)):
+        rejects(lambda: cls("shrinkTotalCurvature")(bad_kappa))
 
 print(f"Radial Python domains, weighted bridges and original scaling passed: {checks} float/double cases")

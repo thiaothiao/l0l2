@@ -25,6 +25,40 @@ OTRVertexSolver<double, OTRPathMinimizer<double>> solver;
 auto result = solver.solve(A, b, beta, delta, options);
 ```
 
+For a fixed radial or other feasible endpoint, total-curvature shrink is an
+explicit alternative for CCD conditioning:
+
+```cpp
+const auto interior = shrinkTotalCurvature(kappaEndpoint, 0.01);
+DirectQWeightedBCRRegressor<double>::Param pointOptions;
+pointOptions.kappa = interior;
+pointOptions.beta = beta;
+pointOptions.delta = delta;
+auto point = DirectQWeightedBCRRegressor<double>(pointOptions).solve(A, b);
+auto model = OTRKappaModel<double>{interior}; // Same model for OTRKSI.
+```
+
+`shrinkTotalCurvature(kappa, fraction=0.01)` returns `(1-fraction)*kappa`.
+For a feasible endpoint and `H=A.transpose()*A+beta*I`, exact arithmetic gives
+`H-diag(result) >= fraction*H`. A positive fraction therefore provides a
+positive-definite residual even when Q is singular. This scales the entire
+WBCR endpoint `beta*ones+cMax*d`, including its beta offset, or the entire OTR
+endpoint `cMax*eta`. Construction beta, delta and rho=beta*delta^2 stay fixed.
+The derived q can be negative; pass the result as canonical `kappa`, rather
+than through a nonnegative-q adapter. Total shrink can weaken the relaxation.
+
+Fractions in [0,1] are accepted: zero preserves the endpoint and one returns
+zero total curvature (the ridge relaxation). Positive fractions too small to
+change `1-fraction` in the selected precision are rejected, as are nonfinite,
+negative or empty curvature inputs. Matrix admissibility remains the caller's
+responsibility and is revalidated by the solver. These checks do not turn
+ordinary floating-point arithmetic into a rigorous spectral certificate.
+Exact-zero curvature remains unsupported by positive-delta continuation.
+
+Total shrink is separate from `options.zeta`, which contracts toward
+`beta*ones` within the outer optimization model. Solvers apply total shrink
+only when the caller supplies the resulting fixed curvature.
+
 Typed policies provide the builder, projected update, accuracy schedule and
 tangent bounds. `OTROptimizer` also accepts a complete alternative outer
 algorithm. Each inner adapter owns its workspace. CCD refreshes caches when

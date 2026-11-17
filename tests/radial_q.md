@@ -31,6 +31,14 @@ the requested kappa, verify q=kappa-beta, and reject adding beta twice at the
 boundary. Both Eigen and Gram production builders must return radial atoms
 within the reference bound. These are numerical tests, not interval proofs.
 
+Total-curvature shrink checks use `shrinkTotalCurvature(kappa, fraction)` at
+fractions 0, 0.01, 0.2 and 1, including the floor
+`H-diag(shrunk) >= fraction*H` at every radial boundary. Full-rank and singular
+fixtures compare canonical CCD against continuation for both WBCR and OTR
+endpoint families, verify fixed beta/rho and negative derived q, and compare
+zero total curvature against an independent ridge solve. Invalid components,
+fractions and unrepresentably small positive fractions must be rejected.
+
 Analytic cases include a single column, nonunit orthogonal columns, positive
 and negative correlations, mixed singular/rectangular blocks, duplicate and
 zero columns, a fully redundant wide design and an incompatible arbitrary

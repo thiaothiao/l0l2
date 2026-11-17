@@ -42,6 +42,8 @@ Weighted/OTR branch-and-bound also supports an optional
 through a separate candidate-only channel.
 The [radial curvature fixture guide](../tests/radial_q.md) describes independent
 q=c*d and total-kappa spectral/domain, CCD, continuation and node regressions.
+The [OTR guide](../l0l2/leastsquares/otr.md) also covers explicit
+`shrinkTotalCurvature` for fixed-curvature CCD and canonical continuation.
 
 ## Generate and validate
 

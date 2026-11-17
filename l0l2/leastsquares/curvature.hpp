@@ -297,6 +297,44 @@ namespace l0l2::linearmodel::leastsquares
             result.dataIdentity = curvatureIdentity(result.dataIdentity, value);
         return result;
     }
+    /** @brief Explicitly shrink total curvature toward zero for an interior
+     * model.
+     *
+     * For a feasible input and H=A^T*A+beta*I positive definite, exact
+     * arithmetic gives H-diag(result) >= fraction*H. Beta, delta and rho are
+     * not changed. This scales the entire kappa, including any beta offset; the
+     * derived q=result-beta can be negative and requires the canonical kappa
+     * interface. This helper checks components and controls, not matrix
+     * admissibility. Revalidate the result with makeKappaCoefficients for the
+     * actual design. Ordinary floating-point arithmetic does not provide a
+     * spectral certificate.
+     * @param kappa Nonempty finite nonnegative total curvature, already
+     * feasible.
+     * @param fraction Removed fraction in [0,1]; zero preserves the input and
+     * one returns zero curvature. Positive fractions must change 1-fraction in
+     * Scalar.
+     * @return Owned total curvature (1-fraction)*kappa without modifying the
+     * input.
+     * @throws std::invalid_argument If components or the shrink fraction are
+     * invalid.
+     * @tparam Scalar Floating-point data type.
+     */
+    template <std::floating_point Scalar>
+    Vector<Scalar> shrinkTotalCurvature(const Vector<Scalar> &kappa,
+                                        Scalar fraction = Scalar(.01))
+    {
+        if (!kappa.size() || !kappa.allFinite() || (kappa.array() < 0).any() ||
+            !std::isfinite(fraction) || fraction < 0 || fraction > 1)
+            throw std::invalid_argument(
+                "total curvature must be finite and nonnegative; shrink "
+                "fraction must be in [0,1]");
+        const Scalar retained = Scalar(1) - fraction;
+        if (fraction > 0 && retained == Scalar(1))
+            throw std::invalid_argument(
+                "shrink fraction is too small for the scalar precision");
+        return retained * kappa;
+    }
+
     /** @brief Validate an actual OTR curvature vector without imposing q>=0.
      * @param data Original or centered design.
      * @param targets Corresponding targets.

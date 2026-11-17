@@ -149,6 +149,11 @@ namespace l0l2::python
             },
             py::arg("data"), py::arg("targets"), py::arg("kappa"),
             py::arg("beta") = Scalar(1), py::arg("validator") = KValidator{});
+        module.def(("shrinkTotalCurvature" + suffix).c_str(),
+                   [](Vector<Scalar> kappa, Scalar fraction) {
+                       return ls::shrinkTotalCurvature(kappa, fraction);
+                   },
+                   py::arg("kappa"), py::arg("fraction") = Scalar(.01));
         module.def(("evaluateCurvature" + suffix).c_str(),
                    [](Matrix<Scalar> A, Vector<Scalar> b,
                       ls::PathCoefficients<Scalar> c,

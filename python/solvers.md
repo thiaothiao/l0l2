@@ -214,6 +214,15 @@ does not change it into a WBCR-only full-domain optimizer.
 
 `DenseOTRPolytopeBuilder` exposes actual vertices, implicit maps/adjoints,
 conditioning, spectral diagnostics and numerical feasibility evidence.
+For an explicit interior fixed-curvature model, use
+`interior = lm.shrinkTotalCurvatured(kappa, fraction=0.01)` (or the `f` variant)
+and pass `kappa=interior` to canonical CCD/OTR path parameters. This scales the
+entire total curvature, including any beta offset; beta, delta and rho stay
+fixed. Derived q may be negative. The helper accepts fractions in [0,1], with
+zero preserving the input and one returning the ridge relaxation's zero
+curvature. It validates scalar inputs, while solvers revalidate matrix
+admissibility. See the [OTR guide](../l0l2/leastsquares/otr.md) for the spectral
+margin and the distinction from outer `zeta` contraction.
 For Algorithm 2's rescaled Gram alternative, set
 `options.spectralMethod = lm.OTRSpectralMethod.GramIteration` and
 `options.gramIterations = 8` before constructing the optimizer. These options

@@ -7,6 +7,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Explicit total-curvature shrink helper in C++ and float/double Python,
+  with spectral-margin, canonical CCD/path, ridge endpoint and input-validation
+  regressions. The example accepts an optional shrink fraction (default 0.01)
+  and compares matching shrunken WBCR CCD/path models and shrunken OTR CCD.
+
 - Expanded full-OTR kappa=c*eta regressions across singular, correlated,
   orthogonal and zero designs, three ridge values and both precisions. Checks
   cover independent spectral thresholds, boundary nullity/witnesses, invalid

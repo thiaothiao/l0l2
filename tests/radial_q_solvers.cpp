@@ -289,6 +289,25 @@ try
                              psdTolerance(H))
                                     .count() == boundaryNullity,
                         "OTR boundary nullity");
+                for (S fraction : {S(0), S(.01), S(.2), S(1)})
+                {
+                    const Vector<S> shrunk =
+                        shrinkTotalCurvature(kappa, fraction);
+                    Matrix<S> interior = H;
+                    interior.diagonal() -= shrunk;
+                    require(
+                        minimumEigenvalue(Matrix<S>(interior - fraction * H)) >=
+                            -psdTolerance(H),
+                        "total shrink must retain at least fraction times H");
+                    if (fraction > 0)
+                        require(minimumEigenvalue(interior) > 0,
+                                "positive total shrink must produce positive "
+                                "curvature");
+                    const auto interiorModel =
+                        makeKappaCoefficients(A, b, shrunk, beta);
+                    close(interiorModel.kappa, shrunk, S(0),
+                          "shrunk model changed kappa");
+                }
                 const Vector<S> doubleRidge = (kappa.array() + beta).matrix();
                 require(DenseKappaValidator<S>{}
                                 .validate(A, doubleRidge, beta)
@@ -352,6 +371,96 @@ template <class S> void totalCurvature()
                 "redundant Q direction must vanish");
         totalCurvatureFixture(wide, beta, "wide redundant", S(0), 1);
     }
+}
+template <class S> void shrunkCCD()
+{
+    using CCD = DirectQWeightedBCRRegressor<S>;
+    const S beta = S(.7), delta = S(.6), rho = beta * delta * delta;
+    const S tol = std::is_same_v<S, float> ? S(5e-4) : S(2e-8);
+    for (bool singular : {false, true})
+    {
+        Matrix<S> A(2, singular ? 3 : 2);
+        if (singular)
+            A << 1, 0, 0, 0, 1, 1;
+        else
+            A << 2, S(.5), 0, std::sqrt(S(.75));
+        const Vector<S> b = (Vector<S>(2) << S(.8), S(-.4)).finished();
+        Matrix<S> H = A.transpose() * A;
+        H.diagonal().array() += beta;
+        const Vector<S> d = residualD(A);
+        const auto radial = radialBound(A, d);
+        require(radial.status == Status::FiniteBound, "WBCR shrink reference");
+        const Vector<S> wbcr = (beta + radial.cMax * d.array()).matrix();
+        const auto built = DenseOTRPolytopeBuilder<S>{}.build({A, beta});
+        require(built.status == OTRBuildStatus::Built, "OTR shrink reference");
+        for (const Vector<S> &endpoint : {wbcr, built.polytope.radial})
+            for (S fraction : {S(.01), S(.2), S(1)})
+            {
+                const Vector<S> kappa =
+                    shrinkTotalCurvature(endpoint, fraction);
+                typename CCD::Param options;
+                options.beta = beta;
+                options.delta = delta;
+                options.kappa = kappa;
+                options.absoluteTolerance = options.relativeTolerance =
+                    tol / S(50);
+                const auto point = CCD(options).solve(A, b);
+                require(point.status == CCD::Status::Converged,
+                        "shrunk CCD convergence");
+                close(point.coefficients.kappa, kappa, S(0),
+                      "CCD altered shrunk kappa");
+                close(point.evaluation.beta, beta, S(0),
+                      "shrink changed construction beta");
+                close(point.evaluation.rho, rho, tol,
+                      "shrink changed original rho");
+                close(point.evaluation.relaxationPrimal,
+                      objective(A, b, point.solution.x, kappa, beta, rho), tol,
+                      "shrunk CCD independent objective");
+                if (singular)
+                    require((point.coefficients.q.array() < 0).any(),
+                            "total shrink must allow negative derived q");
+                if (fraction == 1)
+                {
+                    const Vector<S> ridge = H.ldlt().solve(A.transpose() * b);
+                    close(point.solution.x, ridge, tol,
+                          "zero total curvature ridge solution");
+                }
+                else
+                {
+                    typename OTRKSI<S>::Param pathOptions;
+                    pathOptions.beta = beta;
+                    pathOptions.delta = delta;
+                    pathOptions.tolerance = tol / S(20);
+                    pathOptions.relocation = PathRelocation::Exhaustive;
+                    const auto path =
+                        OTRKSI<S>(pathOptions, OTRKappaModel<S>{kappa})
+                            .fit(A, b);
+                    const auto query = path.solutionAt(delta);
+                    require(query.has_value(),
+                            "shrunk canonical path target missing");
+                    close(objective(A, b, query->x, kappa, beta, rho),
+                          point.evaluation.relaxationPrimal, tol,
+                          "shrunk CCD versus canonical continuation objective");
+                }
+            }
+    }
+    const Vector<S> valid = Vector<S>::Ones(2);
+    close(shrinkTotalCurvature(valid, S(0)), valid, S(0),
+          "zero fraction changed input");
+    require(shrinkTotalCurvature(valid, S(1)).isZero(S(0)),
+            "unit fraction must return zero");
+    for (S invalid : {S(-.1), S(1.1), std::numeric_limits<S>::infinity(),
+                      std::numeric_limits<S>::quiet_NaN(),
+                      std::numeric_limits<S>::epsilon() / S(8)})
+        rejects([&] { shrinkTotalCurvature(valid, invalid); });
+    rejects([&] { shrinkTotalCurvature(Vector<S>{}); });
+    Vector<S> invalid = valid;
+    invalid[0] = -1;
+    rejects([&] { shrinkTotalCurvature(invalid); });
+    invalid[0] = std::numeric_limits<S>::quiet_NaN();
+    rejects([&] { shrinkTotalCurvature(invalid); });
+    invalid[0] = std::numeric_limits<S>::infinity();
+    rejects([&] { shrinkTotalCurvature(invalid); });
 }
 // QR support enumeration is independent of production support-refit/BB
 // utilities.
@@ -528,6 +637,8 @@ int main()
         pointAndPath<double>();
         totalCurvature<float>();
         totalCurvature<double>();
+        shrunkCCD<float>();
+        shrunkCCD<double>();
         nodes<float>();
         nodes<double>();
         std::cout << "Radial CCD/path/OTR/partition/BB fixtures passed "
