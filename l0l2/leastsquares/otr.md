@@ -1,5 +1,57 @@
 # OTR curvature optimization
 
+## Optimized saddle continuation
+
+Include `l0l2/leastsquares/otrcontinuation.hpp` or `l0l2/core.hpp`.
+`OTRContinuation<Scalar>` continues both x and total curvature across delta over
+the full shrunken domain `kappa >= 0`,
+`(1-epsilon)*H-diag(kappa) >= 0`, with `H=A.transpose()*A+beta*I`.
+Its default shrink is `epsilon=0.01`; beta and rho=beta*delta^2 retain their
+original meaning. Negative components of q=kappa-beta are allowed and never
+clamped. This differs from `OTRKSI`, which continues a fixed curvature, and from
+the existing vertex-hull optimizer below.
+
+```cpp
+OTRContinuationOptions<double> options;
+options.beta = 0.7;
+options.epsilon = 0.01;
+options.strategy = Strategy::SequentialFromL2Solution;
+OTRContinuation<double> solver(options);
+auto path = solver.fit(A, b, 0.6);
+if (path.status == OTRContinuationStatus::Converged) {
+    const auto& point = path.points.back(); // delta is exactly 0.6
+    const auto& x = point.inner.point.x;
+    const auto& q = point.inner.coefficients.q; // may be negative
+    auto next = solver.fit(A, b, 0.7, &point);
+}
+```
+
+Use `SequentialFromZeroSolution` to start at a safe zero threshold and decrease
+delta. A supplied sample overrides the starting strategy: its delta and kappa
+are checked against the current data and domain, and the starting saddle is
+recomputed. Boundary starts are explicitly moved into the barrier interior for
+correction. Inputs are already centered if an intercept is desired.
+
+This serial implementation uses adaptive delta steps and a decreasing log-barrier
+Newton corrector. It reuses the outer Gram matrix and the canonical inner
+oracle's workspace/primal warm starts. The default inner solver is CCD; it
+rebuilds curvature-dependent numerical caches. The algorithm is dense and is
+not a matrix-free solution to the wide-design Gram-matrix TODO.
+
+Accepted samples meet an absolute-plus-relative numerical saddle gap. The gap
+includes the inner Fenchel gap, barrier complementarity and a box-weighted
+stationarity residual over the entire shrunken domain. All estimates are
+floating-point evidence: `mathematicallyCertified` is false. The barrier
+approximates zero-curvature and PSD boundary optima from the interior.
+
+`WorkLimit`, `InnerWorkLimit`, `LineSearchFailed`, `StepLimit` and
+`NumericalFailure` distinguish unsuccessful computations. A failed correction
+is retained as `lastAttempt`; it never replaces an accepted sample. The path
+contains numerical samples, not exact affine segments, and implies no exact
+interpolation between them. Computation stops at the requested delta.
+
+## Vertex-hull point optimization
+
 Include `l0l2/leastsquares/otrsaddle.hpp` (also exposed by `l0l2/core.hpp`).
 Canonical curvature is `kappa >= 0`, with `H - diag(kappa)` positive semidefinite
 and `H = A.transpose()*A + beta*I`. The derived `q = kappa - beta` can be negative;
@@ -109,9 +161,10 @@ outside the contraction.
 
 CCD handles exact zero curvature explicitly. At `delta == 0` both inner
 adapters use ridge. Continuation with zero curvature at positive delta returns
-`UnsupportedBoundaryPath`; exact-zero continuation regimes and a full-domain
-SDP optimizer are not implemented. Ill-conditioned domain construction can
-return `NumericalFailure` rather than claim feasibility.
+`UnsupportedBoundaryPath`; exact-zero fixed-curvature continuation regimes
+remain unimplemented. Optimized saddle continuation instead approaches these
+curvature boundaries from the barrier interior. Ill-conditioned domain
+construction can return `NumericalFailure` rather than claim feasibility.
 
 `tests/otr.cpp` checks canonical boundary kernels, H-based vertices, implicit
 maps, bound scopes, contraction loss, independent scalar optima and CCD/path

@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Serial optimized OTR continuation over the full shrunken PSD curvature
+  domain, with ridge/zero starts, saved-sample continuation, adaptive delta
+  steps, canonical negative-q support, explicit incomplete statuses and
+  numerical saddle-gap checks. Includes float/double Python bindings and
+  analytic, singular, mixed-sign and CCD-frontier regressions.
+
 - Explicit total-curvature shrink helper in C++ and float/double Python,
   with spectral-margin, canonical CCD/path, ridge endpoint and input-validation
   regressions. The example accepts an optional shrink fraction (default 0.01)

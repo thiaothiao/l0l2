@@ -13,6 +13,7 @@ Python names use `f` and `d` suffixes for float and double precision.
 | Fixed-anchor continuation | `BCRNEW` | [Path queries, stopping modes and statuses](../l0l2/leastsquares/linear/bcrnew.md) |
 | Canonical and weighted continuation | `BCRKSI`, `WBCRKSI`, `WBCRKSIQ` | [KSI](../l0l2/leastsquares/linear/ksi.md), [direct-q extension](../l0l2/leastsquares/linear/ksi_q.md) |
 | OTR relaxation and outer optimization | `OTRKSI` and OTR saddle/vertex policies | [OTR guide](../l0l2/leastsquares/otr.md) |
+| Optimized OTR continuation | `OTRContinuation` over the full shrunken curvature domain, including negative q | [OTR continuation](../l0l2/leastsquares/otr.md#optimized-saddle-continuation) |
 | Spectral upper estimates | `gramSpectralNormUpperBound`, optional OTR Gram iteration | `l0l2/leastsquares/spectral.hpp`; [spectral semantics](../l0l2/leastsquares/otr.md) |
 | Global sparse optimization | Branch-and-bound engine and compatibility solver | [Bounds, certificates and search](../l0l2/leastsquares/branchandbound/branchandbound.md) |
 | Original cardinality full path | `CardinalityPath`, exact rho geometry, optional completion, sequential/pool execution, merged coverage view | [Cardinality state, certificates and restart](../l0l2/leastsquares/cardinality/README.md) |

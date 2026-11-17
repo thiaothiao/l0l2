@@ -16,6 +16,7 @@ and names remain available.
 | Legacy weighted continuation | `WBCRKSI(weights, param)` |
 | Direct-q continuation | `WBCRKSIQ(q, param)` |
 | Canonical OTR continuation | `OTRKSI(kappa, param)` |
+| Optimized OTR saddle continuation | `OTRContinuation(param)`, `OTRContinuationOptions` |
 | OTR vertex-hull optimization | `OTROptimizer`, alias `OTRVertexSolver`, with `OTROptions` |
 | Composed BCR/WBCR/OTR branch and bound | `BranchAndBound`, `BBOptions` |
 | Exact original cardinality full path | `CardinalityPath`, `CardinalityPathOptions` |
@@ -35,6 +36,32 @@ after construction does not reconfigure an existing solver; set its `param` or
 `options` explicitly between calls. Result arrays and nested solution vectors
 are returned as independent copies, so editing them cannot invalidate stored
 diagnostics. Optional values map to `None`. Legacy method behavior is preserved.
+
+## Optimized OTR continuation
+
+```python
+options = lm.OTRContinuationOptionsd()
+options.beta = 0.7
+options.epsilon = 0.01
+solver = lm.OTRContinuationd(options)
+path = solver.fit(A, b, delta=0.6)
+if path.status == lm.OTRContinuationStatus.Converged:
+    point = path.points[-1]
+    x = point.inner.point.x
+    q = point.inner.coefficients.q  # negative values are permitted
+    next_path = solver.fit(A, b, delta=0.7, start=point)
+```
+
+The same API is available with `f` suffixes. Set
+`options.strategy = lm.Strategy.SequentialFromZeroSolution` to decrease delta
+from a safe zero endpoint; the default increases from ridge. A saved start is
+revalidated and corrected against the current problem. Options are copied at
+construction. Calls own input snapshots and release the GIL; returned arrays
+are independent copies. The domain is the full shrunken spectrahedron, not
+the older vertex hull. Samples are numerical saddle approximations with gap
+diagnostics; they do not imply exact interpolation. See the
+[OTR guide](../l0l2/leastsquares/otr.md#optimized-saddle-continuation) for
+work/failure statuses, barrier approximation and dense-memory limitations.
 
 ## Exact original cardinality paths
 

@@ -5,6 +5,7 @@
 #pragma once
 #include "solver_models.hpp"
 #include "spca.hpp"
+#include <l0l2/leastsquares/otrcontinuation.hpp>
 #include <l0l2/leastsquares/otrsaddle.hpp>
 
 namespace l0l2::python
@@ -253,5 +254,71 @@ namespace l0l2::python
         module.def(("otrThresholdsFromCurvature" + suffix).c_str(),
                    &ls::otrThresholdsFromCurvature<Scalar>, py::arg("kappa"),
                    py::arg("beta"), py::arg("delta"));
+        if (!py::hasattr(module, "OTRContinuationStatus"))
+        {
+            using Status = ls::OTRContinuationStatus;
+            py::enum_<Status>(module, "OTRContinuationStatus")
+                .value("Converged", Status::Converged)
+                .value("WorkLimit", Status::WorkLimit)
+                .value("InnerWorkLimit", Status::InnerWorkLimit)
+                .value("StepLimit", Status::StepLimit)
+                .value("LineSearchFailed", Status::LineSearchFailed)
+                .value("NumericalFailure", Status::NumericalFailure);
+        }
+        using ContinuationOptions = ls::OTRContinuationOptions<Scalar>;
+        py::class_<ContinuationOptions>(
+            module, ("OTRContinuationOptions" + suffix).c_str())
+            .def(py::init<>())
+            .def_readwrite("beta", &ContinuationOptions::beta)
+            .def_readwrite("epsilon", &ContinuationOptions::epsilon)
+            .def_readwrite("tolerance", &ContinuationOptions::tolerance)
+            .def_readwrite("innerTolerance",
+                           &ContinuationOptions::innerTolerance)
+            .def_readwrite("initialStep", &ContinuationOptions::initialStep)
+            .def_readwrite("minimumStep", &ContinuationOptions::minimumStep)
+            .def_readwrite("maximumCorrections",
+                           &ContinuationOptions::maximumCorrections)
+            .def_readwrite("maximumLineSearch",
+                           &ContinuationOptions::maximumLineSearch)
+            .def_readwrite("maximumInnerWork",
+                           &ContinuationOptions::maximumInnerWork)
+            .def_readwrite("maximumPoints", &ContinuationOptions::maximumPoints)
+            .def_readwrite("strategy", &ContinuationOptions::strategy);
+        using ContinuationPoint = ls::OTRContinuationPoint<Scalar>;
+        auto point = py::class_<ContinuationPoint>(
+            module, ("OTRContinuationPoint" + suffix).c_str());
+        point.def_readonly("delta", &ContinuationPoint::delta)
+            .def_readonly("status", &ContinuationPoint::status)
+            .def_readonly("lower", &ContinuationPoint::lower)
+            .def_readonly("upper", &ContinuationPoint::upper)
+            .def_readonly("gap", &ContinuationPoint::gap)
+            .def_readonly("barrier", &ContinuationPoint::barrier)
+            .def_readonly("outerResidual", &ContinuationPoint::outerResidual)
+            .def_readonly("corrections", &ContinuationPoint::corrections)
+            .def_readonly("innerWork", &ContinuationPoint::innerWork);
+        ownedField(point, "inner", &ContinuationPoint::inner);
+        using ContinuationResult = ls::OTRContinuationResult<Scalar>;
+        auto path = py::class_<ContinuationResult>(
+            module, ("OTRContinuationResult" + suffix).c_str());
+        path.def_readonly("status", &ContinuationResult::status)
+            .def_readonly("rejectedSteps", &ContinuationResult::rejectedSteps)
+            .def_readonly("mathematicallyCertified",
+                          &ContinuationResult::mathematicallyCertified);
+        ownedField(path, "points", &ContinuationResult::points);
+        ownedField(path, "lastAttempt", &ContinuationResult::lastAttempt);
+        using Continuation = ls::OTRContinuation<Scalar>;
+        py::class_<Continuation>(module, ("OTRContinuation" + suffix).c_str())
+            .def(py::init<ContinuationOptions>(),
+                 py::arg("param") = ContinuationOptions{})
+            .def(
+                "fit",
+                [](const Continuation &solver, Matrix<Scalar> A,
+                   Vector<Scalar> b, Scalar delta,
+                   std::optional<ContinuationPoint> start) {
+                    py::gil_scoped_release release;
+                    return solver.fit(A, b, delta, start ? &*start : nullptr);
+                },
+                py::arg("data"), py::arg("targets"), py::arg("delta"),
+                py::arg("start") = py::none());
     }
 } // namespace l0l2::python
