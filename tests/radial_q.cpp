@@ -1,4 +1,5 @@
 #include "radial_reference.hpp"
+#include <l0l2/leastsquares/curvatureradial.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
 #include <random>
 using namespace radial_test;
@@ -21,6 +22,7 @@ try
         if (expected[j] == 0)
             require(d[j] == 0, name + " analytic zero residual");
     const auto bound = radialBound(A, d);
+    const S productionMax = computeProjectedCMax(A, d);
     const Vector<S> b = Vector<S>::Zero(A.rows());
     const auto geometry =
         LegacyCurvatureSelector<S>{
@@ -33,6 +35,8 @@ try
     {
         require(bound.status == Status::ZeroDirection,
                 name + " zero direction status");
+        require(std::isinf(productionMax) && productionMax > 0,
+                name + " zero direction must be unbounded");
         for (S c : multipliers(bound, A.cols()))
         {
             const Vector<S> q = c * d; // Always finite c; never infinity*zero.
@@ -45,6 +49,11 @@ try
     }
     require(bound.status == Status::FiniteBound, name + " finite radial bound");
     close(bound.cMax, cMax, tol, name + " analytic multiplier");
+    close(productionMax, cMax, tol, name + " production multiplier");
+    close(computeProjectedCMax(A, computeProjectedCurvature(A)), cMax, tol,
+          name + " public geometry and multiplier");
+    close(computeProjectedCMax(A, Vector<S>(S(2) * d)), cMax / S(2), tol,
+          name + " direction scaling");
     close(S(bound.normalized.trace()), S(bound.active.size()), tol,
           name + " normalized trace");
     for (Index i = 0; i < bound.normalized.rows(); ++i)
@@ -188,6 +197,67 @@ template <class S> void analytic()
                                   Vector<S>::Constant(1, -.1).eval(), S(1));
     });
 }
+
+template <class S> void publicMultiplierInputs()
+{
+    const Matrix<S> identity = Matrix<S>::Identity(2, 2);
+    const Vector<S> ones = Vector<S>::Ones(2);
+    const Vector<S> zeros = Vector<S>::Zero(2);
+    require(computeProjectedCMax(Matrix<S>(Matrix<S>::Ones(1, 2)), ones) == 0,
+            "duplicate columns must not use a pseudoinverse-only bound");
+    require(computeProjectedCMax(Matrix<S>(Matrix<S>::Zero(2, 2)), ones) == 0,
+            "positive direction on zero design must have zero maximum");
+    require(std::isinf(computeProjectedCMax(identity, zeros)),
+            "zero projected direction must be unbounded");
+    require(std::isinf(computeRidgeCMax(identity, zeros, S(.7))),
+            "zero ridge direction must be unbounded");
+    Matrix<S> near = identity;
+    near(1, 1) = S(2) * rankTolerance(near);
+    rejects([&] { computeProjectedCMax(near, ones); });
+    for (const Vector<S> &invalid : std::vector<Vector<S>>{
+             Vector<S>{}, Vector<S>::Ones(3), Vector<S>::Constant(2, S(-1)),
+             Vector<S>::Constant(2, std::numeric_limits<S>::quiet_NaN()),
+             Vector<S>::Constant(2, std::numeric_limits<S>::infinity())})
+    {
+        rejects([&] { computeProjectedCMax(identity, invalid); });
+        rejects([&] { computeRidgeCMax(identity, invalid, S(.7)); });
+    }
+    for (S beta : {S(0), S(-1), std::numeric_limits<S>::quiet_NaN(),
+                   std::numeric_limits<S>::infinity()})
+        rejects([&] { computeRidgeCMax(identity, ones, beta); });
+    for (Matrix<S> invalid :
+         {Matrix<S>(0, 2), Matrix<S>(2, 0),
+          Matrix<S>::Constant(2, 2, std::numeric_limits<S>::quiet_NaN())
+              .eval()})
+    {
+        rejects([&] { computeProjectedCMax(invalid, ones); });
+        rejects([&] { computeRidgeCMax(invalid, ones, S(.7)); });
+    }
+    for (S value : {S(0), S(-1)})
+    {
+        const Matrix<S> hessian = value * identity;
+        const Eigen::LDLT<Matrix<S>> factor(hessian);
+        rejects([&] { computeRidgeCMax(factor, ones); });
+    }
+    Matrix<S> shifted(4, 2);
+    shifted << 3, -2, 4, -2, 3, -1, 2, -3;
+    Matrix<S> centered = shifted.rowwise() - shifted.colwise().mean();
+    const Matrix<S> original = shifted;
+    const Vector<S> originalOnes = ones;
+    const auto bound = radialBound(centered, ones);
+    close(computeProjectedCMax(shifted, ones, true), bound.cMax, tolerance<S>(),
+          "centered projected multiplier");
+    const S beta = S(.7);
+    Matrix<S> augmented = Matrix<S>::Zero(centered.rows() + 2, 2);
+    augmented.topRows(centered.rows()) = centered;
+    augmented.bottomRows(2).diagonal().setConstant(std::sqrt(beta));
+    const auto ridgeReference = radialBound(augmented, ones);
+    close(computeRidgeCMax(shifted, ones, beta, true), ridgeReference.cMax,
+          tolerance<S>(), "centered ridge multiplier");
+    require((shifted.array() == original.array()).all() &&
+                (ones.array() == originalOnes.array()).all(),
+            "radial helpers modified an input");
+}
 template <class S> void invariance()
 {
     std::mt19937 rng(41027);
@@ -236,6 +306,9 @@ template <class S> void invariance()
                         "controlled transformed rank");
                 close(transformed.cMax, base.cMax, S(4) * tolerance<S>(),
                       "invariant radial maximum");
+                close(computeProjectedCMax(transforms[k], actual), base.cMax,
+                      S(4) * tolerance<S>(),
+                      "production invariant radial maximum");
             }
         }
 }
@@ -245,6 +318,8 @@ int main()
     {
         analytic<float>();
         analytic<double>();
+        publicMultiplierInputs<float>();
+        publicMultiplierInputs<double>();
         invariance<float>();
         invariance<double>();
         std::cout << "Radial q analytic/SVD/PSD and metamorphic fixtures "

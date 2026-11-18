@@ -6,6 +6,7 @@
 #include "partition_binding_utils.hpp"
 #include "solver_models.hpp"
 #include <l0l2/leastsquares/curvaturebounds.hpp>
+#include <l0l2/leastsquares/curvatureradial.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 
@@ -163,6 +164,22 @@ namespace l0l2::python
                 return ls::computeRidgeCurvature(data, beta, withIntercept);
             },
             py::arg("data"), py::arg("beta"), py::arg("withIntercept") = false);
+        module.def(
+            ("computeProjectedCMax" + suffix).c_str(),
+            [](Matrix<Scalar> data, Vector<Scalar> d, bool withIntercept) {
+                py::gil_scoped_release release;
+                return ls::computeProjectedCMax(data, d, withIntercept);
+            },
+            py::arg("data"), py::arg("d"), py::arg("withIntercept") = false);
+        module.def(("computeRidgeCMax" + suffix).c_str(),
+                   [](Matrix<Scalar> data, Vector<Scalar> eta, Scalar beta,
+                      bool withIntercept) {
+                       py::gil_scoped_release release;
+                       return ls::computeRidgeCMax(data, eta, beta,
+                                                   withIntercept);
+                   },
+                   py::arg("data"), py::arg("eta"), py::arg("beta"),
+                   py::arg("withIntercept") = false);
         module.def(("shrinkTotalCurvature" + suffix).c_str(),
                    [](Vector<Scalar> kappa, Scalar fraction) {
                        return ls::shrinkTotalCurvature(kappa, fraction);

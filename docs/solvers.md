@@ -45,7 +45,8 @@ The [radial curvature fixture guide](../tests/radial_q.md) describes independent
 q=c*d and total-kappa spectral/domain, CCD, continuation and node regressions.
 The [OTR guide](../l0l2/leastsquares/otr.md) also covers shared
 `computeProjectedCurvature` (d), `computeRidgeCurvature` (eta, including LDLT
-reuse), and explicit `shrinkTotalCurvature` for fixed-curvature CCD and
+reuse), `computeProjectedCMax` and `computeRidgeCMax` radial multipliers, and
+explicit `shrinkTotalCurvature` for fixed-curvature CCD and
 canonical continuation.
 
 ## Generate and validate

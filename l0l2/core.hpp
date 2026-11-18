@@ -6,6 +6,7 @@
 
 #include <l0l2/leastsquares/branchandbound/solver.hpp>
 #include <l0l2/leastsquares/curvaturebounds.hpp>
+#include <l0l2/leastsquares/curvatureradial.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/elasticnet.hpp>

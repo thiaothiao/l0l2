@@ -1,5 +1,6 @@
 #include "radial_reference.hpp"
 #include <l0l2/leastsquares/branchandbound/engine.hpp>
+#include <l0l2/leastsquares/curvatureradial.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
 #include <l0l2/leastsquares/linear/ksi.hpp>
 #include <l0l2/leastsquares/partitioned.hpp>
@@ -228,6 +229,12 @@ try
     require(bound.status == Status::FiniteBound,
             "ridge radial reference failed");
     close(bound.cMax, cMax, tol, "OTR spectral threshold versus SVD");
+    close(computeRidgeCMax(factor, eta), bound.cMax, tol,
+          "public OTR multiplier versus augmented SVD");
+    close(computeRidgeCMax(A, eta, beta), bound.cMax, tol,
+          "raw-data OTR multiplier versus augmented SVD");
+    close(computeRidgeCMax(factor, Vector<S>(S(2) * eta)), cMax / S(2), tol,
+          "OTR multiplier direction scaling");
     for (auto method :
          {OTRSpectralMethod::Eigen, OTRSpectralMethod::GramIteration})
     {

@@ -252,6 +252,17 @@ coordinate intercepts generally require admissible weights or radial scaling
 before they define a simultaneously feasible curvature. The native C++ eta
 helper additionally accepts a precomputed LDLT to reuse an existing factor.
 
+`lm.computeProjectedCMaxd(A, d, withIntercept=False)` estimates the largest
+multiplier with `A.T@A-c*diag(d)` positive semidefinite. It supports singular
+designs using the SVD range without forming a Gram matrix; incompatible
+directions return zero, while uncertain rank decisions raise `RuntimeError`.
+`lm.computeRidgeCMaxd(A, eta, beta, withIntercept=False)` estimates the largest
+multiplier with `A.T@A+beta*I-c*diag(eta)` positive semidefinite. Both also have
+`f` variants. Use the same centering flag as for d/eta. Zero directions return
+positive infinity and have zero endpoints: avoid multiplying infinity by zero.
+These numerical frontier estimates do not apply shrink or certify feasibility.
+The native ridge helper additionally accepts an existing LDLT factorization.
+
 For an explicit interior fixed-curvature model, use
 `interior = lm.shrinkTotalCurvatured(kappa, fraction=0.01)` (or the `f` variant)
 and pass `kappa=interior` to canonical CCD/OTR path parameters. This scales the

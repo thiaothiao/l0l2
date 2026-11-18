@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Public projected and ridge radial multiplier helpers, including singular
+  range checks, explicit rank uncertainty and zero/unbounded-direction
+  semantics. Both examples reuse them and no longer import test oracles; the
+  ridge overload preserves LDLT reuse. Includes float/double Python bindings
+  and analytic, spectral, centering and input-validation regressions.
+
 - Shared projected-curvature d and ridge-coordinate eta helpers in C++ and
   float/double Python, with optional feature centering and an existing-LDLT
   overload for eta. Both examples reuse these helpers; weighted BCR shares the

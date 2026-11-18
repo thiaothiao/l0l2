@@ -41,10 +41,29 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-8
                 expected_d.append(np.linalg.norm(design[:, j] - others @ coefficients)**2)
             hessian = design.T @ design + .7*np.eye(design.shape[1])
             expected_eta = 1/np.diag(np.linalg.solve(hessian, np.eye(len(hessian))))
-            np.testing.assert_allclose(cls("computeProjectedCurvature")(matrix, intercept),
-                                       expected_d, atol=tolerance, rtol=tolerance)
-            np.testing.assert_allclose(cls("computeRidgeCurvature")(matrix, .7, intercept),
-                                       expected_eta, atol=tolerance, rtol=tolerance)
+            actual_d = cls("computeProjectedCurvature")(matrix, intercept)
+            actual_eta = cls("computeRidgeCurvature")(matrix, .7, intercept)
+            np.testing.assert_allclose(actual_d, expected_d, atol=tolerance, rtol=tolerance)
+            np.testing.assert_allclose(actual_eta, expected_eta, atol=tolerance, rtol=tolerance)
+            projected_max = cls("computeProjectedCMax")(matrix, actual_d, intercept)
+            if np.any(actual_d):
+                gram = design.T @ design
+                roots = np.sqrt(actual_d.astype(np.float64))
+                normalized = roots[:, None]*np.linalg.pinv(gram)*roots[None, :]
+                expected_max = 1/np.linalg.eigvalsh(normalized)[-1]
+                np.testing.assert_allclose(projected_max, expected_max,
+                                           atol=tolerance, rtol=tolerance)
+                boundary = gram - projected_max*np.diag(actual_d)
+                assert np.linalg.eigvalsh(boundary)[0] >= -tolerance*max(1., np.linalg.norm(gram))
+            else:
+                assert np.isposinf(projected_max)
+            roots = np.sqrt(actual_eta.astype(np.float64))
+            normalized = roots[:, None]*np.linalg.solve(hessian, np.eye(len(hessian)))*roots[None, :]
+            expected_max = 1/np.linalg.eigvalsh(normalized)[-1]
+            ridge_max = cls("computeRidgeCMax")(matrix, actual_eta, .7, intercept)
+            np.testing.assert_allclose(ridge_max, expected_max, atol=tolerance, rtol=tolerance)
+            boundary = hessian-ridge_max*np.diag(actual_eta)
+            assert abs(np.linalg.eigvalsh(boundary)[0]) <= tolerance*max(1., np.linalg.norm(hessian))
             checks += 1
         np.testing.assert_array_equal(matrix, original)
     np.testing.assert_allclose(cls("computeProjectedCurvature")(coupled), [.64, .64],
@@ -55,6 +74,18 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-8
         rejects(lambda: cls("computeRidgeCurvature")(invalid, .7))
     for invalid_beta in (0, -1, np.nan, np.inf):
         rejects(lambda: cls("computeRidgeCurvature")(coupled, invalid_beta))
+        rejects(lambda: cls("computeRidgeCMax")(coupled, np.ones(2, dtype=dtype), invalid_beta))
+    for invalid in (np.empty(0, dtype=dtype), np.ones(3, dtype=dtype),
+                    np.full(2, -1, dtype=dtype), np.full(2, np.nan, dtype=dtype),
+                    np.full(2, np.inf, dtype=dtype)):
+        rejects(lambda: cls("computeProjectedCMax")(coupled, invalid))
+        rejects(lambda: cls("computeRidgeCMax")(coupled, invalid, .7))
+    assert cls("computeProjectedCMax")(np.ones((1, 2), dtype=dtype), np.ones(2, dtype=dtype)) == 0
+    assert cls("computeProjectedCMax")(np.zeros((2, 2), dtype=dtype), np.ones(2, dtype=dtype)) == 0
+    assert np.isposinf(cls("computeRidgeCMax")(coupled, np.zeros(2, dtype=dtype), .7))
+    near = np.eye(2, dtype=dtype)
+    near[1, 1] = 40*np.finfo(dtype).eps
+    rejects(lambda: cls("computeProjectedCMax")(near, np.ones(2, dtype=dtype)))
 
     beta, delta = .7, .6
     # Production QR geometry must obey the same transformations as analytic d.

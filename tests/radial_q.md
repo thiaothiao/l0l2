@@ -1,8 +1,9 @@
 # Radial curvature regression fixtures
 
 The native `radial_q` and `radial_q_solvers` tests and Python `python_radial_q`
-test exercise existing APIs; the SVD/spectral helpers in `radial_reference.hpp`
-are small-matrix test oracles, not new production selectors.
+test exercise the public `computeProjectedCMax` and `computeRidgeCMax` helpers
+alongside the solver APIs. The SVD/spectral helpers in `radial_reference.hpp`
+remain independent small-matrix test oracles; examples use the public helpers.
 
 ```sh
 cmake --build build --config Release --parallel 2
@@ -53,8 +54,11 @@ zero. Spectral rank decisions use singular values of A, not squared Gram
 eigenvalues. The test reference reports uncertainty for singular values within
 a factor four of the rank threshold, or a retained singular-value ratio below
 `8*sqrt(epsilon)`. Controlled fixtures stay away from these zones; a separate
-near-rank-change case requires uncertainty. Such outcomes are test-reference
-diagnostics, not production status additions or algebraic rank certificates.
+near-rank-change case requires uncertainty. The public projected helper rejects
+these unresolved cases with `runtime_error`; neither rank policy is an
+algebraic rank certificate. Tests also cover raw/factor ridge overloads,
+centering, direction scaling, invalid inputs, zero maxima and unbounded zero
+directions without forming infinity-times-zero endpoints.
 
 The active spectral matrix uses solves in the SVD range. Full-rank cases also
 check independent LDLT solves and residuals. Checks cover unit active diagonal,

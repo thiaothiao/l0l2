@@ -112,6 +112,38 @@ builder retains its separate conservative intercept/error-bound construction.
 Invalid inputs throw; nonfinite intermediate results and failed numerical
 solves are reported instead of returning plausible curvatures.
 
+The corresponding radial maxima are in `curvatureradial.hpp` (also included
+by `core.hpp`):
+
+```cpp
+auto cdMax = computeProjectedCMax(A, d, withIntercept);
+auto cetaMax = computeRidgeCMax(A, eta, beta, withIntercept);
+auto sameMax = computeRidgeCMax(factor, eta); // Reuse the LDLT of H.
+```
+
+`computeProjectedCMax` estimates the largest c with `A^T*A-c*diag(d) >= 0`.
+It works in the SVD range of A without forming a Gram matrix, and computes
+the reciprocal squared spectral norm of `Sigma_r^-1*V_r^T*diag(sqrt(d))`.
+It checks that every active coordinate lies in that range: a pseudoinverse
+formula alone is insufficient for a singular design. Incompatible directions
+return zero. Near-cutoff singular values or an ill-conditioned retained range
+raise `runtime_error` rather than supplying a positive bound.
+
+`computeRidgeCMax` estimates the largest c with `H-c*diag(eta) >= 0`, using
+the scaled-inverse symmetric eigenvalue formula and factorization solves.
+The raw-data overload assembles one dense Gram matrix; the factor overload
+reuses H's existing LDLT for both eta and the radial solve. In either helper,
+the direction can be any finite nonnegative vector of the correct dimension.
+`withIntercept` defaults to false and must match the geometry calculation.
+
+Both helpers return positive infinity for an all-zero direction: its endpoint
+is zero, so callers must avoid `infinity*zero`. Invalid inputs throw, and
+nonrepresentable finite maxima or unresolved numerical solves are explicit
+errors. These are numerical frontier estimates; they do not apply shrink or
+provide rigorous certificates. Revalidate/shrink a chosen endpoint as needed.
+The OTR builder retains its separate conservative radial construction.
+Both examples now use these helpers without importing test-oracle code.
+
 For a fixed radial or other feasible endpoint, total-curvature shrink is an
 explicit alternative for CCD conditioning:
 
