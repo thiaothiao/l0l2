@@ -38,6 +38,9 @@ BCRNEW uses scaled upper-slack feasibility and corrected dictionary directions
 for continuation across large threshold ranges; see its [numerical behavior](../l0l2/leastsquares/linear/bcrnew.md).
 The [coordinate partition guide](../l0l2/leastsquares/partitions.md) covers paid
 states, explicit/reduced backends, child-domain OTR and certificate scope.
+Its optional CCD node refinement recomputes projected maximum, uniform-active
+or ridge-eta radial curvature after selected ridge elimination. This option
+is available for partitioned CCD and CCD branch-and-bound bounds only.
 Weighted/OTR branch-and-bound also supports an optional
 [budgeted BCR candidate heuristic](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
 through a separate candidate-only channel.

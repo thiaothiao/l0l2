@@ -4,6 +4,7 @@
 #pragma once
 #include <l0l2/leastsquares/branchandbound/node.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/nodecurvature.hpp>
 #include <l0l2/leastsquares/otrsaddle.hpp>
 
 namespace l0l2::linearmodel::leastsquares
@@ -180,6 +181,8 @@ namespace l0l2::linearmodel::leastsquares
             q; ///< Fixed original-index q; empty defaults to BCR q=0.
         Vector<Scalar> kappa; ///< Optional original-index canonical curvature;
                               ///< mutually exclusive with q.
+        CCDNodeCurvatureRefinement<Scalar> refinement;
+        ///< Optional CCD-only radial replacement for fixed q/kappa.
         using CCD =
             DirectQWeightedBCRRegressor<Scalar>; ///< Existing paid-state inner
                                                  ///< model.
@@ -201,6 +204,10 @@ namespace l0l2::linearmodel::leastsquares
                                         const BBBoundRequest<Scalar> &request,
                                         Workspace &workspace) const
         {
+            refinement.validate();
+            if (refinement.enabled() && (q.size() || kappa.size()))
+                throw std::invalid_argument(
+                    "CCD node refinement conflicts with fixed q/kappa");
             auto out = bbBoundResult(context);
             if (context.reduced.free.empty())
                 return out;
@@ -213,7 +220,17 @@ namespace l0l2::linearmodel::leastsquares
                 request.tolerance;
             options.q = q;
             options.kappa = kappa;
-            if (!q.size() && !kappa.size())
+            if (refinement.enabled())
+            {
+                const auto selected =
+                    refinement.select(context.reduced.data, p.beta);
+                options.kappa = Vector<Scalar>::Zero(p.data.cols());
+                for (std::size_t j = 0; j < context.reduced.free.size(); ++j)
+                    options.kappa[context.reduced.free[j]] =
+                        selected.kappa[Index(j)];
+                options.allowChangedModelWarmStart = true;
+            }
+            else if (!q.size() && !kappa.size())
                 options.q = Vector<Scalar>::Zero(p.data.cols());
             auto point = CCD(options).solve(
                 p.data, p.targets,
@@ -364,6 +381,30 @@ namespace l0l2::linearmodel::leastsquares
             return out;
         }
     };
+    /** @brief Radial reduced-node selection for the CCD bound adapter.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar> struct BBCCDNodeCurvature
+    {
+        CCDNodeCurvatureRefinement<Scalar> refinement;
+        ///< Explicit radial family; disabled means baseline BCR.
+        /** @brief Select only undecided curvature using the Schur-reduced data.
+         * @param context Original target and selected-eliminated node.
+         * @return Canonical local curvature, validated by the CCD bound.
+         */
+        Vector<Scalar> select(const BBNodeContext<Scalar> &context) const
+        {
+            return refinement.select(context.reduced.data, context.problem.beta)
+                .kappa;
+        }
+    };
+    /** @brief Fixed radial refinement composed exclusively with CCD
+     * minimization.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar>
+    using BBCCDRefinedBound = BBReducedBound<Scalar, BBCCDNodeCurvature<Scalar>,
+                                             OTRCCDMinimizer<Scalar>>;
     /** @brief Node-local OTR outer optimization; only achieved inner lower
      * evidence enters pruning.
      * @tparam Scalar Floating-point type.

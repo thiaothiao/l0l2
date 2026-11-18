@@ -5,6 +5,7 @@
 #pragma once
 #include <l0l2/leastsquares/branchandbound/node.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/directq.hpp>
+#include <l0l2/leastsquares/cycliccoordinatedescent/nodecurvature.hpp>
 #include <l0l2/leastsquares/otrsaddle.hpp>
 
 namespace l0l2::linearmodel::leastsquares
@@ -31,6 +32,9 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <class Native> struct PartitionSolveResult
     {
+        std::optional<CCDNodeCurvatureSelection<typename Native::Scalar>>
+            refinement;
+        ///< Selected node-local geometry, if radial refinement was requested.
         std::optional<typename Native::Result>
             point; ///< Empty for unsupported zero-ridge reduction.
         std::optional<typename Native::Status>
@@ -69,6 +73,8 @@ namespace l0l2::linearmodel::leastsquares
                 reduction; ///< Worker-local selected factorization cache.
         };
         Reducer reducer; ///< Concrete reduction strategy.
+        CCDNodeCurvatureRefinement<Scalar> refinement;
+        ///< Optional node-local radial geometry for CCD only.
         /** @brief Solve a paid-support node and recover original-coordinate
          * diagnostics.
          * @param data Original finite design.
@@ -97,6 +103,15 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::invalid_argument(
                     "invalid partitioned curvature controls");
             const CoordinatePartition partition(states, data.cols());
+            if (execution != PartitionExecution::ExplicitStates &&
+                execution != PartitionExecution::EliminateSelected)
+                throw std::invalid_argument("invalid partition execution mode");
+            refinement.validate();
+            if (refinement.enabled() &&
+                (options.q.size() || options.kappa.size() ||
+                 options.extraRidge != 0))
+                throw std::invalid_argument("CCD node refinement requires no "
+                                            "fixed q/kappa or extra ridge");
             Result out;
             out.localToOriginal = partition.undecided;
             out.originalToLocal = partition.originalToUndecided;
@@ -104,6 +119,30 @@ namespace l0l2::linearmodel::leastsquares
             {
                 out.reduction = PartitionReductionStatus::UnsupportedZeroRidge;
                 return out;
+            }
+            std::optional<BBProblem<Scalar>> problem;
+            std::optional<BBReducedNode<Scalar>> nodeReduction;
+            if (refinement.enabled() ||
+                (execution == PartitionExecution::EliminateSelected &&
+                 options.extraRidge == 0))
+            {
+                problem.emplace(data, targets, options.beta, options.delta,
+                                options.withIntercept);
+                BBNode<Scalar> node;
+                node.states = partition.states;
+                nodeReduction =
+                    reducer.reduce(*problem, node, workspace.reduction);
+                if (refinement.enabled())
+                {
+                    out.refinement =
+                        refinement.select(nodeReduction->data, options.beta);
+                    options.kappa = Vector<Scalar>::Zero(data.cols());
+                    for (std::size_t j = 0; j < partition.undecided.size(); ++j)
+                        options.kappa[partition.undecided[j]] =
+                            out.refinement->kappa[Index(j)];
+                    options.allowChangedModelWarmStart = true;
+                    out.reductionIdentity = nodeReduction->identity;
+                }
             }
             if (execution == PartitionExecution::ExplicitStates ||
                 options.extraRidge != 0)
@@ -124,12 +163,7 @@ namespace l0l2::linearmodel::leastsquares
                     "invalid original-coordinate partition seed");
             typename Native::Implementation model(options);
             const auto prepared = model.prepare(data, targets, states);
-            BBProblem<Scalar> problem(data, targets, options.beta,
-                                      options.delta, options.withIntercept);
-            BBNode<Scalar> node;
-            node.states = partition.states;
-            const auto reduced =
-                reducer.reduce(problem, node, workspace.reduction);
+            const auto &reduced = *nodeReduction;
             out.reduction = PartitionReductionStatus::Applied;
             out.reductionIdentity = reduced.identity;
             typename Native::Result point;
@@ -183,13 +217,15 @@ namespace l0l2::linearmodel::leastsquares
                     out.termination = point.status;
                     return out;
                 }
-                point.solution = reduced.reconstruct(problem, point.solution.x);
+                point.solution =
+                    reduced.reconstruct(*problem, point.solution.x);
                 for (auto &value : point.objectiveHistory)
                     value += reduced.offset;
             }
             else
             {
-                point.solution = reduced.reconstruct(problem, Vector<Scalar>{});
+                point.solution =
+                    reduced.reconstruct(*problem, Vector<Scalar>{});
                 point.status = Native::Status::Converged;
             }
             point.coefficients = prepared.coefficients;

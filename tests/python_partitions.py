@@ -60,4 +60,51 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
     assert outer.evaluation.partitionIdentity == mapping.identity and outer.certifiedLowerBound is None
     assert outer.numericalLower <= outer.evaluation.relaxationPrimal + tolerance
     assert outer.saddleUpper + tolerance >= outer.numericalLower
+    # CCD-only radial refinement, including local diagnostics and paid zeros.
+    options = cls("DirectQWeightedBCRParam")(beta=.7, delta=.6, withIntercept=True)
+    options.absoluteTolerance = options.relativeTolerance = 2e-6 if suffix == "f" else 1e-10
+    for family in (lm.CCDNodeCurvatureFamily.ProjectedMaximum,
+                   lm.CCDNodeCurvatureFamily.ProjectedUniformActive,
+                   lm.CCDNodeCurvatureFamily.RidgeMaximum):
+        refinement = cls("CCDNodeCurvatureRefinement")()
+        refinement.family = family
+        refinement.shrinkFraction = .01
+        explicit = cls("solvePartitionedCurvature")(a,b,options,states=states,refinement=refinement)
+        reduced = cls("solvePartitionedCurvature")(a,b,options,states=states,refinement=refinement,
+            execution=lm.PartitionExecution.EliminateSelected)
+        np.testing.assert_allclose(explicit.point.evaluation.relaxationPrimal,
+            reduced.point.evaluation.relaxationPrimal,atol=tolerance)
+        assert reduced.refinement.kappa.shape == (1,)
+        assert reduced.refinement.activeCount == 1 and reduced.refinement.multiplier > 0
+        expected_curvature = reduced.refinement.kappa.copy()
+        reduced.refinement.kappa[:] = 100
+        np.testing.assert_array_equal(reduced.refinement.kappa,expected_curvature)
+        assert reduced.point.solution.x[2] == 0
+        np.testing.assert_allclose(reduced.point.evaluation.selectedOffset,.7*.6**2,atol=tolerance)
+        bb_options = cls("BBOptions")(beta=.7,delta=.6,withIntercept=True)
+        bb_options.innerTolerance = options.absoluteTolerance
+        bb_options.absoluteTolerance = bb_options.relativeTolerance = tolerance
+        reference = cls("BranchAndBound")(bb_options).solve(a,b)
+        for bound in (lm.BBBoundFamily.BCR,lm.BBBoundFamily.WBCR,
+                      lm.BBBoundFamily.StateBCR,lm.BBBoundFamily.StateWBCR):
+            search = cls("BranchAndBound")(bb_options,bound=bound)
+            search.refinement = refinement
+            result = search.solve(a,b)
+            np.testing.assert_allclose(result.upper,reference.upper,atol=tolerance)
+            assert result.failures == 0 and not result.rigorouslyCertified
+        for bound, inner in ((lm.BBBoundFamily.OTR,lm.InnerSolver.CCD),
+                             (lm.BBBoundFamily.WBCR,lm.InnerSolver.Continuation)):
+            search = cls("BranchAndBound")(bb_options,bound=bound,inner=inner)
+            search.refinement = refinement
+            try:
+                search.solve(a,b)
+                raise AssertionError("non-CCD refinement accepted")
+            except ValueError:
+                pass
+    options.q = np.zeros(3,dtype=dtype)
+    try:
+        cls("solvePartitionedCurvature")(a,b,options,states=states,refinement=refinement)
+        raise AssertionError("fixed q/refinement conflict accepted")
+    except ValueError:
+        pass
 print("Python partition APIs passed in float and double")

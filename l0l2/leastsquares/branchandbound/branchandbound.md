@@ -77,6 +77,32 @@ SDP backend or rigorously rounded leaf/incumbent backend is supplied.
 Python `BranchAndBoundf/d` expose these strategies and detailed results;
 `SimpleBranchAndBound` remains the compatible BCR entry point.
 
+## Optional CCD node curvature
+
+`BBStateCurvatureBound::refinement` and the dedicated `BBCCDRefinedBound`
+support the three [radial CCD node families](../partitions.md#optional-radial-refinement-for-ccd).
+For example:
+
+```cpp
+BranchAndBound<double, BBCCDRefinedBound<double>> solver;
+solver.bound.curvature.refinement.family = CCDNodeCurvatureFamily::RidgeMaximum;
+solver.bound.curvature.refinement.shrinkFraction = 0.01;
+auto result = solver.solve(A, b, options);
+```
+
+The state adapter instead sets `solver.bound.refinement`; leave fixed q and
+kappa empty. Geometry is computed on the existing selected-eliminated node,
+then mapped only to undecided original indices for explicit-state CCD.
+Refinement is disabled by default. It does not suppress an enabled auxiliary
+BCR heuristic. Numerical lower estimates retain their existing reliability
+rules and are never promoted to certificates.
+
+Python `BranchAndBoundf/d.refinement` accepts the precision-matching
+`CCDNodeCurvatureRefinementf/d` for BCR, WBCR, StateBCR and StateWBCR with
+`inner=CCD`. Supplying fixed q simultaneously is rejected. An enabled option
+with `bound=OTR` or a continuation inner solver raises `ValueError`; outer
+MaxMin and continuation behavior remains unchanged.
+
 ## Optional BCR candidates
 
 Weighted and OTR primaries can run a separate, partition-aware BCR CCD solve

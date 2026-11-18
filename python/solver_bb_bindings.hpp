@@ -23,6 +23,9 @@ namespace l0l2::python
             SPCAInnerSolver::CCD; ///< Existing reduced point minimizer.
         Vector<Scalar>
             q; ///< Original-coordinate WBCR curvature, revalidated per node.
+        linearmodel::leastsquares::CCDNodeCurvatureRefinement<Scalar>
+            refinement;
+        ///< Optional radial replacement, restricted to CCD node bounds.
         linearmodel::leastsquares::OTROptions<Scalar>
             envelopeOptions; ///< Optional OTR node-envelope controls.
         bool useBCRCandidates =
@@ -109,6 +112,34 @@ namespace l0l2::python
         solve(const Matrix<Scalar> &A, const Vector<Scalar> &b) const
         {
             namespace ls = linearmodel::leastsquares;
+            refinement.validate();
+            if (refinement.enabled())
+            {
+                if (inner != SPCAInnerSolver::CCD ||
+                    bound == BBBoundFamily::OTR)
+                    throw std::invalid_argument(
+                        "node curvature refinement supports CCD bounds only, "
+                        "not outer OTR or continuation");
+                if (q.size())
+                    throw std::invalid_argument(
+                        "node curvature refinement conflicts with fixed q");
+                if (bound == BBBoundFamily::StateBCR ||
+                    bound == BBBoundFamily::StateWBCR)
+                {
+                    ls::BranchAndBound<Scalar,
+                                       ls::BBStateCurvatureBound<Scalar>>
+                        solver;
+                    solver.bound.refinement = refinement;
+                    return execute(solver, A, b);
+                }
+                if (bound != BBBoundFamily::BCR && bound != BBBoundFamily::WBCR)
+                    throw std::invalid_argument(
+                        "invalid refined CCD bound family");
+                ls::BranchAndBound<Scalar, ls::BBCCDRefinedBound<Scalar>>
+                    solver;
+                solver.bound.curvature.refinement = refinement;
+                return execute(solver, A, b);
+            }
             if (bound != BBBoundFamily::WBCR &&
                 bound != BBBoundFamily::StateWBCR && q.size())
                 throw std::invalid_argument(
@@ -249,6 +280,7 @@ namespace l0l2::python
             .def_readwrite("bound", &Solver::bound)
             .def_readwrite("inner", &Solver::inner)
             .def_readwrite("q", &Solver::q)
+            .def_readwrite("refinement", &Solver::refinement)
             .def_readwrite("envelopeOptions", &Solver::envelopeOptions)
             .def(
                 "solve",

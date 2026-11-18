@@ -7,6 +7,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional CCD-only paid-node curvature refinement for q=c_max*d, q=d/k
+  over positive d entries, and kappa=c_max*eta. Reuses selected ridge
+  elimination, rank-aware geometry and LDLT spectral helpers; supports total
+  curvature shrinking and negative derived q. Includes explicit/reduced CCD
+  and CCD branch-and-bound adapters, float/double Python controls, local
+  geometry diagnostics and independent convexity/support regressions.
+  Fixed-curvature defaults, outer MaxMin and continuation remain unchanged.
+
 - Public projected and ridge radial multiplier helpers, including singular
   range checks, explicit rank uncertainty and zero/unbounded-direction
   semantics. Both examples reuse them and no longer import test oracles; the

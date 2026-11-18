@@ -53,6 +53,70 @@ are not renormalized and this is not optimization over a larger child domain.
 The partitioned OTR adapter instead optimizes the reduced child model using
 the existing outer algorithm and preserves its polytope/contraction scope.
 
+## Optional radial refinement for CCD
+
+Fixed weights and fixed q/kappa remain unchanged by default. To recompute a
+radial family at each node, configure the CCD adapter explicitly:
+
+```cpp
+PartitionedCurvatureSolver<double> solver;
+solver.refinement.family = CCDNodeCurvatureFamily::ProjectedMaximum;
+solver.refinement.shrinkFraction = 0.01; // optional total-kappa shrink
+PartitionedCurvatureSolver<double>::Workspace workspace;
+DirectQWeightedBCRRegressor<double>::Param param;
+param.beta = 0.7;
+param.delta = 0.6; // leave param.q and param.kappa empty
+auto result = solver.solve(A, b, param, child, workspace);
+// result.refinement contains local d/eta, multiplier, activeCount and kappa.
+```
+
+Let U be undecided and F paid/selected. With centered data when fitting an
+intercept, the adapter reuses the selected ridge reducer to form
+`G_F=A_F^T*A_F+beta*I`, `R_F=I-A_F*G_F^{-1}*A_F^T` and the compatibility
+design `T=R_F^{1/2}*A_U`. It chooses curvature such that
+`T^T*T+beta*I-diag(kappa_U)` is positive semidefinite. This is the Schur
+complement of the full allowed node matrix: selected variables retain their
+ridge curvature. Selecting from raw A_U alone can violate convexity.
+
+The three families are:
+
+| Family | Recomputed geometry | Canonical curvature on U |
+| --- | --- | --- |
+| `ProjectedMaximum` | d_i is the squared residual of T_i against the other T columns | beta + c_max*d, with c_max from `computeProjectedCMax(T,d)` |
+| `ProjectedUniformActive` | Same d; k counts strictly positive d entries | beta + d/k; use beta when k=0 |
+| `RidgeMaximum` | H=T^T*T+beta*I, eta_i=1/(H^{-1})_ii | c_max*eta, with c_max from `computeRidgeCMax(factor,eta)` |
+
+The projected families reuse rank-aware QR and SVD routines without forming
+T^T*T for d/c_max. The ridge family factors H once and reuses that LDLT for
+eta and c_max. Only U receives curvature; selected/excluded effective entries
+are zero. The paid offset, original beta and rho remain unchanged. Total kappa
+is used for the ridge family because q=kappa-beta can be negative.
+
+`shrinkFraction` defaults to zero and may be in [0,1]. A positive fraction
+epsilon replaces the entire selected kappa by `(1-epsilon)*kappa`, rather
+than shrinking q alone. In exact arithmetic this makes the reduced quadratic
+positive definite with margin at least epsilon*H. At one, the node is ridge
+plus its paid offset. The multiplier in the diagnostic selection is the
+unshrunk multiplier; `kappa` records the applied shrink.
+At delta=0 the CCD result's coefficients use effective kappa=0 for ridge;
+the selection diagnostics retain the chosen geometric kappa.
+Singular projected designs with d=0 use q=0 without multiplying an infinite multiplier by zero.
+Empty U returns empty geometry and solves the paid ridge leaf.
+
+Refinement conflicts with supplied fixed q/kappa or positive extra ridge and
+rejects those combinations. It requires beta>0; the existing zero-ridge
+unsupported status is retained. Both explicit-state and eliminated CCD
+execution use the same geometry; even explicit execution therefore pays the
+existing dense selected-reduction setup cost when refinement is enabled.
+Worker-local selected factorizations remain reusable. A prior primal can be
+reused after curvature changes, with residuals and evidence rebuilt.
+
+These are numerical curvature selections, followed by the existing node PSD
+validation and CCD optimality/gap checks. Rank uncertainty or infeasible
+curvature is a failure, not a fallback to an invented valid bound. No new
+rigorous certificate is produced. Outer MaxMin and continuation adapters do
+not use this option.
+
 ## Values, gaps and identities
 
 Curvature evaluations distinguish:
@@ -149,6 +213,13 @@ functions use call-local workspaces, copy inputs before releasing the GIL and
 return independent result arrays. C++ callers can retain a worker-local
 workspace for cross-node factorization reuse. The Python reduction helper uses
 the standard closest tie policy; custom static policies remain a C++ choice.
+
+`CCDNodeCurvatureRefinementf/d` exposes `family`, `shrinkFraction` and
+`select(reducedData,beta)` for inspecting reduced geometry. Pass it as
+`refinement=` to `solvePartitionedCurvaturef/d`; inspect the optional
+`result.refinement`. Its d/eta/kappa arrays follow `localToOriginal` and are
+returned as independent copies. A disabled configuration retains fixed-input
+behavior. `solvePartitionedOTRf/d` has no refinement option.
 
 The tests compare all three-coordinate partitions with state-aware BCR and
 small original-support enumeration, plus explicit/reduced equivalence, selected

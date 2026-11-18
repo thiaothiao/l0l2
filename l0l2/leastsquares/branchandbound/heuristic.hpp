@@ -108,6 +108,8 @@ namespace l0l2::linearmodel::leastsquares
     bool bbUsesBaselineBCR(const BBStateCurvatureBound<Scalar> &bound,
                            Scalar beta)
     {
+        if (bound.refinement.enabled())
+            return false;
         return (!bound.q.size() && !bound.kappa.size()) ||
                (!bound.kappa.size() && (bound.q.array() == Scalar(0)).all()) ||
                (!bound.q.size() && (bound.kappa.array() == beta).all());
@@ -126,6 +128,19 @@ namespace l0l2::linearmodel::leastsquares
     {
         return !bound.curvature.q.size() ||
                (bound.curvature.q.array() == Scalar(0)).all();
+    }
+
+    /** @brief Keep auxiliary BCR available for a refined CCD primary bound.
+     * @param bound Actual radial CCD configuration.
+     * @param beta Original ridge, unused for family detection.
+     * @return True only when node refinement is disabled.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar>
+    bool bbUsesBaselineBCR(const BBCCDRefinedBound<Scalar> &bound,
+                           [[maybe_unused]] Scalar beta)
+    {
+        return !bound.curvature.refinement.enabled();
     }
 
     /** @brief Lazy worker-owned storage; disabled specializations are empty.

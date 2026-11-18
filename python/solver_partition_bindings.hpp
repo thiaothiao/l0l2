@@ -26,6 +26,32 @@ namespace l0l2::python
             ls::DirectQWeightedBCRRegressor<Scalar, PythonCurvatureTie>;
         using Solver = ls::PartitionedCurvatureSolver<Scalar, Native>;
         using Result = typename Solver::Result;
+        using Refinement = ls::CCDNodeCurvatureRefinement<Scalar>;
+        using Selection = ls::CCDNodeCurvatureSelection<Scalar>;
+        using Family = ls::CCDNodeCurvatureFamily;
+        if (!py::hasattr(module, "CCDNodeCurvatureFamily"))
+            py::enum_<Family>(module, "CCDNodeCurvatureFamily")
+                .value("Disabled", Family::Disabled)
+                .value("ProjectedMaximum", Family::ProjectedMaximum)
+                .value("ProjectedUniformActive", Family::ProjectedUniformActive)
+                .value("RidgeMaximum", Family::RidgeMaximum);
+        py::class_<Selection>(module,
+                              ("CCDNodeCurvatureSelection" + suffix).c_str())
+            .def_property_readonly(
+                "d", [](const Selection &value) { return value.d; })
+            .def_property_readonly(
+                "eta", [](const Selection &value) { return value.eta; })
+            .def_property_readonly(
+                "kappa", [](const Selection &value) { return value.kappa; })
+            .def_readonly("multiplier", &Selection::multiplier)
+            .def_readonly("activeCount", &Selection::activeCount);
+        py::class_<Refinement>(module,
+                               ("CCDNodeCurvatureRefinement" + suffix).c_str())
+            .def(py::init<>())
+            .def_readwrite("family", &Refinement::family)
+            .def_readwrite("shrinkFraction", &Refinement::shrinkFraction)
+            .def("select", &Refinement::select, py::arg("reducedData"),
+                 py::arg("beta"));
         using PublicStatus = typename ls::DirectQWeightedBCRRegressor<
             double, PythonCurvatureTie>::Status;
         py::class_<Result>(module, ("PartitionSolveResult" + suffix).c_str())
@@ -41,6 +67,9 @@ namespace l0l2::python
                 })
             .def_readonly("reduction", &Result::reduction)
             .def_readonly("reductionIdentity", &Result::reductionIdentity)
+            .def_property_readonly(
+                "refinement",
+                [](const Result &value) { return value.refinement; })
             .def_readonly("localToOriginal", &Result::localToOriginal)
             .def_readonly("originalToLocal", &Result::originalToLocal);
         module.def(
@@ -49,14 +78,16 @@ namespace l0l2::python
                typename Native::Param options, const py::object &states,
                ls::PartitionExecution execution,
                std::optional<typename Native::Result> warm,
-               std::optional<Vector<Scalar>> initial) {
+               std::optional<Vector<Scalar>> initial, Refinement refinement) {
                 const auto partition = ccdRestrictions(states);
                 typename Solver::Workspace workspace;
                 py::gil_scoped_release release;
-                auto result = Solver{}.solve(data, targets, std::move(options),
-                                             partition, workspace, execution,
-                                             warm ? &*warm : nullptr,
-                                             initial ? &*initial : nullptr);
+                Solver solver;
+                solver.refinement = std::move(refinement);
+                auto result =
+                    solver.solve(data, targets, std::move(options), partition,
+                                 workspace, execution, warm ? &*warm : nullptr,
+                                 initial ? &*initial : nullptr);
                 if (result.point)
                     result.point->tiePolicy = PythonCurvatureTie{}.label();
                 return result;
@@ -64,7 +95,8 @@ namespace l0l2::python
             py::arg("data"), py::arg("targets"), py::arg("param"),
             py::arg("states") = py::none(),
             py::arg("execution") = ls::PartitionExecution::ExplicitStates,
-            py::arg("warm") = py::none(), py::arg("initial") = py::none());
+            py::arg("warm") = py::none(), py::arg("initial") = py::none(),
+            py::arg("refinement") = Refinement{});
         using Outer = ls::PartitionedOTRSolver<Scalar>;
         using OuterResult = ls::PartitionOTRResult<Scalar>;
         py::class_<OuterResult>(module, ("PartitionOTRResult" + suffix).c_str())

@@ -1,5 +1,15 @@
 # Python solver API
 
+CCD node relaxations optionally accept `CCDNodeCurvatureRefinementf/d` with
+`family=CCDNodeCurvatureFamily.ProjectedMaximum`, `ProjectedUniformActive`
+or `RidgeMaximum`, and `shrinkFraction` (default zero). Pass `refinement=` to
+`solvePartitionedCurvaturef/d` with empty fixed q/kappa, or set
+`BranchAndBoundf/d.refinement` on a CCD BCR/WBCR or state bound. Node-local
+d/eta, radial multiplier, active count and applied kappa are available from
+partition results' `refinement`. The [partition guide](../l0l2/leastsquares/partitions.md#optional-radial-refinement-for-ccd)
+specifies geometry, cost, numerical limitations and original-index mapping.
+Outer MaxMin and continuation APIs do not support this option.
+
 All supported solver families are available in `l0l2.linearmodel`. Names ending
 in `f` use float32 and names ending in `d` use float64. Existing constructors
 and names remain available.
