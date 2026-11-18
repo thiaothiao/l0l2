@@ -7,6 +7,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Shared projected-curvature d and ridge-coordinate eta helpers in C++ and
+  float/double Python, with optional feature centering and an existing-LDLT
+  overload for eta. Both examples reuse these helpers; weighted BCR shares the
+  projection kernel while preserving rank snapping and zero-weight skips.
+  Rank-selected orthogonal projection avoids QR coefficient solves using
+  below-threshold pivots. Independent SVD/augmented-ridge regressions cover
+  singular and wide designs.
+
 - Serial optimized OTR continuation over the full shrunken PSD curvature
   domain, with ridge/zero starts, saved-sample continuation, adaptive delta
   steps, canonical negative-q support, explicit incomplete statuses and

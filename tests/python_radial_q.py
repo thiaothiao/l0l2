@@ -21,6 +21,41 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-8
     def cls(name):
         return getattr(lm, name + suffix)
 
+    # Public geometry helpers: independent NumPy projection and inverse-diagonal
+    # references, with identical centering for d and eta.
+    coupled = np.array([[1, .6], [0, .8]], dtype=dtype)
+    matrices = [coupled, np.ones((3, 2), dtype=dtype),
+                np.zeros((2, 3), dtype=dtype),
+                np.array([[1, 0, 1], [0, 1, 0]], dtype=dtype),
+                np.array([[1], [2], [4]], dtype=dtype)]
+    for matrix in matrices:
+        original = matrix.copy()
+        for intercept in (False, True):
+            design = matrix.astype(np.float64)
+            if intercept:
+                design -= design.mean(axis=0)
+            expected_d = []
+            for j in range(design.shape[1]):
+                others = np.delete(design, j, axis=1)
+                coefficients = np.linalg.lstsq(others, design[:, j], rcond=None)[0]
+                expected_d.append(np.linalg.norm(design[:, j] - others @ coefficients)**2)
+            hessian = design.T @ design + .7*np.eye(design.shape[1])
+            expected_eta = 1/np.diag(np.linalg.solve(hessian, np.eye(len(hessian))))
+            np.testing.assert_allclose(cls("computeProjectedCurvature")(matrix, intercept),
+                                       expected_d, atol=tolerance, rtol=tolerance)
+            np.testing.assert_allclose(cls("computeRidgeCurvature")(matrix, .7, intercept),
+                                       expected_eta, atol=tolerance, rtol=tolerance)
+            checks += 1
+        np.testing.assert_array_equal(matrix, original)
+    np.testing.assert_allclose(cls("computeProjectedCurvature")(coupled), [.64, .64],
+                               atol=tolerance, rtol=tolerance)
+    for invalid in (np.empty((0, 2), dtype=dtype), np.empty((2, 0), dtype=dtype),
+                    np.array([[np.nan]], dtype=dtype), np.array([[np.inf]], dtype=dtype)):
+        rejects(lambda: cls("computeProjectedCurvature")(invalid))
+        rejects(lambda: cls("computeRidgeCurvature")(invalid, .7))
+    for invalid_beta in (0, -1, np.nan, np.inf):
+        rejects(lambda: cls("computeRidgeCurvature")(coupled, invalid_beta))
+
     beta, delta = .7, .6
     # Production QR geometry must obey the same transformations as analytic d.
     r = .4

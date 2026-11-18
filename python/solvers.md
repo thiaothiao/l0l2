@@ -241,6 +241,17 @@ does not change it into a WBCR-only full-domain optimizer.
 
 `DenseOTRPolytopeBuilder` exposes actual vertices, implicit maps/adjoints,
 conditioning, spectral diagnostics and numerical feasibility evidence.
+
+`d = lm.computeProjectedCurvatured(A, withIntercept=False)` computes the
+leave-one-column-out squared residual norms without assembling a Gram matrix.
+`eta = lm.computeRidgeCurvatured(A, beta, withIntercept=False)` computes
+`1/diag((A.T @ A + beta*I)^-1)` using a single LDLT and vector solves. Both also
+have `f` variants, return owned arrays, validate finite nonempty inputs, and
+optionally center features. Beta must be finite and positive. These numerical
+coordinate intercepts generally require admissible weights or radial scaling
+before they define a simultaneously feasible curvature. The native C++ eta
+helper additionally accepts a precomputed LDLT to reuse an existing factor.
+
 For an explicit interior fixed-curvature model, use
 `interior = lm.shrinkTotalCurvatured(kappa, fraction=0.01)` (or the `f` variant)
 and pass `kappa=interior` to canonical CCD/OTR path parameters. This scales the

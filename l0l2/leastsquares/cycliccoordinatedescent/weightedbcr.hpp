@@ -152,41 +152,10 @@ namespace l0l2::linearmodel::leastsquares
             if (param.hasIntercept)
                 centered = matData.rowwise() - matData.colwise().mean();
             const Matrix<Scalar> &a = param.hasIntercept ? centered : matData;
-            const Index n = a.cols();
-            q.resize(n);
-            const Scalar rankTolerance =
-                Scalar(10) * std::numeric_limits<Scalar>::epsilon() *
-                Scalar(std::max(a.rows(), a.cols()));
-            Matrix<Scalar> others(a.rows(), n - 1);
-            Vector<Scalar> residual(a.rows()), projectionCoefficients(n - 1);
-            Eigen::ColPivHouseholderQR<Matrix<Scalar>> qr;
-            for (Index j = 0; j < n; ++j)
-            {
-                residual = a.col(j);
-                if (n > 1 && param.weights[j] > Scalar(0))
-                {
-                    if (j)
-                        others.leftCols(j) = a.leftCols(j);
-                    if (j + 1 < n)
-                        others.rightCols(n - j - 1) = a.rightCols(n - j - 1);
-                    qr.compute(others);
-                    qr.setThreshold(rankTolerance);
-                    // The rank-zero span is {0}; Eigen's zero-pivot solve can
-                    // produce nonfinite coefficients instead of a zero
-                    // projection.
-                    if (qr.rank() > 0)
-                    {
-                        projectionCoefficients = qr.solve(a.col(j));
-                        residual.noalias() -= others * projectionCoefficients;
-                    }
-                }
-                const Scalar z = a.col(j).squaredNorm();
-                Scalar d = residual.squaredNorm();
-                if (std::sqrt(d) <= rankTolerance * std::sqrt(z))
-                    d = Scalar(0);
-                d = std::clamp(d, Scalar(0), z);
-                q[j] = param.weights[j] * d;
-            }
+            if (!a.allFinite())
+                throw std::overflow_error("nonfinite centered weighted design");
+            q = param.weights.cwiseProduct(
+                detail::projectedCurvature(a, &param.weights));
             Vector<Scalar> geometryTargets =
                 vectData.size()
                     ? vectData

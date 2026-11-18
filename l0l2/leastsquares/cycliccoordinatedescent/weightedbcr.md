@@ -96,6 +96,11 @@ two-argument coordinate implementations.
 
 ## Radial regression coverage
 
+`computeProjectedCurvature(A, withIntercept=false)` exposes the same unweighted
+d geometry as a standalone helper. Weighted preparation shares its QR kernel
+and skips projection for zero weights. See the [OTR geometry guide](../otr.md)
+for the related ridge-intercept eta helper and factorization reuse.
+
 The [radial fixture suite](../../../tests/radial_q.md) compares the QR residual
 geometry against independent SVD projections and analytic values. An all-zero
 other-column span has rank zero: its projection is zero, so the current

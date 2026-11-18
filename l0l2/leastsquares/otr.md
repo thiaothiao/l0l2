@@ -77,6 +77,41 @@ OTRVertexSolver<double, OTRPathMinimizer<double>> solver;
 auto result = solver.solve(A, b, beta, delta, options);
 ```
 
+### Shared coordinate geometry
+
+Include `l0l2/leastsquares/curvaturegeometry.hpp` (also available from
+`curvature.hpp` and `core.hpp`) to compute the two coordinate-intercept vectors:
+
+```cpp
+auto d = computeProjectedCurvature(A, withIntercept);
+auto eta = computeRidgeCurvature(A, beta, withIntercept);
+// If H has already been assembled, reuse its factorization:
+Eigen::LDLT<l0l2::Matrix<double>> factor(H);
+auto sameEta = computeRidgeCurvature(factor);
+```
+
+Here `d_i = ||(I-P_{A_{-i}})a_i||^2` and
+`eta_i = 1/((A.transpose()*A+beta*I)^{-1})_ii`.
+Both return owned vectors and leave inputs unchanged. `withIntercept` defaults
+to false and centers features before either calculation. The ridge overload
+requires finite beta > 0; the factorization overload requires an already
+computed finite positive-definite LDLT.
+
+The d helper uses rank-revealing QR without a Gram matrix, reusing storage
+across columns. It shares WBCR's rank threshold and residual snapping policy,
+including dependent, zero and wide designs. Weighted preparation also retains
+its zero-weight projection skips. The eta helper assembles a dense Gram matrix
+once and uses one LDLT with vector solves, without constructing a dense inverse.
+The examples reuse the same LDLT for their subsequent radial spectral solve.
+
+These are numerical coordinate intercepts, not certified rank decisions or
+simultaneously feasible curvature vectors. In general neither `d` nor `eta`
+can be supplied directly as a full diagonal curvature: select an admissible
+weight or radial multiplier and validate the resulting model. The OTR polytope
+builder retains its separate conservative intercept/error-bound construction.
+Invalid inputs throw; nonfinite intermediate results and failed numerical
+solves are reported instead of returning plausible curvatures.
+
 For a fixed radial or other feasible endpoint, total-curvature shrink is an
 explicit alternative for CCD conditioning:
 

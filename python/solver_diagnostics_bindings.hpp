@@ -149,6 +149,20 @@ namespace l0l2::python
             },
             py::arg("data"), py::arg("targets"), py::arg("kappa"),
             py::arg("beta") = Scalar(1), py::arg("validator") = KValidator{});
+        module.def(("computeProjectedCurvature" + suffix).c_str(),
+                   [](Matrix<Scalar> data, bool withIntercept) {
+                       py::gil_scoped_release release;
+                       return ls::computeProjectedCurvature(data,
+                                                            withIntercept);
+                   },
+                   py::arg("data"), py::arg("withIntercept") = false);
+        module.def(
+            ("computeRidgeCurvature" + suffix).c_str(),
+            [](Matrix<Scalar> data, Scalar beta, bool withIntercept) {
+                py::gil_scoped_release release;
+                return ls::computeRidgeCurvature(data, beta, withIntercept);
+            },
+            py::arg("data"), py::arg("beta"), py::arg("withIntercept") = false);
         module.def(("shrinkTotalCurvature" + suffix).c_str(),
                    [](Vector<Scalar> kappa, Scalar fraction) {
                        return ls::shrinkTotalCurvature(kappa, fraction);

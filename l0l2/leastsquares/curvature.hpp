@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <functional>
+#include <l0l2/leastsquares/curvaturegeometry.hpp>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
 #include <l0l2/leastsquares/partitions.hpp>
 #include <l0l2/leastsquares/utils.hpp>
