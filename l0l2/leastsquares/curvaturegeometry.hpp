@@ -2,6 +2,7 @@
  * @brief Shared projected and ridge coordinate-curvature geometry.
  */
 #pragma once
+#include <Eigen/SVD>
 
 #include <l0l2/leastsquares/utils.hpp>
 
@@ -140,13 +141,15 @@ namespace l0l2::linearmodel::leastsquares
 
     /** @brief Compute eta_i=1/((A^T*A+beta*I)^{-1})_ii for full OTR geometry.
      *
-     * Builds one dense Gram matrix and reuses its LDLT for all coordinate
-     * solves. Use the factorization overload if H is already available. The
-     * result is a numerical estimate; the OTR polytope builder separately
-     * computes conservative intercepts with solve-error allowances.
+     * By default builds one dense Gram matrix and reuses its LDLT for all
+     * coordinate solves. Use the factorization overload if H is already
+     * available. The result is a numerical estimate; the OTR polytope builder
+     * separately computes conservative intercepts with solve-error allowances.
      * @param data Nonempty finite design, samples by features.
      * @param beta Finite strictly positive construction ridge.
      * @param withIntercept Center each feature before constructing H.
+     * @param avoidGram Use thin SVD and the ridge spectral identity instead of
+     * a feature Gram matrix; workspace is O(min(samples,features)*features).
      * @return Owned positive coordinate-intercept vector eta.
      * @throws std::invalid_argument If data, beta or the computed factorization
      * are invalid.
@@ -155,9 +158,9 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Scalar Floating-point data type.
      */
     template <std::floating_point Scalar>
-    Vector<Scalar> computeRidgeCurvature(const Matrix<Scalar> &data,
-                                         Scalar beta,
-                                         bool withIntercept = false)
+    Vector<Scalar>
+    computeRidgeCurvature(const Matrix<Scalar> &data, Scalar beta,
+                          bool withIntercept = false, bool avoidGram = false)
     {
         if (!data.rows() || !data.cols() || !data.allFinite() ||
             !std::isfinite(beta) || beta <= Scalar(0))
@@ -171,6 +174,37 @@ namespace l0l2::linearmodel::leastsquares
                     "nonfinite centered curvature design");
         }
         const Matrix<Scalar> &a = withIntercept ? centered : data;
+        if (avoidGram)
+        {
+            const Eigen::JacobiSVD<Matrix<Scalar>> svd(a, Eigen::ComputeThinV);
+            if (svd.info() != Eigen::Success ||
+                !svd.singularValues().allFinite())
+                throw std::runtime_error("ridge curvature SVD failed");
+            Vector<Scalar> eta(a.cols());
+            const auto &values = svd.singularValues();
+            const auto &vectors = svd.matrixV();
+            for (Index i = 0; i < a.cols(); ++i)
+            {
+                long double inverse = 0, mass = 0;
+                for (Index j = 0; j < values.size(); ++j)
+                {
+                    const long double v = vectors(i, j), s = values[j];
+                    mass += v * v;
+                    inverse += v * v / (static_cast<long double>(beta) + s * s);
+                }
+                if (a.cols() > values.size())
+                    inverse += std::max(0.L, 1.L - mass) /
+                               static_cast<long double>(beta);
+                if (!(inverse > 0) || !std::isfinite(inverse))
+                    throw std::runtime_error(
+                        "ridge SVD inverse diagonal failed");
+                eta[i] = static_cast<Scalar>(1.L / inverse);
+            }
+            if (!eta.allFinite() || (eta.array() <= 0).any())
+                throw std::overflow_error(
+                    "unrepresentable ridge SVD curvature");
+            return eta;
+        }
         Matrix<Scalar> hessian = a.transpose() * a;
         hessian.diagonal().array() += beta;
         if (!hessian.allFinite())

@@ -468,6 +468,8 @@ namespace l0l2::linearmodel::leastsquares
             bool allowChangedModelWarmStart =
                 false; ///< Reuse only a previous primal vector, after
                        ///< discarding/refreshed numerical state.
+            bool avoidGram = false; ///< Use sample-space curvature validation;
+                                    ///< retain one owned prepared design.
         };
         /** @brief Detailed solve state; primal values are not lower bounds. */
         struct Result
@@ -572,10 +574,17 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::invalid_argument(
                     "choose canonical kappa or direct q, not both");
             auto &coefficients = prepared.coefficients;
-            coefficients = makePartitionCurvatureCoefficients(
-                A, b, m_Param.kappa.size() ? m_Param.kappa : m_Param.q,
-                m_Param.kappa.size() != 0, m_Param.beta, m_Param.delta,
-                prepared.states, m_Validator, m_KappaValidator);
+            if (m_Param.avoidGram)
+                coefficients = makePartitionCurvatureCoefficients(
+                    A, b, m_Param.kappa.size() ? m_Param.kappa : m_Param.q,
+                    m_Param.kappa.size() != 0, m_Param.beta, m_Param.delta,
+                    prepared.states, ProductCurvatureValidator<Scalar>{},
+                    ProductKappaValidator<Scalar>{});
+            else
+                coefficients = makePartitionCurvatureCoefficients(
+                    A, b, m_Param.kappa.size() ? m_Param.kappa : m_Param.q,
+                    m_Param.kappa.size() != 0, m_Param.beta, m_Param.delta,
+                    prepared.states, m_Validator, m_KappaValidator);
             // Solver caches may skip excluded columns, while identities and
             // returned loss gradients still refer to the original design.
             for (Index j : partition.excluded)

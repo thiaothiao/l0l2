@@ -127,15 +127,15 @@ namespace l0l2::linearmodel::leastsquares
                  options.extraRidge == 0))
             {
                 problem.emplace(data, targets, options.beta, options.delta,
-                                options.withIntercept);
+                                options.withIntercept, options.avoidGram);
                 BBNode<Scalar> node;
                 node.states = partition.states;
                 nodeReduction =
                     reducer.reduce(*problem, node, workspace.reduction);
                 if (refinement.enabled())
                 {
-                    out.refinement =
-                        refinement.select(nodeReduction->data, options.beta);
+                    out.refinement = refinement.select(
+                        nodeReduction->data, options.beta, options.avoidGram);
                     options.kappa = Vector<Scalar>::Zero(data.cols());
                     for (std::size_t j = 0; j < partition.undecided.size(); ++j)
                         options.kappa[partition.undecided[j]] =

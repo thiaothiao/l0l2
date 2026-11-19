@@ -5,6 +5,7 @@
 #pragma once
 #include <functional>
 #include <l0l2/leastsquares/curvaturegeometry.hpp>
+#include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
 #include <l0l2/leastsquares/partitions.hpp>
 #include <l0l2/leastsquares/utils.hpp>
@@ -33,11 +34,15 @@ namespace l0l2::linearmodel::leastsquares
             CurvatureFeasibility::Indeterminate; ///< Numerical outcome.
         Scalar minimumEigenvalue = std::numeric_limits<
             Scalar>::quiet_NaN(); ///< Estimated eigenvalue or exact
-                                  ///< Gram-construction lower bound.
-        Scalar tolerance = 0; ///< Actual absolute eigenvalue tolerance used.
+                                  ///< Gram-construction lower bound; NaN for
+                                  ///< inertia tests.
+        Scalar tolerance = 0; ///< Absolute tolerance in the reported feature
+                              ///< or equilibrated sample space.
         bool mathematicallyCertified =
-            false; ///< True only for an independent exact
-                   ///< construction/certificate.
+            false;                      ///< True only for an independent exact
+                                        ///< construction/certificate.
+        bool usesSampleInertia = false; ///< Eigenvalue is unavailable and
+                                        ///< tolerance is in sample space.
     };
     /** @brief Dense self-adjoint eigensolver validator, including singular PSD
      * boundaries.
@@ -102,6 +107,46 @@ namespace l0l2::linearmodel::leastsquares
                                 ? CurvatureFeasibility::FeasibleWithinTolerance
                                 : CurvatureFeasibility::Infeasible;
             return result;
+        }
+    };
+    /** @brief PSD validator using sample inertia instead of a feature Gram.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar> struct ProductCurvatureValidator
+    {
+        Scalar relativeTolerance =
+            Scalar(64) * std::numeric_limits<Scalar>::epsilon();
+        ///< Relative sample-space eigenvalue allowance.
+        Scalar absoluteTolerance = 0; ///< Additive sample-space allowance.
+        /** @brief Validate nonnegative q without forming A^T*A.
+         * @param data Finite nonempty design.
+         * @param q Finite curvature matching the feature count.
+         * @return Numerical sample inertia evidence; no minimum eigenvalue
+         * estimate except for the exact zero-q construction.
+         */
+        CurvatureValidation<Scalar> validate(const Matrix<Scalar> &data,
+                                             const Vector<Scalar> &q) const
+        {
+            if (!data.rows() || !data.cols() || q.size() != data.cols() ||
+                !data.allFinite() || !q.allFinite() ||
+                !std::isfinite(relativeTolerance) || relativeTolerance < 0 ||
+                !std::isfinite(absoluteTolerance) || absoluteTolerance < 0)
+                throw std::invalid_argument("invalid product curvature inputs");
+            if ((q.array() < 0).any() || q.isZero(Scalar(0)))
+                return DenseCurvatureValidator<Scalar>{relativeTolerance,
+                                                       absoluteTolerance}
+                    .validate(data, q);
+            const Vector<Scalar> diagonal = -q;
+            const auto evidence = detail::diagonalGramInertia(
+                data, diagonal, relativeTolerance, absoluteTolerance);
+            CurvatureValidation<Scalar> out;
+            out.usesSampleInertia = true;
+            out.tolerance = evidence.tolerance;
+            if (evidence.resolved)
+                out.status = evidence.feasible
+                                 ? CurvatureFeasibility::FeasibleWithinTolerance
+                                 : CurvatureFeasibility::Infeasible;
+            return out;
         }
     };
     /** @brief Static domain-validator contract.
@@ -180,6 +225,50 @@ namespace l0l2::linearmodel::leastsquares
             out.status = out.minimumEigenvalue >= -out.tolerance
                              ? CurvatureFeasibility::FeasibleWithinTolerance
                              : CurvatureFeasibility::Infeasible;
+            return out;
+        }
+    };
+    /** @brief Canonical PSD validator without a feature Gram matrix.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar> struct ProductKappaValidator
+    {
+        Scalar relativeTolerance =
+            Scalar(64) * std::numeric_limits<Scalar>::epsilon();
+        ///< Relative sample-space eigenvalue allowance.
+        Scalar absoluteTolerance = 0; ///< Additive sample-space allowance.
+        /** @brief Validate A^T*A+beta*I-diag(kappa) using sample inertia.
+         * @param data Finite nonempty design.
+         * @param kappa Finite canonical curvature matching the feature count.
+         * @param beta Original positive ridge.
+         * @return Numerical evidence; minimumEigenvalue is NaN for inertia
+         * tests.
+         */
+        CurvatureValidation<Scalar> validate(const Matrix<Scalar> &data,
+                                             const Vector<Scalar> &kappa,
+                                             Scalar beta) const
+        {
+            detail::validateRidgeBeta(beta);
+            if (!data.rows() || !data.cols() || kappa.size() != data.cols() ||
+                !data.allFinite() || !kappa.allFinite() ||
+                !std::isfinite(relativeTolerance) || relativeTolerance < 0 ||
+                !std::isfinite(absoluteTolerance) || absoluteTolerance < 0)
+                throw std::invalid_argument(
+                    "invalid product canonical curvature inputs");
+            if ((kappa.array() < 0).any() || (kappa.array() <= beta).all())
+                return DenseKappaValidator<Scalar>{relativeTolerance,
+                                                   absoluteTolerance}
+                    .validate(data, kappa, beta);
+            const Vector<Scalar> diagonal = (beta - kappa.array()).matrix();
+            const auto evidence = detail::diagonalGramInertia(
+                data, diagonal, relativeTolerance, absoluteTolerance);
+            CurvatureValidation<Scalar> out;
+            out.usesSampleInertia = true;
+            out.tolerance = evidence.tolerance;
+            if (evidence.resolved)
+                out.status = evidence.feasible
+                                 ? CurvatureFeasibility::FeasibleWithinTolerance
+                                 : CurvatureFeasibility::Infeasible;
             return out;
         }
     };
@@ -614,34 +703,44 @@ namespace l0l2::linearmodel::leastsquares
             interceptGap = Scalar(data.rows()) * mean * mean;
             residual.array() -= mean;
         }
-        Vector<Scalar> v = -data.transpose() * residual +
-                           (coefficients.kappa.array() - beta - extraRidge)
-                               .matrix()
-                               .cwiseProduct(x);
+        Vector<Scalar> v = -gradient;
+        if (withIntercept)
+            v.noalias() = -data.transpose() * residual;
+        v.array() +=
+            (coefficients.kappa.array() - beta - extraRidge) * x.array();
         const bool hasZero = (coefficients.kappa.array() == 0).any();
         Scalar zeroBoundaryDual = 0;
         if (hasZero)
         {
-            Matrix<Scalar> A = data;
-            Vector<Scalar> b = targets;
+            Matrix<Scalar> centeredData;
+            Vector<Scalar> centeredTargets;
             if (withIntercept)
             {
-                A.rowwise() -= data.colwise().mean();
-                b.array() -= targets.mean();
+                centeredData = data.rowwise() - data.colwise().mean();
+                centeredTargets = targets.array() - targets.mean();
             }
+            const Matrix<Scalar> &A = withIntercept ? centeredData : data;
+            const Vector<Scalar> &b = withIntercept ? centeredTargets : targets;
             const Vector<Scalar> c = A.transpose() * b;
             std::vector<Index> zeros;
             for (Index i = 0; i < x.size(); ++i)
                 if (coefficients.kappa[i] == 0)
                     zeros.push_back(i);
-            Matrix<Scalar> zeroColumns(A.rows(), zeros.size());
+            Matrix<Scalar> zeroColumns;
+            const bool allZero = Index(zeros.size()) == x.size();
+            if (!allZero)
+                zeroColumns.resize(A.rows(), zeros.size());
             Vector<Scalar> seed(zeros.size());
-            Vector<Scalar> partial = b - A * x;
+            Vector<Scalar> partial = b;
+            if (!allZero)
+                partial.noalias() -= A * x;
             for (std::size_t j = 0; j < zeros.size(); ++j)
             {
-                zeroColumns.col(Index(j)) = A.col(zeros[j]);
+                if (!allZero)
+                    zeroColumns.col(Index(j)) = A.col(zeros[j]);
                 seed[Index(j)] = x[zeros[j]];
-                partial += A.col(zeros[j]) * seed[Index(j)];
+                if (!allZero)
+                    partial += A.col(zeros[j]) * seed[Index(j)];
             }
             const Scalar ridge = beta + extraRidge;
             if (!std::isfinite(ridge))
@@ -653,7 +752,7 @@ namespace l0l2::linearmodel::leastsquares
                          Scalar(1e-12));
             const Vector<Scalar> restricted =
                 PCGL2Regressor<Scalar>(ridge, false)
-                    .fit(zeroColumns, partial, tolerance, 100000U,
+                    .fit(allZero ? A : zeroColumns, partial, tolerance, 100000U,
                          Solution<Scalar>(Scalar(0), std::move(seed)))
                     .x;
             Vector<Scalar> reference = x;

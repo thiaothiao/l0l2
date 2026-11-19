@@ -88,6 +88,7 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <std::floating_point Scalar> struct OTRCCDMinimizer
     {
+        bool avoidGram = false; ///< Optional sample-space CCD validation only.
         /** @brief CCD-owned primal warm start; numerical caches are rebuilt for
          * changed curvature. */
         struct Workspace
@@ -123,11 +124,11 @@ namespace l0l2::linearmodel::leastsquares
             options.relativeTolerance = request.relativeTolerance;
             options.maximumSweeps = request.maximumWork;
             options.allowChangedModelWarmStart = true;
-            const auto solved = CCD(options).solve(
+            options.avoidGram = avoidGram;
+            auto solved = CCD(options).solve(
                 problem.data, problem.targets,
                 workspace.previous ? &*workspace.previous : nullptr, nullptr,
                 problem.states);
-            workspace.previous = solved;
             OTRMinimizationResult<Scalar> result;
             result.point = solved.solution;
             result.coefficients = solved.coefficients;
@@ -138,6 +139,7 @@ namespace l0l2::linearmodel::leastsquares
                             : solved.status == CCD::Status::NumericalFailure
                                 ? OTRInnerStatus::NumericalFailure
                                 : OTRInnerStatus::WorkLimit;
+            workspace.previous = std::move(solved);
             return result;
         }
     };

@@ -51,7 +51,7 @@ namespace l0l2::python
             .def_readwrite("family", &Refinement::family)
             .def_readwrite("shrinkFraction", &Refinement::shrinkFraction)
             .def("select", &Refinement::select, py::arg("reducedData"),
-                 py::arg("beta"));
+                 py::arg("beta"), py::arg("avoidGram") = false);
         using PublicStatus = typename ls::DirectQWeightedBCRRegressor<
             double, PythonCurvatureTie>::Status;
         py::class_<Result>(module, ("PartitionSolveResult" + suffix).c_str())

@@ -7,6 +7,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Opt-in `avoidGram` execution for direct/canonical CCD and CCD node bounds:
+  sample-space inertia validation, sample-space selected ridge reduction,
+  product Hessian/quadratic queries, SVD eta and spectral estimates, and
+  sample-space radial bisection. Dense defaults remain available. Includes
+  float/double Python controls, dense/product comparisons and wide-design
+  allocation-shape regressions. Evaluation also reuses gradient products and
+  skips unnecessary uncentered/all-zero-curvature design copies.
+
 - Optional CCD-only paid-node curvature refinement for q=c_max*d, q=d/k
   over positive d entries, and kappa=c_max*eta. Reuses selected ridge
   elimination, rank-aware geometry and LDLT spectral helpers; supports total

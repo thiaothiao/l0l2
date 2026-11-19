@@ -1,5 +1,16 @@
 # Python solver API
 
+Set `DirectQWeightedBCRParamf/d.avoidGram=True` or
+`BBOptionsf/d.avoidGram=True` to opt into CCD execution without a feature Gram.
+The partitioned CCD functions use the same parameter flag. Shared
+`computeRidgeCurvaturef/d` and `computeRidgeCMaxf/d` accept `avoidGram=True`;
+`largestGramEigenvaluef/d(data, avoidGram=True)` uses singular values.
+`ProductCurvatureValidatorf/d` and `ProductKappaValidatorf/d` expose the
+sample-space feasibility test. Its evidence has `usesSampleInertia=True`
+and no feature minimum-eigenvalue estimate. See the
+[storage and numerical contracts](../l0l2/leastsquares/partitions.md#optional-execution-without-a-feature-gram).
+The option defaults to false and is rejected for outer MaxMin/continuation BB.
+
 CCD node relaxations optionally accept `CCDNodeCurvatureRefinementf/d` with
 `family=CCDNodeCurvatureFamily.ProjectedMaximum`, `ProjectedUniformActive`
 or `RidgeMaximum`, and `shrinkFraction` (default zero). Pass `refinement=` to

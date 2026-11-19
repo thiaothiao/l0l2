@@ -67,6 +67,8 @@ namespace l0l2::linearmodel::leastsquares
             false; ///< Suspend failed nodes instead of fallback branching.
         bool recordHistory =
             false; ///< Retain global bounds after each completed batch.
+        bool avoidGram =
+            false; ///< Optional no-feature-Gram mode for CCD bounds.
     };
     /** @brief Actual global numerical bounds after a completed batch.
      * @tparam Scalar Floating-point type.
@@ -591,8 +593,26 @@ namespace l0l2::linearmodel::leastsquares
                 (options.reliability != BBReliability::Strict &&
                  options.reliability != BBReliability::Numerical))
                 throw std::invalid_argument("invalid BB controls");
+            if (options.avoidGram)
+            {
+                if constexpr (requires {
+                                  Bound::supportsAvoidGram;
+                                  Reducer::supportsAvoidGram;
+                              })
+                {
+                    if constexpr (!Bound::supportsAvoidGram ||
+                                  !Reducer::supportsAvoidGram)
+                        throw std::invalid_argument(
+                            "avoidGram requires a CCD bound and supported "
+                            "reducer");
+                }
+                else
+                    throw std::invalid_argument(
+                        "avoidGram is unsupported by these BB policies");
+            }
             const BBProblem<Scalar> problem(A, b, options.beta, options.delta,
-                                            options.withIntercept);
+                                            options.withIntercept,
+                                            options.avoidGram);
             constexpr bool auxiliaryEnabled =
                 Auxiliary::enabled && !isBaselineBCRBound<Bound>;
             if constexpr (auxiliaryEnabled &&

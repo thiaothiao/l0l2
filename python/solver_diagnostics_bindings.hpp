@@ -9,6 +9,7 @@
 #include <l0l2/leastsquares/curvatureradial.hpp>
 #include <l0l2/leastsquares/curvatureselection.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/bcr.hpp>
+#include <l0l2/leastsquares/spectral.hpp>
 
 namespace l0l2::python
 {
@@ -56,6 +57,12 @@ namespace l0l2::python
     {
         namespace py = pybind11;
         namespace ls = linearmodel::leastsquares;
+        module.def(("largestGramEigenvalue" + suffix).c_str(),
+                   [](const Matrix<Scalar> &data, bool avoidGram) {
+                       py::gil_scoped_release release;
+                       return ls::largestGramEigenvalue(data, avoidGram);
+                   },
+                   py::arg("data"), py::arg("avoidGram") = false);
         {
             using Type = ls::CurvatureValidation<Scalar>;
             auto binding = py::class_<Type>(
@@ -63,6 +70,7 @@ namespace l0l2::python
             binding.def_readonly("status", &Type::status);
             binding.def_readonly("minimumEigenvalue", &Type::minimumEigenvalue);
             binding.def_readonly("tolerance", &Type::tolerance);
+            binding.def_readonly("usesSampleInertia", &Type::usesSampleInertia);
             binding.def_readonly("mathematicallyCertified",
                                  &Type::mathematicallyCertified);
         }
@@ -119,6 +127,19 @@ namespace l0l2::python
         }
         using QValidator = ls::DenseCurvatureValidator<Scalar>;
         using KValidator = ls::DenseKappaValidator<Scalar>;
+        using PQ = ls::ProductCurvatureValidator<Scalar>;
+        using PK = ls::ProductKappaValidator<Scalar>;
+        py::class_<PQ>(module, ("ProductCurvatureValidator" + suffix).c_str())
+            .def(py::init<>())
+            .def_readwrite("relativeTolerance", &PQ::relativeTolerance)
+            .def_readwrite("absoluteTolerance", &PQ::absoluteTolerance)
+            .def("validate", &PQ::validate, py::arg("data"), py::arg("q"));
+        py::class_<PK>(module, ("ProductKappaValidator" + suffix).c_str())
+            .def(py::init<>())
+            .def_readwrite("relativeTolerance", &PK::relativeTolerance)
+            .def_readwrite("absoluteTolerance", &PK::absoluteTolerance)
+            .def("validate", &PK::validate, py::arg("data"), py::arg("kappa"),
+                 py::arg("beta"));
         py::class_<QValidator>(module,
                                ("DenseCurvatureValidator" + suffix).c_str())
             .def(py::init<>())
@@ -157,13 +178,16 @@ namespace l0l2::python
                                                             withIntercept);
                    },
                    py::arg("data"), py::arg("withIntercept") = false);
-        module.def(
-            ("computeRidgeCurvature" + suffix).c_str(),
-            [](Matrix<Scalar> data, Scalar beta, bool withIntercept) {
-                py::gil_scoped_release release;
-                return ls::computeRidgeCurvature(data, beta, withIntercept);
-            },
-            py::arg("data"), py::arg("beta"), py::arg("withIntercept") = false);
+        module.def(("computeRidgeCurvature" + suffix).c_str(),
+                   [](Matrix<Scalar> data, Scalar beta, bool withIntercept,
+                      bool avoidGram) {
+                       py::gil_scoped_release release;
+                       return ls::computeRidgeCurvature(
+                           data, beta, withIntercept, avoidGram);
+                   },
+                   py::arg("data"), py::arg("beta"),
+                   py::arg("withIntercept") = false,
+                   py::arg("avoidGram") = false);
         module.def(
             ("computeProjectedCMax" + suffix).c_str(),
             [](Matrix<Scalar> data, Vector<Scalar> d, bool withIntercept) {
@@ -173,13 +197,14 @@ namespace l0l2::python
             py::arg("data"), py::arg("d"), py::arg("withIntercept") = false);
         module.def(("computeRidgeCMax" + suffix).c_str(),
                    [](Matrix<Scalar> data, Vector<Scalar> eta, Scalar beta,
-                      bool withIntercept) {
+                      bool withIntercept, bool avoidGram) {
                        py::gil_scoped_release release;
                        return ls::computeRidgeCMax(data, eta, beta,
-                                                   withIntercept);
+                                                   withIntercept, avoidGram);
                    },
                    py::arg("data"), py::arg("eta"), py::arg("beta"),
-                   py::arg("withIntercept") = false);
+                   py::arg("withIntercept") = false,
+                   py::arg("avoidGram") = false);
         module.def(("shrinkTotalCurvature" + suffix).c_str(),
                    [](Vector<Scalar> kappa, Scalar fraction) {
                        return ls::shrinkTotalCurvature(kappa, fraction);

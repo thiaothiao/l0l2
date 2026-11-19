@@ -124,6 +124,7 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <std::floating_point Scalar> struct BBStateBCRBound
     {
+        static constexpr bool supportsAvoidGram = true; ///< Uses CCD products.
         /** @brief No cross-node numerical state is shared. */
         struct Workspace
         {
@@ -177,6 +178,8 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <std::floating_point Scalar> struct BBStateCurvatureBound
     {
+        static constexpr bool supportsAvoidGram =
+            true; ///< Optional sample inertia.
         Vector<Scalar>
             q; ///< Fixed original-index q; empty defaults to BCR q=0.
         Vector<Scalar> kappa; ///< Optional original-index canonical curvature;
@@ -214,6 +217,7 @@ namespace l0l2::linearmodel::leastsquares
             const auto &p = context.problem;
             typename CCD::Param options;
             options.beta = p.beta;
+            options.avoidGram = p.avoidGram;
             options.delta = p.delta;
             options.maximumSweeps = request.maximumWork;
             options.absoluteTolerance = options.relativeTolerance =
@@ -222,8 +226,8 @@ namespace l0l2::linearmodel::leastsquares
             options.kappa = kappa;
             if (refinement.enabled())
             {
-                const auto selected =
-                    refinement.select(context.reduced.data, p.beta);
+                const auto selected = refinement.select(context.reduced.data,
+                                                        p.beta, p.avoidGram);
                 options.kappa = Vector<Scalar>::Zero(p.data.cols());
                 for (std::size_t j = 0; j < context.reduced.free.size(); ++j)
                     options.kappa[context.reduced.free[j]] =
@@ -291,6 +295,12 @@ namespace l0l2::linearmodel::leastsquares
             if (q.size())
                 for (std::size_t j = 0; j < context.reduced.free.size(); ++j)
                     local[Index(j)] = q[context.reduced.free[j]];
+            if (context.problem.avoidGram)
+                return makeCurvatureCoefficients(
+                           context.reduced.data, context.reduced.targets, local,
+                           context.problem.beta,
+                           ProductCurvatureValidator<Scalar>{})
+                    .kappa;
             return makeCurvatureCoefficients(context.reduced.data,
                                              context.reduced.targets, local,
                                              context.problem.beta)
@@ -319,6 +329,9 @@ namespace l0l2::linearmodel::leastsquares
                  MinimizationSolver<Inner, Scalar>
     struct BBReducedBound
     {
+        static constexpr bool supportsAvoidGram =
+            std::same_as<Inner, OTRCCDMinimizer<Scalar>>;
+        ///< Product mode is limited to the CCD backend.
         Curvature curvature; ///< Concrete canonical parameter selection.
         Inner inner;         ///< Concrete minimization oracle.
         /** @brief Worker-owned inner state. */
@@ -351,9 +364,23 @@ namespace l0l2::linearmodel::leastsquares
             controls.maximumWork = request.maximumWork;
             controls.absoluteTolerance = controls.relativeTolerance =
                 request.tolerance;
-            const auto expected = makeKappaCoefficients(r.data, r.targets,
-                                                        controls.kappa, p.beta);
-            const auto point = inner.solve(problem, controls, workspace.inner);
+            const auto expected =
+                p.avoidGram
+                    ? makeKappaCoefficients(r.data, r.targets, controls.kappa,
+                                            p.beta,
+                                            ProductKappaValidator<Scalar>{})
+                    : makeKappaCoefficients(r.data, r.targets, controls.kappa,
+                                            p.beta);
+            const auto point = [&] {
+                if constexpr (std::same_as<Inner, OTRCCDMinimizer<Scalar>>)
+                {
+                    auto configured = inner;
+                    configured.avoidGram = p.avoidGram;
+                    return configured.solve(problem, controls, workspace.inner);
+                }
+                else
+                    return inner.solve(problem, controls, workspace.inner);
+            }();
             if (point.coefficients.modelVersion != expected.modelVersion ||
                 point.coefficients.dataIdentity != expected.dataIdentity ||
                 point.point.delta != p.delta || point.point.intercept != 0 ||
@@ -394,7 +421,9 @@ namespace l0l2::linearmodel::leastsquares
          */
         Vector<Scalar> select(const BBNodeContext<Scalar> &context) const
         {
-            return refinement.select(context.reduced.data, context.problem.beta)
+            return refinement
+                .select(context.reduced.data, context.problem.beta,
+                        context.problem.avoidGram)
                 .kappa;
         }
     };

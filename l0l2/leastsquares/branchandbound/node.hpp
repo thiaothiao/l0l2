@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <l0l2/leastsquares/curvature.hpp>
+#include <utility>
 #include <vector>
 
 namespace l0l2::linearmodel::leastsquares
@@ -24,6 +25,8 @@ namespace l0l2::linearmodel::leastsquares
         Scalar beta = 1;  ///< Original ridge, never silently perturbed.
         Scalar delta = 0; ///< Fixed original threshold.
         Scalar rho = 0;   ///< Original support cost beta*delta^2.
+        bool avoidGram =
+            false; ///< Request CCD sample-space reduction/validation.
         std::uint64_t identity =
             0; ///< Original target identity, including centering metadata.
         /** @brief Center and identify one original target.
@@ -35,8 +38,22 @@ namespace l0l2::linearmodel::leastsquares
          */
         BBProblem(const Matrix<Scalar> &A, const Vector<Scalar> &b,
                   Scalar ridge, Scalar threshold, bool intercept = false)
+            : BBProblem(A, b, ridge, threshold, intercept, false)
+        {
+        }
+        /** @brief Configure an original target and its optional storage mode.
+         * @param A Original design.
+         * @param b Original response.
+         * @param ridge Positive ridge.
+         * @param threshold Nonnegative support threshold.
+         * @param intercept Fit a free intercept.
+         * @param avoidFeatureGram Use products and sample-space node systems.
+         */
+        BBProblem(const Matrix<Scalar> &A, const Vector<Scalar> &b,
+                  Scalar ridge, Scalar threshold, bool intercept,
+                  bool avoidFeatureGram)
             : data(A), targets(b), means(Vector<Scalar>::Zero(A.cols())),
-              beta(ridge), delta(threshold)
+              beta(ridge), delta(threshold), avoidGram(avoidFeatureGram)
         {
             detail::validateData(A, b);
             detail::validateRidgeBeta(beta);
@@ -132,6 +149,10 @@ namespace l0l2::linearmodel::leastsquares
             0; ///< Only rho*|F|, added once to compatibility LS results.
         Vector<Scalar> selectedBase;  ///< G_F^-1 A_F' b.
         Matrix<Scalar> selectedCross; ///< G_F^-1 A_F' A_L.
+        Matrix<Scalar> selectedResidualMap; ///< Product mode: selected recovery
+                                            ///< from the transformed residual.
+        Scalar ridge = 0;          ///< Original ridge for Hessian products.
+        bool usesProducts = false; ///< Hessian and selectedCross are omitted.
         std::vector<Index>
             free; ///< Stable local-to-global map for undecided L.
         std::vector<Index>
@@ -158,11 +179,35 @@ namespace l0l2::linearmodel::leastsquares
                                    Vector<Scalar>::Zero(problem.data.cols()));
             for (std::size_t j = 0; j < free.size(); ++j)
                 point.x[free[j]] = y[Index(j)];
-            const Vector<Scalar> fitted = selectedBase - selectedCross * y;
+            const Vector<Scalar> fitted =
+                usesProducts
+                    ? Vector<Scalar>(selectedResidualMap * (targets - data * y))
+                    : Vector<Scalar>(selectedBase - selectedCross * y);
             for (std::size_t j = 0; j < selected.size(); ++j)
                 point.x[selected[j]] = fitted[Index(j)];
             point.intercept = problem.intercept(point.x);
             return point;
+        }
+        /** @brief Apply the reduced Hessian without constructing it.
+         * @param y Reduced coefficient vector.
+         * @return (data^T*data+ridge*I)*y.
+         */
+        Vector<Scalar> applyHessian(const Vector<Scalar> &y) const
+        {
+            if (y.size() != data.cols() || !y.allFinite())
+                throw std::invalid_argument("invalid reduced Hessian argument");
+            return data.transpose() * (data * y) + ridge * y;
+        }
+        /** @brief Evaluate a reduced quadratic form using a design product.
+         * @param y Reduced coefficient vector.
+         * @return ||data*y||^2+ridge*||y||^2.
+         */
+        Scalar quadraticForm(const Vector<Scalar> &y) const
+        {
+            if (y.size() != data.cols() || !y.allFinite())
+                throw std::invalid_argument(
+                    "invalid reduced quadratic argument");
+            return (data * y).squaredNorm() + ridge * y.squaredNorm();
         }
     };
     /** @brief Worker-local dense compatibility reduction; selected
@@ -171,6 +216,8 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <std::floating_point Scalar> struct BBDenseReducer
     {
+        static constexpr bool supportsAvoidGram =
+            true; ///< Optional sample-space backend.
         /** @brief Selected-system cache, invalidated by target identity or
          * selected-index changes. */
         struct Workspace
@@ -180,6 +227,10 @@ namespace l0l2::linearmodel::leastsquares
             Matrix<Scalar> columns;      ///< Selected centered design.
             Eigen::LDLT<Matrix<Scalar>>
                 factor;                     ///< Selected ridge factorization.
+            Eigen::LLT<Matrix<Scalar>> sampleFactor; ///< beta*I+A_F*A_F^T.
+            bool productMode = false; ///< Cache factorization convention.
+            bool sampleReady =
+                false; ///< True only after successful assembly/factorization.
             std::size_t factorizations = 0; ///< Per-worker factorization count.
             std::size_t reuses = 0; ///< Same-selected-system reuse count.
         };
@@ -217,9 +268,16 @@ namespace l0l2::linearmodel::leastsquares
                 T.col(Index(j)) = problem.data.col(out.free[j]);
             const Index f = Index(out.selected.size());
             out.offset = problem.rho * Scalar(f);
+            out.ridge = problem.beta;
+            if (problem.avoidGram)
+                return reduceProducts(problem, std::move(out), std::move(T),
+                                      workspace);
             if (workspace.target != problem.identity ||
-                workspace.selected != out.selected)
+                workspace.selected != out.selected || workspace.productMode)
             {
+                if (workspace.productMode)
+                    workspace.sampleFactor = Eigen::LLT<Matrix<Scalar>>{};
+                workspace.productMode = false;
                 workspace.target = problem.identity;
                 workspace.selected = out.selected;
                 workspace.columns.resize(problem.data.rows(), f);
@@ -243,6 +301,19 @@ namespace l0l2::linearmodel::leastsquares
                 ++workspace.reuses;
             out.selectedBase.resize(f);
             out.selectedCross.resize(f, T.cols());
+            if (!f)
+            {
+                out.data = std::move(T);
+                out.targets = problem.targets;
+                out.hessian.noalias() = out.data.transpose() * out.data;
+                out.hessian.diagonal().array() += problem.beta;
+                out.correlation.noalias() = out.data.transpose() * out.targets;
+                out.constant = out.targets.squaredNorm();
+                if (!out.hessian.allFinite() || !out.correlation.allFinite() ||
+                    !std::isfinite(out.constant))
+                    throw std::runtime_error("nonfinite BB root reduction");
+                return out;
+            }
             Matrix<Scalar> R = Matrix<Scalar>::Identity(problem.data.rows(),
                                                         problem.data.rows());
             if (f)
@@ -256,17 +327,18 @@ namespace l0l2::linearmodel::leastsquares
                 out.selectedCross = workspace.factor.solve(B.transpose() * T);
                 const Matrix<Scalar> solved =
                     workspace.factor.solve(B.transpose());
-                Matrix<Scalar> G = B.transpose() * B;
-                G.diagonal().array() += problem.beta;
-                const Scalar error = (G * solved - B.transpose()).stableNorm();
+                const Scalar error = (B.transpose() * (B * solved) +
+                                      problem.beta * solved - B.transpose())
+                                         .stableNorm();
+                const Scalar normBound =
+                    B.squaredNorm() + problem.beta * std::sqrt(Scalar(f));
                 const Scalar solveTolerance = std::max(
                     Scalar(1e-8), Scalar(64) *
                                       std::numeric_limits<Scalar>::epsilon() *
                                       Scalar(std::max(Index(1), f)));
                 if (!solved.allFinite() ||
-                    error >
-                        solveTolerance * (1 + B.stableNorm() +
-                                          G.stableNorm() * solved.stableNorm()))
+                    error > solveTolerance * (1 + B.stableNorm() +
+                                              normBound * solved.stableNorm()))
                     throw std::runtime_error("BB inaccurate selected solve");
                 R.noalias() -= B * solved;
             }
@@ -285,11 +357,6 @@ namespace l0l2::linearmodel::leastsquares
                 out.data = root * T;
                 out.targets = root * problem.targets;
             }
-            else
-            {
-                out.data = T;
-                out.targets = problem.targets;
-            }
             out.hessian = T.transpose() * R * T;
             out.hessian.diagonal().array() += problem.beta;
             out.correlation = T.transpose() * R * problem.targets;
@@ -298,6 +365,84 @@ namespace l0l2::linearmodel::leastsquares
             if (!out.data.allFinite() || !out.targets.allFinite() ||
                 !std::isfinite(out.constant))
                 throw std::runtime_error("nonfinite BB reduction");
+            return out;
+        }
+
+      private:
+        /** @brief Eliminate selected variables using beta*I+A_F*A_F^T.
+         * @param problem Original centered target.
+         * @param out Owned index maps and metadata.
+         * @param design Owned undecided columns, moved into the result.
+         * @param workspace Worker-local factor cache.
+         * @return Equivalent transformed model with no feature Hessian.
+         */
+        BBReducedNode<Scalar> reduceProducts(const BBProblem<Scalar> &problem,
+                                             BBReducedNode<Scalar> out,
+                                             Matrix<Scalar> design,
+                                             Workspace &workspace) const
+        {
+            const Index f = Index(out.selected.size());
+            const Index m = problem.data.rows();
+            if (workspace.target != problem.identity ||
+                workspace.selected != out.selected || !workspace.productMode)
+            {
+                if (!workspace.productMode)
+                    workspace.factor = Eigen::LDLT<Matrix<Scalar>>{};
+                workspace.sampleReady = false;
+                workspace.target = problem.identity;
+                workspace.selected = out.selected;
+                workspace.productMode = true;
+                workspace.columns.resize(m, f);
+                for (Index j = 0; j < f; ++j)
+                    workspace.columns.col(j) =
+                        problem.data.col(out.selected[std::size_t(j)]);
+                if (f)
+                {
+                    Matrix<Scalar> system =
+                        workspace.columns * workspace.columns.transpose();
+                    system.diagonal().array() += problem.beta;
+                    if (!system.allFinite())
+                        throw std::overflow_error("nonfinite BB sample system");
+                    workspace.sampleFactor.compute(system);
+                    ++workspace.factorizations;
+                    if (workspace.sampleFactor.info() != Eigen::Success)
+                        throw std::runtime_error(
+                            "BB sample factorization failed");
+                    workspace.sampleReady = true;
+                }
+            }
+            else
+                ++workspace.reuses;
+            out.usesProducts = true;
+            out.identity = curvatureIdentity(out.identity, Scalar(1));
+            out.data = std::move(design);
+            out.targets = problem.targets;
+            out.selectedResidualMap.resize(f, m);
+            out.selectedCross.resize(f, 0);
+            if (f)
+            {
+                if (!workspace.sampleReady ||
+                    workspace.sampleFactor.info() != Eigen::Success)
+                    throw std::runtime_error(
+                        "BB invalid cached sample factorization");
+                const Scalar root = std::sqrt(problem.beta);
+                workspace.sampleFactor.matrixL().solveInPlace(out.data);
+                workspace.sampleFactor.matrixL().solveInPlace(out.targets);
+                out.data *= root;
+                out.targets *= root;
+                out.selectedResidualMap = workspace.columns.transpose();
+                auto transposed = out.selectedResidualMap.transpose();
+                workspace.sampleFactor.matrixL().solveInPlace(transposed);
+                out.selectedResidualMap /= root;
+            }
+            out.selectedBase = out.selectedResidualMap * out.targets;
+            out.correlation.noalias() = out.data.transpose() * out.targets;
+            out.constant = out.targets.squaredNorm() + out.offset;
+            if (!out.data.allFinite() || !out.targets.allFinite() ||
+                !out.selectedResidualMap.allFinite() ||
+                !out.selectedBase.allFinite() || !out.correlation.allFinite() ||
+                !std::isfinite(out.constant))
+                throw std::runtime_error("nonfinite BB product reduction");
             return out;
         }
     };

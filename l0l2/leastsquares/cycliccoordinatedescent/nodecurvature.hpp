@@ -78,6 +78,7 @@ namespace l0l2::linearmodel::leastsquares
          * @param data Reduced design R_F^(1/2)*A_U; never raw A_U when F is
          * nonempty.
          * @param beta Original strictly positive ridge.
+         * @param avoidGram Use SVD eta and sample-space radial solves.
          * @return Local d or eta, multiplier and total kappa; empty for a leaf.
          * Disabled returns baseline kappa=beta for standalone policy
          * composition.
@@ -86,7 +87,8 @@ namespace l0l2::linearmodel::leastsquares
          * calculations.
          */
         CCDNodeCurvatureSelection<Scalar> select(const Matrix<Scalar> &data,
-                                                 Scalar beta) const
+                                                 Scalar beta,
+                                                 bool avoidGram = false) const
         {
             validate();
             if (!data.rows() || !data.allFinite() || !std::isfinite(beta) ||
@@ -99,15 +101,24 @@ namespace l0l2::linearmodel::leastsquares
                 return out;
             if (family == CCDNodeCurvatureFamily::RidgeMaximum)
             {
-                Matrix<Scalar> hessian = data.transpose() * data;
-                hessian.diagonal().array() += beta;
-                if (!hessian.allFinite())
-                    throw std::overflow_error(
-                        "nonfinite CCD node ridge Hessian");
-                const Eigen::LDLT<Matrix<Scalar>> factor(hessian);
-                out.eta = computeRidgeCurvature(factor);
+                if (avoidGram)
+                {
+                    out.eta = computeRidgeCurvature(data, beta, false, true);
+                    out.multiplier =
+                        computeRidgeCMax(data, out.eta, beta, false, true);
+                }
+                else
+                {
+                    Matrix<Scalar> hessian = data.transpose() * data;
+                    hessian.diagonal().array() += beta;
+                    if (!hessian.allFinite())
+                        throw std::overflow_error(
+                            "nonfinite CCD node ridge Hessian");
+                    const Eigen::LDLT<Matrix<Scalar>> factor(hessian);
+                    out.eta = computeRidgeCurvature(factor);
+                    out.multiplier = computeRidgeCMax(factor, out.eta);
+                }
                 out.activeCount = out.eta.size();
-                out.multiplier = computeRidgeCMax(factor, out.eta);
                 out.kappa = out.multiplier * out.eta;
                 if (shrinkFraction != 0)
                     out.kappa = shrinkTotalCurvature(out.kappa, shrinkFraction);
@@ -122,13 +133,9 @@ namespace l0l2::linearmodel::leastsquares
                         family == CCDNodeCurvatureFamily::ProjectedMaximum
                             ? computeProjectedCMax(data, out.d)
                             : Scalar(1) / Scalar(out.activeCount);
-                    // TODO optimize tmp
-                    const Vector<Scalar> tmp =
-                        (shrinkFraction != 0)
-                            ? shrinkTotalCurvature<Scalar>(
-                                  out.multiplier * out.d, shrinkFraction)
-                            : (out.multiplier * out.d);
-                    out.kappa.array() += tmp.array();
+                    out.kappa.array() +=
+                        ((Scalar(1) - shrinkFraction) * out.multiplier) *
+                        out.d.array();
                 }
             }
 

@@ -102,6 +102,7 @@ namespace l0l2::python
         param.def_readwrite("recordHistory", &Param::recordHistory);
         param.def_readwrite("allowChangedModelWarmStart",
                             &Param::allowChangedModelWarmStart);
+        param.def_readwrite("avoidGram", &Param::avoidGram);
         auto result = py::class_<Result>(
             module, ("CurvatureSolveResult" + suffix).c_str());
         result.def_property_readonly("status", [](const Result &value) {

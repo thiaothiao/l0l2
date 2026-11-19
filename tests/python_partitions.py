@@ -81,6 +81,12 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
         np.testing.assert_array_equal(reduced.refinement.kappa,expected_curvature)
         assert reduced.point.solution.x[2] == 0
         np.testing.assert_allclose(reduced.point.evaluation.selectedOffset,.7*.6**2,atol=tolerance)
+        options.avoidGram = True
+        product = cls("solvePartitionedCurvature")(a,b,options,states=states,refinement=refinement,
+            execution=lm.PartitionExecution.EliminateSelected)
+        np.testing.assert_allclose(product.point.evaluation.relaxationPrimal,
+            reduced.point.evaluation.relaxationPrimal,atol=tolerance)
+        options.avoidGram = False
         bb_options = cls("BBOptions")(beta=.7,delta=.6,withIntercept=True)
         bb_options.innerTolerance = options.absoluteTolerance
         bb_options.absoluteTolerance = bb_options.relativeTolerance = tolerance
@@ -92,6 +98,14 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
             result = search.solve(a,b)
             np.testing.assert_allclose(result.upper,reference.upper,atol=tolerance)
             assert result.failures == 0 and not result.rigorouslyCertified
+            for workers in (1,2):
+                bb_options.avoidGram = True
+                bb_options.workers = workers
+                search.options = bb_options
+                product_search = search.solve(a,b)
+                np.testing.assert_allclose(product_search.upper,reference.upper,atol=tolerance)
+                assert product_search.failures == 0 and not product_search.rigorouslyCertified
+            bb_options.avoidGram = False
         for bound, inner in ((lm.BBBoundFamily.OTR,lm.InnerSolver.CCD),
                              (lm.BBBoundFamily.WBCR,lm.InnerSolver.Continuation)):
             search = cls("BranchAndBound")(bb_options,bound=bound,inner=inner)
@@ -107,4 +121,24 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
         raise AssertionError("fixed q/refinement conflict accepted")
     except ValueError:
         pass
+    eta = cls("computeRidgeCurvature")(a,.7,withIntercept=True,avoidGram=True)
+    np.testing.assert_allclose(eta,cls("computeRidgeCurvature")(a,.7,withIntercept=True),atol=tolerance)
+    bound = cls("computeRidgeCMax")(a,eta,.7,withIntercept=True,avoidGram=True)
+    np.testing.assert_allclose(bound,cls("computeRidgeCMax")(a,eta,.7,withIntercept=True),atol=tolerance)
+    np.testing.assert_allclose(cls("largestGramEigenvalue")(a,avoidGram=True),np.linalg.norm(a,ord=2)**2,atol=tolerance*10)
+    for family in (lm.BBBoundFamily.OTR,lm.BBBoundFamily.WBCR):
+        bb_options.avoidGram = True
+        search = cls("BranchAndBound")(bb_options,bound=family,
+            inner=lm.InnerSolver.Continuation if family==lm.BBBoundFamily.WBCR else lm.InnerSolver.CCD)
+        try:
+            search.solve(a,b)
+            raise AssertionError("unsupported avoidGram configuration accepted")
+        except ValueError:
+            pass
+# An exact null-space witness e_0-e_1 has curvature -q_0, even with
+# a million zero-shift columns. A feature-count-scaled QR cutoff loses it.
+wide = np.ones((1, 1_000_000), dtype=np.float32)
+wide_q = np.zeros(wide.shape[1], dtype=np.float32)
+wide_q[0] = .25
+assert lm.ProductCurvatureValidatorf().validate(wide, wide_q).status == lm.CurvatureFeasibility.Infeasible
 print("Python partition APIs passed in float and double")

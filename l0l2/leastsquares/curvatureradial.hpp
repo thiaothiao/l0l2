@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <l0l2/leastsquares/curvaturegeometry.hpp>
+#include <l0l2/leastsquares/gramfree.hpp>
 
 namespace l0l2::linearmodel::leastsquares
 {
@@ -85,8 +86,8 @@ namespace l0l2::linearmodel::leastsquares
         const Scalar dataScale = a.cwiseAbs().maxCoeff();
         if (dataScale == Scalar(0))
             return Scalar(0);
-        const Matrix<Scalar> scaledData = a / dataScale;
-        Eigen::JacobiSVD<Matrix<Scalar>> svd(scaledData, Eigen::ComputeThinV);
+        Eigen::JacobiSVD<Matrix<Scalar>> svd(a / dataScale,
+                                             Eigen::ComputeThinV);
         if (svd.info() != Eigen::Success || !svd.singularValues().allFinite())
             throw std::runtime_error("projected radial SVD failed");
         const Scalar rankTolerance = Scalar(10) *
@@ -204,8 +205,11 @@ namespace l0l2::linearmodel::leastsquares
      * @param eta Finite nonnegative direction matching the feature count.
      * @param beta Finite strictly positive construction ridge.
      * @param withIntercept Center features before forming H=A^T*A+beta*I.
+     * @param avoidGram Use sample-space inertia bisection, without a feature
+     * Gram or inverse matrix. Unresolved numerical inertia throws.
      * @return Numerical maximum for H-c*diag(eta)>=0, or positive infinity for
-     * the zero direction. Uses a dense Gram matrix and a single LDLT.
+     * the zero direction. The default path uses a dense Gram matrix and a
+     * single LDLT; avoidGram selects sample-space inertia instead.
      * @throws std::invalid_argument If inputs or the factorization are invalid.
      * @throws std::runtime_error If numerical solves fail.
      * @throws std::overflow_error If centering, H or the maximum is not finite
@@ -215,7 +219,7 @@ namespace l0l2::linearmodel::leastsquares
     template <std::floating_point Scalar>
     Scalar computeRidgeCMax(const Matrix<Scalar> &data,
                             const Vector<Scalar> &eta, Scalar beta,
-                            bool withIntercept = false)
+                            bool withIntercept = false, bool avoidGram = false)
     {
         if (!data.rows() || !data.cols() || !data.allFinite() ||
             eta.size() != data.cols() || !eta.allFinite() ||
@@ -230,6 +234,44 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::overflow_error("nonfinite centered radial design");
         }
         const Matrix<Scalar> &a = withIntercept ? centered : data;
+        if (avoidGram)
+        {
+            if (eta.isZero(Scalar(0)))
+                return std::numeric_limits<Scalar>::infinity();
+            Scalar upper = std::numeric_limits<Scalar>::infinity();
+            for (Index j = 0; j < a.cols(); ++j)
+                if (eta[j] > 0)
+                    upper = std::min(upper,
+                                     (a.col(j).squaredNorm() + beta) / eta[j]);
+            if (!(upper > 0) || !std::isfinite(upper))
+                throw std::overflow_error(
+                    "invalid product ridge radial bracket");
+            Scalar lower = 0;
+            Vector<Scalar> diagonal(a.cols());
+            for (unsigned step = 0; step < 128; ++step)
+            {
+                const Scalar middle = lower + (upper - lower) / Scalar(2);
+                if (middle == lower || middle == upper)
+                    break;
+                diagonal.array() = beta - middle * eta.array();
+                if (!diagonal.allFinite())
+                    throw std::overflow_error(
+                        "nonfinite product ridge radial shift");
+                const auto evidence = detail::diagonalGramInertia(
+                    a, diagonal, Scalar(0), Scalar(0));
+                if (!evidence.resolved)
+                    throw std::runtime_error(
+                        "product ridge radial inertia unresolved");
+                if (evidence.feasible)
+                    lower = middle;
+                else
+                    upper = middle;
+            }
+            if (!(lower > 0))
+                throw std::runtime_error(
+                    "product ridge radial maximum unresolved");
+            return lower;
+        }
         Matrix<Scalar> hessian = a.transpose() * a;
         hessian.diagonal().array() += beta;
         if (!hessian.allFinite())

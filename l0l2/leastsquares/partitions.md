@@ -92,11 +92,12 @@ eta and c_max. Only U receives curvature; selected/excluded effective entries
 are zero. The paid offset, original beta and rho remain unchanged. Total kappa
 is used for the ridge family because q=kappa-beta can be negative.
 
-`shrinkFraction` defaults to zero and may be in [0,1]. A positive fraction
-epsilon replaces the entire selected kappa by `(1-epsilon)*kappa`, rather
-than shrinking q alone. In exact arithmetic this makes the reduced quadratic
-positive definite with margin at least epsilon*H. At one, the node is ridge
-plus its paid offset. The multiplier in the diagnostic selection is the
+`shrinkFraction` defaults to zero and may be in [0,1]. The projected families
+shrink q, giving `kappa=beta+(1-epsilon)*c*d`. The ridge family shrinks total
+kappa, giving `(1-epsilon)*c*eta`; for feasible curvature this gives the
+reduced quadratic a margin of at least epsilon*H in exact arithmetic. At one,
+the projected families retain BCR, while the ridge family becomes ridge plus
+its paid offset. The multiplier in the diagnostic selection is the
 unshrunk multiplier; `kappa` records the applied shrink.
 At delta=0 the CCD result's coefficients use effective kappa=0 for ridge;
 the selection diagnostics retain the chosen geometric kappa.
@@ -202,6 +203,77 @@ All strategies include paid offsets once. Strict reliability retains safe or
 independently certified bounds; a new numerical dual does not become a strict
 pruning certificate. Equal-bound queues, unresolved-node fallback branching and
 per-worker numerical state remain in the existing support-tree engine.
+
+## Optional execution without a feature Gram
+
+Set `DirectQWeightedBCRRegressor::Param::avoidGram=true` for direct/canonical
+CCD, including `PartitionedCurvatureSolver`. Set `BBOptions::avoidGram=true`
+for supported CCD branch-and-bound policies. Both default to false. Existing
+BCR, fixed-weight WBCR, Lasso and Elastic Net sweeps already use residuals and
+design products; they do not need a new flag for their coordinate kernels.
+
+```cpp
+DirectQWeightedBCRRegressor<double>::Param param;
+param.beta = 0.7;
+param.delta = 0.6;
+param.q = Vector<double>::Zero(A.cols());
+param.avoidGram = true;
+auto point = DirectQWeightedBCRRegressor<double>(param).solve(A, b);
+```
+
+This option avoids the feature matrix Q=A^T*A in CCD domain validation,
+selected-node reduction, and optional ridge/eta refinement. Products remain
+`Q*x=A^T*(A*x)` and quadratic forms use `||A*x||^2`. The existing
+`ATAPlusBetaIMatrix` is the borrowed Eigen operator used by PCG. Reduced nodes
+provide `applyHessian(y)` and `quadraticForm(y)` for their ridge Hessian.
+
+In product mode, node reduction factors the sample system
+`S=beta*I+A_F*A_F^T=L*L^T`. Its compatibility data are
+`T=sqrt(beta)*L^{-1}*A_U` and `t=sqrt(beta)*L^{-1}*b`; triangular solves are
+used instead of inverses. Selected coefficients are recovered as
+`(L^{-1}*A_F)^T*(t-T*y)/sqrt(beta)`. The result stores this F-by-samples
+recovery map. `hessian` and `selectedCross` are empty, and `usesProducts` is
+true. The original paid offset is preserved. Switching storage modes
+invalidates the factorization convention; caches remain worker-local.
+A failed sample assembly or factorization remains a numerical failure on
+subsequent cache hits; an older factor cannot be used to produce a transformed
+model or a lower estimate.
+
+`ProductCurvatureValidator` and `ProductKappaValidator` use sample-space
+inertia, including singular boundaries. For D=diag(beta-kappa), zero entries
+of D are eliminated by rank-aware QR of their design columns. Its relative
+rank threshold is `10*epsilon*min(samples,zero-columns)`, so a large feature
+count alone cannot discard every pivot in a wide float design. If B denotes
+the remaining columns projected off that range, and p counts negative entries
+of D, the condition is `lambda_p(I+B*D^{-1}*B^T)<=0` (ascending eigenvalues).
+If p exceeds the remaining sample dimension, the model is infeasible. The
+sample matrix is equilibrated by a positive diagonal congruence before its
+inertia is measured. No power-iteration underestimate is used to accept PSD.
+The scalar spectrum here is not the spectrum of the feature Hessian:
+`validation.usesSampleInertia=true`, `minimumEigenvalue=NaN`, and `tolerance`
+refers to the equilibrated sample matrix. These are numerical checks and do
+not produce certificates. Unresolved arithmetic keeps an indeterminate
+status, rather than falling back silently to a dense feature Gram.
+
+`computeRidgeCurvature(A,beta,withIntercept,avoidGram)` uses thin SVD when
+requested. `computeRidgeCMax(A,eta,beta,withIntercept,avoidGram)` then locates
+the radial boundary by sample-space inertia bisection. These methods avoid a
+feature inverse or feature Gram, at the cost of repeated small eigensolves.
+`largestGramEigenvalue(A,true)` uses `sigma_max(A)^2`; it is an ordinary
+floating-point estimate, distinct from `gramSpectralNormUpperBound`.
+
+This mode still uses sample-sized dense systems and QR/SVD workspaces. It is
+intended particularly for wide designs; the default dense path may be faster
+for tall, narrow problems. Required centering and owned prepared-worker data
+are retained for safe lifetimes and parallel starts. Evaluation reuses its
+gradient product and avoids full design/target copies when centering is not
+needed; all-zero-curvature PCG also borrows the complete design instead of
+gathering it again. Projected refinement scales q directly without a temporary
+scaled vector. No unsafe references to temporary Eigen expressions are kept.
+
+Outer MaxMin and continuation configurations reject an enabled BB option.
+Their algorithms and options are unchanged. Custom C++ bound/reducer policies
+must declare `supportsAvoidGram` before the engine accepts this mode.
 
 ## Python
 

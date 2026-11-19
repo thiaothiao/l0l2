@@ -3,6 +3,8 @@
  */
 #pragma once
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
+#include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
 #include <concepts>
@@ -11,6 +13,50 @@
 
 namespace l0l2::linearmodel::leastsquares
 {
+    /** @brief Compute lambda_max(A^T*A), optionally through sigma_max(A)^2.
+     * @param input Finite nonempty real design expression; center beforehand
+     * if a centered spectrum is required.
+     * @param avoidGram Use singular values only, without a feature Gram.
+     * @return Numerical largest eigenvalue; not a conservative upper
+     * certificate.
+     * @throws std::invalid_argument For empty or nonfinite input.
+     * @throws std::runtime_error For a failed spectral solve.
+     * @throws std::overflow_error For an unrepresentable squared norm.
+     * @tparam Derived Floating-point Eigen matrix expression.
+     */
+    template <class Derived>
+        requires std::floating_point<typename Derived::Scalar>
+    typename Derived::Scalar
+    largestGramEigenvalue(const Eigen::MatrixBase<Derived> &input,
+                          bool avoidGram = false)
+    {
+        using Scalar = typename Derived::Scalar;
+        using Dense = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
+        if (!input.rows() || !input.cols() || !input.allFinite())
+            throw std::invalid_argument("invalid Gram spectrum input");
+        Scalar result;
+        if (avoidGram)
+        {
+            const Eigen::JacobiSVD<Dense> svd(input);
+            if (svd.info() != Eigen::Success)
+                throw std::runtime_error("Gram spectrum SVD failed");
+            result = svd.singularValues()[0] * svd.singularValues()[0];
+        }
+        else
+        {
+            const Dense gram = input.transpose() * input;
+            if (!gram.allFinite())
+                throw std::overflow_error("nonfinite Gram spectrum matrix");
+            const Eigen::SelfAdjointEigenSolver<Dense> eigen(
+                gram, Eigen::EigenvaluesOnly);
+            if (eigen.info() != Eigen::Success)
+                throw std::runtime_error("Gram spectrum eigensolver failed");
+            result = eigen.eigenvalues().tail(1)[0];
+        }
+        if (!std::isfinite(result))
+            throw std::overflow_error("unrepresentable Gram spectrum");
+        return result;
+    }
     /** @brief Apply Algorithm 2 (Lip_dense), Delattre et al., ICML 2023,
      * page 5.
      *
