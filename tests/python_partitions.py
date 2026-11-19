@@ -98,14 +98,17 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
             result = search.solve(a,b)
             np.testing.assert_allclose(result.upper,reference.upper,atol=tolerance)
             assert result.failures == 0 and not result.rigorouslyCertified
-            for workers in (1,2):
-                bb_options.avoidGram = True
-                bb_options.workers = workers
-                search.options = bb_options
-                product_search = search.solve(a,b)
-                np.testing.assert_allclose(product_search.upper,reference.upper,atol=tolerance)
-                assert product_search.failures == 0 and not product_search.rigorouslyCertified
+            for avoid_gram, avoid_hessian in ((False,True),(True,False),(True,True)):
+                for workers in (1,2):
+                    bb_options.avoidGram = avoid_gram
+                    bb_options.avoidHessian = avoid_hessian
+                    bb_options.workers = workers
+                    search.options = bb_options
+                    product_search = search.solve(a,b)
+                    np.testing.assert_allclose(product_search.upper,reference.upper,atol=tolerance)
+                    assert product_search.failures == 0 and not product_search.rigorouslyCertified
             bb_options.avoidGram = False
+            bb_options.avoidHessian = False
         for bound, inner in ((lm.BBBoundFamily.OTR,lm.InnerSolver.CCD),
                              (lm.BBBoundFamily.WBCR,lm.InnerSolver.Continuation)):
             search = cls("BranchAndBound")(bb_options,bound=bound,inner=inner)
@@ -127,14 +130,16 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-4), ("d", np.float64, 2e-7
     np.testing.assert_allclose(bound,cls("computeRidgeCMax")(a,eta,.7,withIntercept=True),atol=tolerance)
     np.testing.assert_allclose(cls("largestGramEigenvalue")(a,avoidGram=True),np.linalg.norm(a,ord=2)**2,atol=tolerance*10)
     for family in (lm.BBBoundFamily.OTR,lm.BBBoundFamily.WBCR):
-        bb_options.avoidGram = True
-        search = cls("BranchAndBound")(bb_options,bound=family,
-            inner=lm.InnerSolver.Continuation if family==lm.BBBoundFamily.WBCR else lm.InnerSolver.CCD)
-        try:
-            search.solve(a,b)
-            raise AssertionError("unsupported avoidGram configuration accepted")
-        except ValueError:
-            pass
+        for avoid_gram, avoid_hessian in ((True,False),(False,True)):
+            bb_options.avoidGram = avoid_gram
+            bb_options.avoidHessian = avoid_hessian
+            search = cls("BranchAndBound")(bb_options,bound=family,
+                inner=lm.InnerSolver.Continuation if family==lm.BBBoundFamily.WBCR else lm.InnerSolver.CCD)
+            try:
+                search.solve(a,b)
+                raise AssertionError("unsupported matrix omission configuration accepted")
+            except ValueError:
+                pass
 # An exact null-space witness e_0-e_1 has curvature -q_0, even with
 # a million zero-shift columns. A feature-count-scaled QR cutoff loses it.
 wide = np.ones((1, 1_000_000), dtype=np.float32)

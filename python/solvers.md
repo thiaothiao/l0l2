@@ -19,6 +19,11 @@ and no feature minimum-eigenvalue estimate. See the
 [storage and numerical contracts](../l0l2/leastsquares/partitions.md#optional-execution-without-a-feature-gram).
 The option defaults to false and is rejected for outer MaxMin/continuation BB.
 
+`BBOptionsf/d.avoidHessian=True` independently skips the reduced Schur Hessian
+for CCD bounds, retaining dense selected-variable solves and validation.
+It defaults to false; `avoidGram=True` already implies that omission. This
+option also rejects outer MaxMin/continuation BB configurations.
+
 CCD node relaxations optionally accept `CCDNodeCurvatureRefinementf/d` with
 `family=CCDNodeCurvatureFamily.ProjectedMaximum`, `ProjectedUniformActive`
 or `RidgeMaximum`, and `shrinkFraction` (default zero). Pass `refinement=` to

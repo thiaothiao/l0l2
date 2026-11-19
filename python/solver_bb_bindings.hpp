@@ -117,6 +117,10 @@ namespace l0l2::python
                 (inner != SPCAInnerSolver::CCD || bound == BBBoundFamily::OTR))
                 throw std::invalid_argument(
                     "avoidGram supports CCD bounds only");
+            if (options.avoidHessian &&
+                (inner != SPCAInnerSolver::CCD || bound == BBBoundFamily::OTR))
+                throw std::invalid_argument(
+                    "avoidHessian supports CCD bounds only");
             if (refinement.enabled())
             {
                 if (inner != SPCAInnerSolver::CCD ||
@@ -201,6 +205,7 @@ namespace l0l2::python
         options.def_readwrite("stopOnFailure", &Options::stopOnFailure);
         options.def_readwrite("recordHistory", &Options::recordHistory);
         options.def_readwrite("avoidGram", &Options::avoidGram);
+        options.def_readwrite("avoidHessian", &Options::avoidHessian);
         {
             using Type = ls::BBNode<Scalar>;
             auto binding =

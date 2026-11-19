@@ -43,6 +43,8 @@ or ridge-eta radial curvature after selected ridge elimination. This option
 is available for partitioned CCD and CCD branch-and-bound bounds only.
 The [optional no-feature-Gram mode](../l0l2/leastsquares/partitions.md#optional-execution-without-a-feature-gram)
 uses sample-space validation/reduction and SVD geometry for wide designs.
+CCD branch-and-bound can also [omit only the reduced Hessian](../l0l2/leastsquares/partitions.md#omit-only-the-reduced-hessian)
+with `BBOptions::avoidHessian`, retaining selected dense solves and product queries.
 Weighted/OTR branch-and-bound also supports an optional
 [budgeted BCR candidate heuristic](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
 through a separate candidate-only channel.

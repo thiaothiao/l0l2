@@ -27,6 +27,8 @@ namespace l0l2::linearmodel::leastsquares
         Scalar rho = 0;   ///< Original support cost beta*delta^2.
         bool avoidGram =
             false; ///< Request CCD sample-space reduction/validation.
+        bool avoidHessian =
+            false; ///< Omit the reduced Hessian, retaining its product queries.
         std::uint64_t identity =
             0; ///< Original target identity, including centering metadata.
         /** @brief Center and identify one original target.
@@ -48,12 +50,14 @@ namespace l0l2::linearmodel::leastsquares
          * @param threshold Nonnegative support threshold.
          * @param intercept Fit a free intercept.
          * @param avoidFeatureGram Use products and sample-space node systems.
+         * @param avoidReducedHessian Omit the optional reduced Hessian matrix.
          */
         BBProblem(const Matrix<Scalar> &A, const Vector<Scalar> &b,
                   Scalar ridge, Scalar threshold, bool intercept,
-                  bool avoidFeatureGram)
+                  bool avoidFeatureGram, bool avoidReducedHessian = false)
             : data(A), targets(b), means(Vector<Scalar>::Zero(A.cols())),
-              beta(ridge), delta(threshold), avoidGram(avoidFeatureGram)
+              beta(ridge), delta(threshold), avoidGram(avoidFeatureGram),
+              avoidHessian(avoidReducedHessian)
         {
             detail::validateData(A, b);
             detail::validateRidgeBeta(beta);
@@ -141,18 +145,20 @@ namespace l0l2::linearmodel::leastsquares
     {
         Matrix<Scalar> data;        ///< R_F^(1/2) A_L compatibility design.
         Vector<Scalar> targets;     ///< R_F^(1/2) b compatibility response.
-        Matrix<Scalar> hessian;     ///< A_L' R_F A_L + beta I.
+        Matrix<Scalar> hessian;     ///< Optional A_L' R_F A_L + beta I; empty
+                                    ///< with avoidHessian or avoidGram.
         Vector<Scalar> correlation; ///< A_L' R_F b.
         Scalar constant =
             0; ///< b' R_F b + rho*|F|, already includes paid support.
         Scalar offset =
             0; ///< Only rho*|F|, added once to compatibility LS results.
-        Vector<Scalar> selectedBase;  ///< G_F^-1 A_F' b.
-        Matrix<Scalar> selectedCross; ///< G_F^-1 A_F' A_L.
+        Vector<Scalar> selectedBase;        ///< G_F^-1 A_F' b.
+        Matrix<Scalar> selectedCross;       ///< G_F^-1 A_F' A_L.
         Matrix<Scalar> selectedResidualMap; ///< Product mode: selected recovery
                                             ///< from the transformed residual.
         Scalar ridge = 0;          ///< Original ridge for Hessian products.
-        bool usesProducts = false; ///< Hessian and selectedCross are omitted.
+        bool usesProducts = false; ///< Sample-space recovery; selectedCross
+                                   ///< and Hessian are omitted.
         std::vector<Index>
             free; ///< Stable local-to-global map for undecided L.
         std::vector<Index>
@@ -218,6 +224,8 @@ namespace l0l2::linearmodel::leastsquares
     {
         static constexpr bool supportsAvoidGram =
             true; ///< Optional sample-space backend.
+        static constexpr bool supportsAvoidHessian =
+            true; ///< Optional omission of the reduced Hessian.
         /** @brief Selected-system cache, invalidated by target identity or
          * selected-index changes. */
         struct Workspace
@@ -305,8 +313,11 @@ namespace l0l2::linearmodel::leastsquares
             {
                 out.data = std::move(T);
                 out.targets = problem.targets;
-                out.hessian.noalias() = out.data.transpose() * out.data;
-                out.hessian.diagonal().array() += problem.beta;
+                if (!problem.avoidHessian)
+                {
+                    out.hessian.noalias() = out.data.transpose() * out.data;
+                    out.hessian.diagonal().array() += problem.beta;
+                }
                 out.correlation.noalias() = out.data.transpose() * out.targets;
                 out.constant = out.targets.squaredNorm();
                 if (!out.hessian.allFinite() || !out.correlation.allFinite() ||
@@ -357,9 +368,12 @@ namespace l0l2::linearmodel::leastsquares
                 out.data = root * T;
                 out.targets = root * problem.targets;
             }
-            out.hessian = T.transpose() * R * T;
-            out.hessian.diagonal().array() += problem.beta;
-            out.correlation = T.transpose() * R * problem.targets;
+            if (!problem.avoidHessian)
+            {
+                out.hessian = T.transpose() * R * T;
+                out.hessian.diagonal().array() += problem.beta;
+            }
+            out.correlation = T.transpose() * (R * problem.targets);
             out.constant =
                 problem.targets.dot(R * problem.targets) + out.offset;
             if (!out.data.allFinite() || !out.targets.allFinite() ||

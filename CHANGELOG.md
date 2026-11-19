@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Independent `BBOptions::avoidHessian` for CCD bounds in C++ and both Python
+  precisions. Omits the reduced Schur Hessian while retaining selected LDLT
+  reuse, recovery and design-based Hessian/quadratic queries. Includes
+  dense/omitted comparisons, serial/parallel search comparisons and a
+  100,000-column root regression. Broader `avoidGram` behavior is preserved.
+
 - Optional `avoidGram` constructor argument for LDLT and QR ridge regressors,
   including both Python precisions. Uses sample-space regularized equations
   and borrowed uncentered inputs/responses; preserves feature-space defaults,

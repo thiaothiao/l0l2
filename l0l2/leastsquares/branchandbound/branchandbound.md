@@ -74,6 +74,15 @@ updates; selected-map changes currently refactor rather than perform bordered
 updates. Curvature is validated against each actual reduced model. No full
 SDP backend or rigorously rounded leaf/incumbent backend is supplied.
 
+For CCD bounds, set `options.avoidHessian=true` to omit the reduced Schur
+Hessian while retaining dense selected solves. Reduced nodes still expose
+`applyHessian(y)` and `quadraticForm(y)` through their transformed design.
+The default retains the explicit matrix. `options.avoidGram=true` additionally
+uses sample-space selected solves and validation, and already omits that
+Hessian. See the [storage contracts](../partitions.md#omit-only-the-reduced-hessian)
+for cache reuse and remaining allocations. These options do not apply to
+outer MaxMin or continuation bounds.
+
 Python `BranchAndBoundf/d` expose these strategies and detailed results;
 `SimpleBranchAndBound` remains the compatible BCR entry point.
 

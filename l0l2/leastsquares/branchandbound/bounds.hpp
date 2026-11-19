@@ -125,6 +125,8 @@ namespace l0l2::linearmodel::leastsquares
     template <std::floating_point Scalar> struct BBStateBCRBound
     {
         static constexpr bool supportsAvoidGram = true; ///< Uses CCD products.
+        static constexpr bool supportsAvoidHessian =
+            true; ///< Does not consume the reduced Hessian.
         /** @brief No cross-node numerical state is shared. */
         struct Workspace
         {
@@ -180,6 +182,8 @@ namespace l0l2::linearmodel::leastsquares
     {
         static constexpr bool supportsAvoidGram =
             true; ///< Optional sample inertia.
+        static constexpr bool supportsAvoidHessian =
+            true; ///< Does not consume the reduced Hessian.
         Vector<Scalar>
             q; ///< Fixed original-index q; empty defaults to BCR q=0.
         Vector<Scalar> kappa; ///< Optional original-index canonical curvature;
@@ -332,6 +336,8 @@ namespace l0l2::linearmodel::leastsquares
         static constexpr bool supportsAvoidGram =
             std::same_as<Inner, OTRCCDMinimizer<Scalar>>;
         ///< Product mode is limited to the CCD backend.
+        static constexpr bool supportsAvoidHessian = supportsAvoidGram;
+        ///< Hessian omission is supported for the CCD backend.
         Curvature curvature; ///< Concrete canonical parameter selection.
         Inner inner;         ///< Concrete minimization oracle.
         /** @brief Worker-owned inner state. */

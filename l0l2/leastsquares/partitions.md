@@ -275,6 +275,29 @@ Outer MaxMin and continuation configurations reject an enabled BB option.
 Their algorithms and options are unchanged. Custom C++ bound/reducer policies
 must declare `supportsAvoidGram` before the engine accepts this mode.
 
+### Omit only the reduced Hessian
+
+Set `BBOptions::avoidHessian=true` to omit the reduced Schur Hessian for CCD
+bounds independently of `avoidGram`. The default is false. In this mode,
+`BBReducedNode::hessian` is empty; `applyHessian(y)` and `quadraticForm(y)`
+remain available through design products:
+
+```text
+H*y = T^T*(T*y) + beta*y
+y^T*H*y = ||T*y||^2 + beta*||y||^2
+```
+
+Selected-variable elimination still uses its dense selected ridge system and
+`selectedCross`; `usesProducts` remains false unless `avoidGram` is enabled.
+Changing only `avoidHessian` reuses compatible selected factorizations.
+Curvature validation and geometry may still form feature matrices: use
+`avoidGram=true` for their sample-space alternatives. That broader option
+already omits the reduced Hessian even when `avoidHessian=false`.
+
+Both switches support CCD bounds only; outer MaxMin and continuation policies
+reject them. Custom bound/reducer policies must declare
+`supportsAvoidHessian` to accept the independent omission option.
+
 ## Python
 
 All scalar APIs use `f`/`d`. Direct-q now accepts `states=` just like BCR and

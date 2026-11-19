@@ -69,6 +69,8 @@ namespace l0l2::linearmodel::leastsquares
             false; ///< Retain global bounds after each completed batch.
         bool avoidGram =
             false; ///< Optional no-feature-Gram mode for CCD bounds.
+        bool avoidHessian =
+            false; ///< Omit the reduced Schur Hessian for CCD bounds.
     };
     /** @brief Actual global numerical bounds after a completed batch.
      * @tparam Scalar Floating-point type.
@@ -610,9 +612,26 @@ namespace l0l2::linearmodel::leastsquares
                     throw std::invalid_argument(
                         "avoidGram is unsupported by these BB policies");
             }
-            const BBProblem<Scalar> problem(A, b, options.beta, options.delta,
-                                            options.withIntercept,
-                                            options.avoidGram);
+            if (options.avoidHessian)
+            {
+                if constexpr (requires {
+                                  Bound::supportsAvoidHessian;
+                                  Reducer::supportsAvoidHessian;
+                              })
+                {
+                    if constexpr (!Bound::supportsAvoidHessian ||
+                                  !Reducer::supportsAvoidHessian)
+                        throw std::invalid_argument(
+                            "avoidHessian requires a CCD bound and supported "
+                            "reducer");
+                }
+                else
+                    throw std::invalid_argument(
+                        "avoidHessian is unsupported by these BB policies");
+            }
+            const BBProblem<Scalar> problem(
+                A, b, options.beta, options.delta, options.withIntercept,
+                options.avoidGram, options.avoidHessian);
             constexpr bool auxiliaryEnabled =
                 Auxiliary::enabled && !isBaselineBCRBound<Bound>;
             if constexpr (auxiliaryEnabled &&
