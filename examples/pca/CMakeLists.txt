@@ -1,2 +1,5 @@
 add_executable(spca pca.cpp)
 target_link_libraries(spca PRIVATE l0l2::headers)
+if(MSVC)
+    target_compile_options(spca PRIVATE /bigobj)
+endif()

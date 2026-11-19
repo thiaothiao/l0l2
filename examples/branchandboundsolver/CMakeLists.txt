@@ -10,3 +10,6 @@ add_custom_command(TARGET branchandbound POST_BUILD
 )
 
 set_target_properties(branchandbound PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+    target_compile_options(branchandbound PRIVATE /bigobj)
+endif()
