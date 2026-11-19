@@ -35,8 +35,8 @@ namespace
         using QR = ls::QRL2Regressor<Scalar>;
         using PCG = ls::PCGL2Regressor<Scalar>;
         py::class_<LDLT>(module, ("LDLTL2Regressor" + suffix).c_str())
-            .def(py::init<Scalar, bool>(), py::arg("beta") = Scalar(1),
-                 py::arg("hasIntercept") = false)
+            .def(py::init<Scalar, bool, bool>(), py::arg("beta") = Scalar(1),
+                 py::arg("hasIntercept") = false, py::arg("avoidGram") = false)
             .def(
                 "fit",
                 [](const LDLT &solver, const Matrix &a, const Vector &b) {
@@ -45,8 +45,8 @@ namespace
                 py::arg("matData"), py::arg("vectData"),
                 "Fit ridge regression using LDLT.");
         py::class_<QR>(module, ("QRL2Regressor" + suffix).c_str())
-            .def(py::init<Scalar, bool>(), py::arg("beta") = Scalar(1),
-                 py::arg("hasIntercept") = false)
+            .def(py::init<Scalar, bool, bool>(), py::arg("beta") = Scalar(1),
+                 py::arg("hasIntercept") = false, py::arg("avoidGram") = false)
             .def(
                 "fit",
                 [](const QR &solver, const Matrix &a, const Vector &b) {

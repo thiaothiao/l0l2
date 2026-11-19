@@ -7,6 +7,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional `avoidGram` constructor argument for LDLT and QR ridge regressors,
+  including both Python precisions. Uses sample-space regularized equations
+  and borrowed uncentered inputs/responses; preserves feature-space defaults,
+  intercept handling and custom direct-policy compatibility. Adds independent
+  augmented-least-squares/PCG comparisons and a wide-design regression.
+
 - Opt-in `avoidGram` execution for direct/canonical CCD and CCD node bounds:
   sample-space inertia validation, sample-space selected ridge reduction,
   product Hessian/quadratic queries, SVD eta and spectral estimates, and

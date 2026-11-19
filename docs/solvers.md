@@ -7,7 +7,7 @@ Python names use `f` and `d` suffixes for float and double precision.
 
 | Family | C++ entry points | Header or guide |
 | --- | --- | --- |
-| Ridge | `LDLTL2Regressor`, `QRL2Regressor`, `PCGL2Regressor` | `l0l2/leastsquares/l2regressor/solver.hpp` |
+| Ridge | `LDLTL2Regressor`, `QRL2Regressor`, `PCGL2Regressor` | [Direct/sample-space and matrix-free ridge](../l0l2/leastsquares/l2regressor/README.md) |
 | Coordinate descent | `BCRRegressor`, `WeightedBCRRegressor`, `DirectQWeightedBCRRegressor`, `LASSORegressor`, `ELASTICNETRegressor` | `l0l2/leastsquares/cycliccoordinatedescent/`; [weighted BCR](../l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.md) |
 | Original continuation | `LinearSolver`, `PathStep` | `l0l2/leastsquares/linear/solver.hpp`, `step.hpp` |
 | Fixed-anchor continuation | `BCRNEW` | [Path queries, stopping modes and statuses](../l0l2/leastsquares/linear/bcrnew.md) |

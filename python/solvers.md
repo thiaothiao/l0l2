@@ -1,5 +1,13 @@
 # Python solver API
 
+Direct ridge constructors `LDLTL2Regressorf/d` and `QRL2Regressorf/d` accept
+`avoidGram=False`. Set it to `True` to factor `A*A.T+beta*I` and recover
+`x=A.T@y`, with the same intercept and objective scaling. This option is
+intended for wide designs and still uses sample-sized dense workspace.
+`PCGL2Regressorf/d` already avoids both Gram matrices. See the
+[ridge guide](../l0l2/leastsquares/l2regressor/README.md) for ownership and
+numerical limitations.
+
 Set `DirectQWeightedBCRParamf/d.avoidGram=True` or
 `BBOptionsf/d.avoidGram=True` to opt into CCD execution without a feature Gram.
 The partitioned CCD functions use the same parameter flag. Shared

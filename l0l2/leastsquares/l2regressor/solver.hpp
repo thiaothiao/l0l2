@@ -56,12 +56,81 @@ namespace l0l2
                           Solution<typename ImplementationType::Scalar>>;
                 };
 
+            namespace detail
+            {
+                /** @brief Solve ridge equations in feature or sample space.
+                 * @param data Borrowed uncentered design.
+                 * @param targets Borrowed response.
+                 * @param beta Validated positive ridge coefficient.
+                 * @param avoidGram Factor AA^T+beta*I and recover A^T*y instead
+                 * of forming A^T*A; intended for wide designs.
+                 * @return Owned uncentered ridge coefficients.
+                 * @tparam Scalar Floating-point data type.
+                 * @tparam UseLDLT Select LDLT rather than Householder QR.
+                 * @pre Inputs have been validated by the public ridge wrapper.
+                 */
+                template <std::floating_point Scalar, bool UseLDLT>
+                Solution<Scalar> fitDirectRidge(const Matrix<Scalar> &data,
+                                                const Vector<Scalar> &targets,
+                                                Scalar beta, bool avoidGram)
+                {
+                    Matrix<Scalar> system;
+                    if (avoidGram)
+                        system.noalias() = data * data.transpose();
+                    else
+                        system.noalias() = data.transpose() * data;
+                    system.diagonal().array() += beta;
+                    Vector<Scalar> featureRhs;
+                    if (!avoidGram)
+                        featureRhs.noalias() = data.transpose() * targets;
+                    const Vector<Scalar> &rhs =
+                        avoidGram ? targets : featureRhs;
+                    if (!system.allFinite() || !rhs.allFinite())
+                        throw std::overflow_error(
+                            "nonfinite ridge normal equations");
+                    Vector<Scalar> solved;
+                    if constexpr (UseLDLT)
+                    {
+                        Eigen::LDLT<Matrix<Scalar>> factor(system);
+                        if (factor.info() != Eigen::Success ||
+                            !factor.isPositive() ||
+                            (factor.vectorD().array() <= Scalar(0)).any())
+                            throw std::runtime_error(
+                                "ridge LDLT factorization failed");
+                        solved = factor.solve(rhs);
+                        if (factor.info() != Eigen::Success ||
+                            !solved.allFinite())
+                            throw std::runtime_error("ridge LDLT solve failed");
+                    }
+                    else
+                    {
+                        Eigen::HouseholderQR<Matrix<Scalar>> factor(system);
+                        if (!factor.matrixQR().allFinite() ||
+                            (factor.matrixQR().diagonal().array() == Scalar(0))
+                                .any())
+                            throw std::runtime_error(
+                                "ridge QR factorization failed");
+                        solved = factor.solve(rhs);
+                        if (!solved.allFinite())
+                            throw std::runtime_error("ridge QR solve failed");
+                    }
+                    if (!avoidGram)
+                        return Solution<Scalar>(std::move(solved));
+                    Vector<Scalar> x = data.transpose() * solved;
+                    if (!x.allFinite())
+                        throw std::runtime_error(
+                            "nonfinite sample-space ridge coefficients");
+                    return Solution<Scalar>(std::move(x));
+                }
+            } // namespace detail
+
             /** @brief Ridge regression using a direct matrix factorization.
              * @details fit is const and owns its workspace. An unpenalized
              * intercept is recovered from cached feature and target means.
              * beta must be finite and positive. Public fit validates nonempty,
              * finite, dimensionally consistent data before constructing Eigen
-             * expressions.
+             * expressions. Optional avoidGram uses a dense sample-space system
+             * instead of a feature Gram; it is intended for wide designs.
              * @throws std::invalid_argument For invalid beta, data, or state
              * dimensions.
              * @throws std::overflow_error For nonfinite normal equations.
@@ -84,9 +153,14 @@ namespace l0l2
                  * @param beta Positive squared L2 regularization coefficient.
                  * @param hasIntercept Whether to fit an unpenalized constant
                  * intercept.
+                 * @param avoidGram Use AA^T+beta*I instead of A^T*A+beta*I.
+                 * Requires a policy accepting the extra fitNoIntercept boolean;
+                 * unsupported custom policies throw from fit when enabled.
                  */
-                L2RegressorDirect(Scalar beta, bool hasIntercept)
-                    : m_Beta{beta}, m_HasIntercept{hasIntercept}
+                L2RegressorDirect(Scalar beta, bool hasIntercept,
+                                  bool avoidGram = false)
+                    : m_Beta{beta}, m_HasIntercept{hasIntercept},
+                      m_AvoidGram{avoidGram}
                 {
                     detail::validateRidgeBeta(beta);
                 }
@@ -112,6 +186,8 @@ namespace l0l2
                 const Scalar m_Beta;
                 /** @brief Whether to center data and recover an intercept. */
                 const bool m_HasIntercept;
+                /** @brief Whether to request a sample-space direct solve. */
+                const bool m_AvoidGram;
             };
 
             template <NoInterceptDirectL2RegressorLike ImplementationType>
@@ -123,15 +199,37 @@ namespace l0l2
                 detail::validateData(matData, vectData);
                 detail::validateStates(coordinateStates, matData.cols());
                 const Implementation implementation{m_Beta};
+                const auto fitModel =
+                    [&](const Matrix<Scalar> &data,
+                        const Vector<Scalar> &targets) -> Solution<Scalar> {
+                    if (m_AvoidGram)
+                    {
+                        if constexpr (requires {
+                                          {
+                                              implementation.fitNoIntercept(
+                                                  data, targets,
+                                                  coordinateStates, true)
+                                          } -> std::convertible_to<
+                                                Solution<Scalar>>;
+                                      })
+                            return implementation.fitNoIntercept(
+                                data, targets, coordinateStates, true);
+                        else
+                            throw std::invalid_argument(
+                                "avoidGram unsupported by this ridge policy");
+                    }
+                    return implementation.fitNoIntercept(data, targets,
+                                                         coordinateStates);
+                };
 
                 if (m_HasIntercept)
                 {
                     const Vector<Scalar> featureMeans =
                         matData.colwise().mean().transpose();
                     const Scalar targetMean = vectData.mean();
-                    auto solution = implementation.fitNoIntercept(
-                        matData.rowwise() - featureMeans.transpose(),
-                        vectData.array() - targetMean, coordinateStates);
+                    auto solution =
+                        fitModel(matData.rowwise() - featureMeans.transpose(),
+                                 vectData.array() - targetMean);
 
                     solution.intercept =
                         targetMean - featureMeans.dot(solution.x);
@@ -141,8 +239,7 @@ namespace l0l2
                     return solution;
                 }
 
-                return implementation.fitNoIntercept(matData, vectData,
-                                                     coordinateStates);
+                return fitModel(matData, vectData);
             }
 
             /** @brief Ridge regression using an iterative matrix-free solve.
@@ -282,6 +379,8 @@ namespace l0l2
                  * @param coordinateStates Empty array for unrestricted
                  * coordinates, or one state per feature. Validated by wrappers
                  * but not enforced by the current ridge implementations.
+                 * @param avoidGram Factor AA^T+beta*I and recover A^T*y;
+                 * otherwise factor the feature normal equations.
                  * @return Owned uncentered regression result.
                  * @pre Inputs have been dimension-checked and validated by the
                  * public ridge wrapper.
@@ -289,7 +388,8 @@ namespace l0l2
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
                                const Vector<Scalar> &vectData,
-                               const CoordinateStates &coordinateStates) const;
+                               const CoordinateStates &coordinateStates,
+                               bool avoidGram = false) const;
 
               private:
                 /** @brief Squared L2 regularization coefficient. */
@@ -300,27 +400,11 @@ namespace l0l2
             Solution<typename LDLTImplementation<ScalarType>::Scalar>
             LDLTImplementation<ScalarType>::fitNoIntercept(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
-                [[maybe_unused]] const CoordinateStates &coordinateStates) const
+                [[maybe_unused]] const CoordinateStates &coordinateStates,
+                bool avoidGram) const
             {
-                using Vector = Vector<Scalar>;
-                using Matrix = Matrix<Scalar>;
-
-                Matrix ATA = matData.transpose() * matData;
-                ATA.diagonal().array() += m_Beta;
-
-                const Vector ATb = matData.transpose() * vectData;
-
-                if (!ATA.allFinite() || !ATb.allFinite())
-                    throw std::overflow_error(
-                        "nonfinite ridge normal equations");
-                Eigen::LDLT<Matrix> factor(ATA);
-                if (factor.info() != Eigen::Success || !factor.isPositive() ||
-                    (factor.vectorD().array() <= Scalar(0)).any())
-                    throw std::runtime_error("ridge LDLT factorization failed");
-                Vector x = factor.solve(ATb);
-                if (factor.info() != Eigen::Success || !x.allFinite())
-                    throw std::runtime_error("ridge LDLT solve failed");
-                return Solution<Scalar>(std::move(x));
+                return detail::fitDirectRidge<Scalar, true>(matData, vectData,
+                                                            m_Beta, avoidGram);
             }
 
             /** @brief Uncentered ridge solve using QR on the normal equations.
@@ -349,6 +433,8 @@ namespace l0l2
                  * @param coordinateStates Empty array for unrestricted
                  * coordinates, or one state per feature. Validated by wrappers
                  * but not enforced by the current ridge implementations.
+                 * @param avoidGram Factor AA^T+beta*I and recover A^T*y;
+                 * otherwise factor the feature normal equations.
                  * @return Owned uncentered regression result.
                  * @pre Inputs have been dimension-checked and validated by the
                  * public ridge wrapper.
@@ -356,7 +442,8 @@ namespace l0l2
                 Solution<Scalar>
                 fitNoIntercept(const Matrix<Scalar> &matData,
                                const Vector<Scalar> &vectData,
-                               const CoordinateStates &coordinateStates) const;
+                               const CoordinateStates &coordinateStates,
+                               bool avoidGram = false) const;
 
               private:
                 /** @brief Squared L2 regularization coefficient. */
@@ -367,27 +454,11 @@ namespace l0l2
             Solution<typename QRImplementation<ScalarType>::Scalar>
             QRImplementation<ScalarType>::fitNoIntercept(
                 const Matrix<Scalar> &matData, const Vector<Scalar> &vectData,
-                [[maybe_unused]] const CoordinateStates &coordinateStates) const
+                [[maybe_unused]] const CoordinateStates &coordinateStates,
+                bool avoidGram) const
             {
-                using Vector = Vector<Scalar>;
-                using Matrix = Matrix<Scalar>;
-
-                Matrix ATA = matData.transpose() * matData;
-                ATA.diagonal().array() += m_Beta;
-
-                const Vector ATb = matData.transpose() * vectData;
-
-                if (!ATA.allFinite() || !ATb.allFinite())
-                    throw std::overflow_error(
-                        "nonfinite ridge normal equations");
-                Eigen::HouseholderQR<Matrix> factor(ATA);
-                if (!factor.matrixQR().allFinite() ||
-                    (factor.matrixQR().diagonal().array() == Scalar(0)).any())
-                    throw std::runtime_error("ridge QR factorization failed");
-                Vector x = factor.solve(ATb);
-                if (!x.allFinite())
-                    throw std::runtime_error("ridge QR solve failed");
-                return Solution<Scalar>(std::move(x));
+                return detail::fitDirectRidge<Scalar, false>(matData, vectData,
+                                                             m_Beta, avoidGram);
             }
 
             /** @brief Direct ridge regressor using LDLT on normal equations.
