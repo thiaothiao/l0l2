@@ -1,3 +1,4 @@
 add_subdirectory(branchandboundsolver)
 add_subdirectory(relaxationsolvers)
 add_subdirectory(pca)
+add_subdirectory(production)
