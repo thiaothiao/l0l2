@@ -109,6 +109,8 @@ namespace l0l2::linearmodel::leastsquares
                 out.activeCount = out.eta.size();
                 out.multiplier = computeRidgeCMax(factor, out.eta);
                 out.kappa = out.multiplier * out.eta;
+                if (shrinkFraction != 0)
+                    out.kappa = shrinkTotalCurvature(out.kappa, shrinkFraction);
             }
             else
             {
@@ -120,11 +122,16 @@ namespace l0l2::linearmodel::leastsquares
                         family == CCDNodeCurvatureFamily::ProjectedMaximum
                             ? computeProjectedCMax(data, out.d)
                             : Scalar(1) / Scalar(out.activeCount);
-                    out.kappa.array() += out.multiplier * out.d.array();
+                    // TODO optimize tmp
+                    const Vector<Scalar> tmp =
+                        (shrinkFraction != 0)
+                            ? shrinkTotalCurvature<Scalar>(
+                                  out.multiplier * out.d, shrinkFraction)
+                            : (out.multiplier * out.d);
+                    out.kappa.array() += tmp.array();
                 }
             }
-            if (shrinkFraction != 0)
-                out.kappa = shrinkTotalCurvature(out.kappa, shrinkFraction);
+
             if (!out.kappa.allFinite())
                 throw std::overflow_error(
                     "nonfinite refined CCD node curvature");
