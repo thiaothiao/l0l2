@@ -191,6 +191,8 @@ namespace l0l2::linearmodel::leastsquares
                 true; ///< Sample-space seeds, validation and reduction.
             std::size_t maximumCorrectionSweeps =
                 100000; ///< CCD correction budget.
+            CCDNodeCurvatureRefinement<Scalar> refinement;
+            ///< Optional reduced-node radial selection, fixed along the path.
         };
         /** @brief Optional worker-owned cache; never share across simultaneous
          * solves. */
@@ -229,6 +231,10 @@ namespace l0l2::linearmodel::leastsquares
             CoordinateStates states;      ///< Fixed branch partition.
             Vector<Scalar>
                 sourceKappa; ///< Curvature before selected/excluded masking.
+            CCDNodeCurvatureRefinement<Scalar> refinementPolicy;
+            ///< Radial controls that identify this fixed node model.
+            std::optional<CCDNodeCurvatureSelection<Scalar>> refinement;
+            ///< Chosen geometry on original-order undecided coordinates.
             std::vector<Index> localToOriginal; ///< Numerical variable map.
             std::vector<std::vector<int>>
                 regimes; ///< Traversal labels; 5 is unrestricted.
@@ -300,6 +306,26 @@ namespace l0l2::linearmodel::leastsquares
             // Reuse the existing public control validation without solving.
             [[maybe_unused]] Native validate(options_.path, model_,
                                              strategies_);
+            options_.refinement.validate();
+            if (options_.refinement.enabled())
+            {
+                bool fixed = false;
+                if constexpr (requires { model_.kappa; })
+                    fixed |= model_.kappa.size() != 0;
+                if constexpr (requires { model_.q; })
+                    fixed |= model_.q.size() != 0;
+                if constexpr (requires { model_.omega; })
+                    fixed |= model_.omega.size() != 0;
+                if constexpr (
+                    !std::same_as<Model, BCRKSIModel<Scalar>> &&
+                    !requires { model_.kappa; } && !requires { model_.q; } &&
+                    !requires { model_.omega; })
+                    fixed = true;
+                if (fixed)
+                    throw std::invalid_argument(
+                        "partition path refinement requires no fixed "
+                        "q/kappa/weights adapter");
+            }
             if (options_.path.extraRidge != 0 ||
                 !options_.maximumCorrectionSweeps ||
                 (options_.path.progress == PathProgress::CertifiedFullCell &&
@@ -390,7 +416,7 @@ namespace l0l2::linearmodel::leastsquares
         }
 
         /** @brief Initialize a child from a corrected parent primal, retaining
-         * curvature.
+         * fixed curvature or selecting the requested child radial model.
          * @param data Unchanged original design.
          * @param targets Unchanged original targets.
          * @param parent Parent result, including fixed source curvature.
@@ -422,8 +448,9 @@ namespace l0l2::linearmodel::leastsquares
                 seed = inverse->value;
             if (!seed)
                 throw std::invalid_argument("parent parameter is not covered");
-            return run(data, targets, states, NoPartitionPathObservation{},
-                       &*seed, &parent.sourceKappa, workspace);
+            return run(
+                data, targets, states, NoPartitionPathObservation{}, &*seed,
+                options_.refinement.enabled() ? nullptr : &parent, workspace);
         }
 
         /** @brief Resume a partial component after revalidating its provenance.
@@ -482,8 +509,9 @@ namespace l0l2::linearmodel::leastsquares
                     "invalid partition path resume point");
             if (previous.status == PartitionPathStatus::Complete)
                 return previous;
-            auto result = fit(data, targets, previous.states,
-                              &previous.path.solution, workspace);
+            auto result = run(data, targets, previous.states,
+                              NoPartitionPathObservation{},
+                              &previous.path.solution, &previous, workspace);
             if (!result.curvatureFeasible ||
                 result.status == PartitionPathStatus::CorrectionFailed ||
                 result.path.solution.x.size() != data.cols())
@@ -699,6 +727,31 @@ namespace l0l2::linearmodel::leastsquares
         bool matches(const Result &result, const Matrix<Scalar> &data,
                      const Vector<Scalar> &targets) const
         {
+            if (result.refinementPolicy.family != options_.refinement.family ||
+                result.refinementPolicy.shrinkFraction !=
+                    options_.refinement.shrinkFraction)
+                return false;
+            if (options_.refinement.enabled())
+            {
+                const CoordinatePartition partition(result.states, data.cols());
+                if (!result.refinement ||
+                    result.refinement->kappa.size() !=
+                        Index(partition.undecided.size()) ||
+                    result.sourceKappa.size() != data.cols() ||
+                    result.path.coefficients.kappa.size() != data.cols() ||
+                    !(result.sourceKappa.array() ==
+                      result.path.coefficients.kappa.array())
+                         .all())
+                    return false;
+                for (Index i = 0; i < data.cols(); ++i)
+                    if (result.sourceKappa[i] !=
+                        (result.states[i] == CoordinateState::Unknown
+                             ? result.refinement
+                                   ->kappa[partition.originalToUndecided[i]]
+                             : Scalar(0)))
+                        return false;
+                return true;
+            }
             if constexpr (requires { model_.omega; })
                 if (model_.omega.size())
                 {
@@ -751,8 +804,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param accepted Synchronous const-segment consumer or disabled
          * marker.
          * @param initial Optional original-coordinate starting point.
-         * @param inherited Optional parent curvature, already checked for
-         * provenance.
+         * @param inherited Optional fixed model/geometry to retain, already
+         * checked for provenance.
          * @param reusable Optional worker-owned selected/regime caches.
          * @return Owned validated component and explicit partial-search status.
          * @tparam Accepted Concrete observation implementation.
@@ -760,8 +813,8 @@ namespace l0l2::linearmodel::leastsquares
         template <class Accepted>
         Result run(const Matrix<Scalar> &data, const Vector<Scalar> &targets,
                    const CoordinateStates &states, Accepted accepted,
-                   const Solution<Scalar> *initial,
-                   const Vector<Scalar> *inherited, Workspace *reusable) const
+                   const Solution<Scalar> *initial, const Result *inherited,
+                   Workspace *reusable) const
         {
             const auto &p = options_.path;
             const Scalar tol = p.feasibilityTolerance > 0
@@ -787,13 +840,42 @@ namespace l0l2::linearmodel::leastsquares
             out.withIntercept = p.withIntercept;
             out.execution = options_.execution;
             out.direction = direction;
+            out.refinementPolicy = options_.refinement;
             out.path.beta = p.beta;
             [[maybe_unused]] bool observing = false;
             try
             {
-                out.sourceKappa = inherited
-                                      ? *inherited
-                                      : source(problem.data, problem.targets);
+                std::optional<BBReducedNode<Scalar>> nodeReduction;
+                auto reduce = [&]() -> const BBReducedNode<Scalar> & {
+                    if (!nodeReduction)
+                    {
+                        BBNode<Scalar> node;
+                        node.states = out.states;
+                        const auto before = cache.reduction.factorizations;
+                        nodeReduction = BBDenseReducer<Scalar>{}.reduce(
+                            problem, node, cache.reduction);
+                        out.reductionFactorizations =
+                            cache.reduction.factorizations - before;
+                    }
+                    return *nodeReduction;
+                };
+                if (inherited)
+                {
+                    out.sourceKappa = inherited->sourceKappa;
+                    out.refinement = inherited->refinement;
+                }
+                else if (options_.refinement.enabled())
+                {
+                    out.refinement = options_.refinement.select(
+                        reduce().data, p.beta, options_.avoidGram);
+                    out.sourceKappa = Vector<Scalar>::Zero(data.cols());
+                    for (Index j = 0; j < Index(partition.undecided.size());
+                         ++j)
+                        out.sourceKappa[partition.undecided[std::size_t(j)]] =
+                            out.refinement->kappa[j];
+                }
+                else
+                    out.sourceKappa = source(problem.data, problem.targets);
                 if (out.sourceKappa.size() != data.cols() ||
                     !out.sourceKappa.allFinite() ||
                     (out.sourceKappa.array() < 0).any())
@@ -844,6 +926,10 @@ namespace l0l2::linearmodel::leastsquares
                     curvatureIdentity(out.identity, Scalar(options_.execution));
                 out.identity =
                     curvatureIdentity(out.identity, Scalar(direction));
+                out.identity = curvatureIdentity(
+                    out.identity, Scalar(options_.refinement.family));
+                out.identity = curvatureIdentity(
+                    out.identity, options_.refinement.shrinkFraction);
                 if (validation.status !=
                     CurvatureFeasibility::FeasibleWithinTolerance)
                 {
@@ -863,16 +949,10 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 Matrix<Scalar> localData;
                 Vector<Scalar> localTargets, kappa;
-                std::optional<BBReducedNode<Scalar>> reduction;
+                const BBReducedNode<Scalar> *reduction = nullptr;
                 if (options_.execution == PartitionExecution::EliminateSelected)
                 {
-                    BBNode<Scalar> node;
-                    node.states = out.states;
-                    const auto before = cache.reduction.factorizations;
-                    reduction = BBDenseReducer<Scalar>{}.reduce(
-                        problem, node, cache.reduction);
-                    out.reductionFactorizations =
-                        cache.reduction.factorizations - before;
+                    reduction = &reduce();
                     out.localToOriginal = reduction->free;
                     localData = reduction->data;
                     localTargets = reduction->targets;

@@ -82,6 +82,7 @@ namespace l0l2::python
             .def_readwrite("path", &Options::path)
             .def_readwrite("execution", &Options::execution)
             .def_readwrite("avoidGram", &Options::avoidGram)
+            .def_readwrite("refinement", &Options::refinement)
             .def_readwrite("maximumCorrectionSweeps",
                            &Options::maximumCorrectionSweeps);
         py::class_<Interval>(module, ("PartitionPathInterval" + suffix).c_str())
@@ -135,6 +136,8 @@ namespace l0l2::python
                     PythonPath<double>::Result::Representative::Left);
         ownedField(result, "path", &Result::path);
         ownedField(result, "sourceKappa", &Result::sourceKappa);
+        ownedField(result, "refinementPolicy", &Result::refinementPolicy);
+        ownedField(result, "refinement", &Result::refinement);
         ownedField(result, "localToOriginal", &Result::localToOriginal);
         ownedField(result, "lastBlockers", &Result::lastBlockers);
         ownedField(result, "regimes", &Result::regimes);

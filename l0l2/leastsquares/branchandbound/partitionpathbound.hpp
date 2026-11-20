@@ -85,6 +85,10 @@ namespace l0l2::linearmodel::leastsquares
             Path solver(controls, model, strategies);
             typename Path::Result result;
             std::uint64_t parameter = 1469598103934665603ULL;
+            parameter =
+                curvatureIdentity(parameter, Scalar(options.refinement.family));
+            parameter =
+                curvatureIdentity(parameter, options.refinement.shrinkFraction);
             if constexpr (requires { model.kappa; })
                 for (Scalar value : model.kappa)
                     parameter = curvatureIdentity(parameter, value);

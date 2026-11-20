@@ -123,12 +123,99 @@ template <class S> void bounds()
     }
 }
 
+template <class S> void refinedBounds()
+{
+    using Bound = BBPartitionPathBound<S>;
+    using Family = CCDNodeCurvatureFamily;
+    Matrix<S> a(5, 3);
+    a << 1, .4, 0, 0, 1, .3, .2, 0, 1, 1, -.2, .5, .3, .7, -.2;
+    Vector<S> b(5);
+    b << 2, -1, .4, .8, -.3;
+    const S tolerance = std::same_as<S, float> ? S(.004) : S(3e-7);
+    const S inner = std::same_as<S, float> ? S(2e-6) : S(1e-10);
+    Bound bound;
+    bound.options.path.strategy = Strategy::SequentialFromL2Solution;
+    bound.options.path.relocation = PathRelocation::Exhaustive;
+    bound.options.refinement.shrinkFraction = S(.05);
+    typename Bound::Workspace workspace;
+    const BBProblem<S> problem(a, b, S(.7), S(.8), false, true, true);
+    for (auto family : {Family::ProjectedMaximum,
+                        Family::ProjectedUniformActive, Family::RidgeMaximum})
+    {
+        bound.options.refinement.family = family;
+        for (unsigned code = 0; code < 27; ++code)
+        {
+            BBNode<S> node;
+            node.id = code;
+            node.states.resize(3);
+            unsigned digits = code;
+            for (Index j = 0; j < 3; ++j)
+            {
+                node.states[j] = CoordinateState(digits % 3);
+                digits /= 3;
+            }
+            typename BBDenseReducer<S>::Workspace reducedWorkspace;
+            const auto reduced =
+                BBDenseReducer<S>{}.reduce(problem, node, reducedWorkspace);
+            const BBNodeContext<S> context{problem, node, reduced};
+            BBBoundRequest<S> request;
+            request.tolerance = inner;
+            request.maximumWork = 1000;
+            const auto result = bound.solve(context, request, workspace);
+            require(result.numericalLower && !result.certifiedLower &&
+                        *result.numericalLower <=
+                            enumerate(problem, node.states) +
+                                tolerance * (1 + std::abs(result.primal)),
+                    "refined path dual exceeds exhaustive node optimum");
+        }
+        for (unsigned workers : {1U, 2U})
+        {
+            BranchAndBound<S, Bound> solver;
+            solver.bound = bound;
+            BBOptions<S> options;
+            options.beta = S(.7);
+            options.delta = S(.8);
+            options.workers = workers;
+            options.avoidGram = options.avoidHessian = true;
+            options.innerTolerance = inner;
+            options.absoluteTolerance = options.relativeTolerance = tolerance;
+            const auto result = solver.solve(a, b, options);
+            const S expected = enumerate(problem, CoordinateStates{});
+            require(result.failures == 0 && std::abs(result.upper - expected) <=
+                                                tolerance * (1 + expected),
+                    "refined path support search disagrees with enumeration");
+        }
+    }
+    // A changed family must invalidate a worker's cached model, even when
+    // the next request has the same root partition and target.
+    BBNode<S> root;
+    root.states =
+        CoordinateStates::Constant(a.cols(), CoordinateState::Unknown);
+    typename BBDenseReducer<S>::Workspace reducedWorkspace;
+    const auto reduced =
+        BBDenseReducer<S>{}.reduce(problem, root, reducedWorkspace);
+    const BBNodeContext<S> context{problem, root, reduced};
+    BBBoundRequest<S> request;
+    request.tolerance = inner;
+    request.maximumWork = 1000;
+    bound.options.refinement.family = Family::ProjectedMaximum;
+    bound.solve(context, request, workspace);
+    bound.options.refinement.family = Family::RidgeMaximum;
+    const auto changed = bound.solve(context, request, workspace);
+    require(changed.numericalLower && workspace.previous &&
+                workspace.previous->refinementPolicy.family ==
+                    Family::RidgeMaximum,
+            "changed radial family retained a stale path workspace");
+}
+
 int main()
 {
     try
     {
         bounds<float>();
         bounds<double>();
+        refinedBounds<float>();
+        refinedBounds<double>();
         std::cout << "Partition-path node bounds passed (float/double)\n";
     }
     catch (const std::exception &error)

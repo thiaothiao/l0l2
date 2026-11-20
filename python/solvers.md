@@ -43,7 +43,12 @@ or `RidgeMaximum`, and `shrinkFraction` (default zero). Pass `refinement=` to
 d/eta, radial multiplier, active count and applied kappa are available from
 partition results' `refinement`. The [partition guide](../l0l2/leastsquares/partitions.md#optional-radial-refinement-for-ccd)
 specifies geometry, cost, numerical limitations and original-index mapping.
-Outer MaxMin and continuation APIs do not support this option.
+`PartitionPathOptionsf/d.refinement` reuses these controls for
+`PartitionContinuationf/d` and `partitionPathBranchAndBoundf/d(pathOptions=...)`,
+without fixed q/kappa/weights. Curvature is selected once per node and held
+fixed along delta; a child selects its own geometry, while resume retains the
+stored model. Results expose owned `refinement` and `refinementPolicy`.
+Outer MaxMin and the legacy unpartitioned continuation APIs do not support it.
 
 All supported solver families are available in `l0l2.linearmodel`. Names ending
 in `f` use float32 and names ending in `d` use float64. Existing constructors

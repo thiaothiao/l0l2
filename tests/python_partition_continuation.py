@@ -174,6 +174,118 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-3), ("d", np.float64, 3e-7
             pathOptions=options, kappa=np.array([.4, .6, 0], dtype=dtype))
         assert result.failures == 0 and not result.rigorouslyCertified
         np.testing.assert_allclose(result.upper, exact, atol=tolerance, rtol=tolerance)
+    # Node-local radial models share CCD geometry but remain fixed along delta.
+    refinement_options = cls("PartitionPathOptions")()
+    refinement_options.path.beta = .7
+    refinement_options.path.tolerance = 2e-6 if suffix == "f" else 1e-10
+    refinement_options.path.strategy = lm.Strategy.SequentialFromL2Solution
+    refinement_options.path.relocation = lm.PathRelocation.Exhaustive
+    families = (lm.CCDNodeCurvatureFamily.ProjectedMaximum,
+                lm.CCDNodeCurvatureFamily.ProjectedUniformActive,
+                lm.CCDNodeCurvatureFamily.RidgeMaximum)
+    for family in families:
+        refinement_options.refinement.family = family
+        refinement_options.refinement.shrinkFraction = .05
+        for execution in (lm.PartitionExecution.ExplicitStates,
+                          lm.PartitionExecution.EliminateSelected):
+            refinement_options.execution = execution
+            refined_solver = cls("PartitionContinuation")(refinement_options)
+            for states in ([lm.CoordinateState.Unknown] * 3,
+                           [lm.CoordinateState.Nonzero, lm.CoordinateState.Unknown,
+                            lm.CoordinateState.Zero]):
+                refined = refined_solver.fit(a, b, states=states)
+                assert refined.status == lm.PartitionPathStatus.Complete
+                assert refined.refinementPolicy.family == family
+                unknown = np.flatnonzero([state == lm.CoordinateState.Unknown for state in states])
+                selected = np.flatnonzero([state == lm.CoordinateState.Nonzero for state in states])
+                design = a[:, unknown].astype(np.float64)
+                schur = design.T @ design
+                if len(selected):
+                    paid = a[:, selected].astype(np.float64)
+                    cross = paid.T @ design
+                    schur -= cross.T @ np.linalg.solve(paid.T @ paid + .7 * np.eye(len(selected)), cross)
+                ridge_family = family == lm.CCDNodeCurvatureFamily.RidgeMaximum
+                base = schur + (.7 * np.eye(len(unknown)) if ridge_family else 0)
+                radial = 1 / np.diag(np.linalg.inv(base))
+                scale = 1 / np.sqrt(radial)
+                maximum = np.linalg.eigvalsh(base * scale[:, None] * scale[None, :])[0]
+                multiplier = (1 / len(unknown) if family == lm.CCDNodeCurvatureFamily.ProjectedUniformActive
+                              else maximum)
+                expected = (.0 if ridge_family else .7) + .95 * multiplier * radial
+                np.testing.assert_allclose(refined.refinement.kappa, expected, atol=tolerance, rtol=tolerance)
+                np.testing.assert_allclose(refined.sourceKappa[unknown], expected, atol=tolerance, rtol=tolerance)
+                assert np.all(refined.sourceKappa[np.setdiff1d(np.arange(3), unknown)] == 0)
+                compare_segments(refined, a, b, refined.sourceKappa, .7, states)
+                evidence = refined_solver.evaluateAt(a, b, refined, .49)
+                assert evidence.normalizedKkt < tolerance
+                assert evidence.fenchelGap < tolerance * (1 + abs(evidence.relaxationPrimal))
+                selection_copy = refined.refinement
+                controls_copy = refined.refinementPolicy
+                controls_copy.family = lm.CCDNodeCurvatureFamily.Disabled
+                assert refined.refinementPolicy.family == family
+                assert selection_copy.kappa.shape == (len(unknown),)
+        bb.workers = 2
+        result = cls("partitionPathBranchAndBound")(a, b, options=bb, pathOptions=refinement_options)
+        assert result.failures == 0
+        np.testing.assert_allclose(result.upper, exact, atol=tolerance, rtol=tolerance)
+    refinement_options.refinement.family = lm.CCDNodeCurvatureFamily.ProjectedUniformActive
+    refinement_options.execution = lm.PartitionExecution.ExplicitStates
+    refinement_options.path.maximumSegments = 1
+    partial = cls("PartitionContinuation")(refinement_options).fit(a, b)
+    assert partial.status == lm.PartitionPathStatus.SegmentLimit
+    refinement_options.path.maximumSegments = 100
+    refined_solver = cls("PartitionContinuation")(refinement_options)
+    resumed = refined_solver.resume(a, b, partial)
+    assert resumed.status == lm.PartitionPathStatus.Complete
+    np.testing.assert_array_equal(resumed.sourceKappa, partial.sourceKappa)
+    refinement_options.path.delta = .6
+    child_solver = cls("PartitionContinuation")(refinement_options)
+    states = [lm.CoordinateState.Nonzero, lm.CoordinateState.Unknown, lm.CoordinateState.Zero]
+    child = child_solver.fitChild(a, b, resumed, states, .6)
+    fresh = child_solver.fit(a, b, states=states)
+    np.testing.assert_array_equal(child.sourceKappa, fresh.sourceKappa)
+    assert child.corrected and child.sourceKappa[1] > resumed.sourceKappa[1]
+    for convention in ({"q": np.ones(3, dtype=dtype)}, {"kappa": np.ones(3, dtype=dtype)},
+                       {"weights": np.full(3, 1 / 3, dtype=dtype)}):
+        try:
+            cls("PartitionContinuation")(refinement_options, **convention)
+            raise AssertionError("fixed inputs silently replaced by radial refinement")
+        except ValueError:
+            pass
+    # Zero projection curvatures keep a fixed baseline model even at delta=0.
+    edge_options = cls("PartitionPathOptions")()
+    edge_options.path.strategy = lm.Strategy.SequentialFromL2Solution
+    edge_options.path.tolerance = 2e-6 if suffix == "f" else 1e-10
+    edge_options.refinement.family = lm.CCDNodeCurvatureFamily.ProjectedUniformActive
+    singular = np.array([[1, 1, 0], [0, 0, 0]], dtype=dtype)
+    edge = cls("PartitionContinuation")(edge_options).fitAt(singular, np.array([1, 0], dtype=dtype), 0)
+    assert edge.status == lm.PartitionPathStatus.Complete
+    assert edge.refinement.activeCount == 0 and edge.refinement.multiplier == 0
+    np.testing.assert_array_equal(edge.refinement.d, np.zeros(3, dtype=dtype))
+    np.testing.assert_array_equal(edge.sourceKappa, np.ones(3, dtype=dtype))
+    edge_options.refinement.family = lm.CCDNodeCurvatureFamily.RidgeMaximum
+    edge_options.refinement.shrinkFraction = .9
+    orthogonal = np.eye(2, dtype=dtype)
+    response = np.array([1, 2], dtype=dtype)
+    edge = cls("PartitionContinuation")(edge_options).fit(orthogonal, response)
+    assert edge.status == lm.PartitionPathStatus.Complete
+    np.testing.assert_allclose(edge.sourceKappa, np.full(2, .2), atol=tolerance)
+    assert np.all(edge.path.coefficients.q < 0)
+    compare_segments(edge, orthogonal, response, edge.sourceKappa, 1.,
+                     [lm.CoordinateState.Unknown] * 2)
+    for family in families:
+        edge_options.path.beta = .7
+        edge_options.refinement.family = family
+        edge_options.refinement.shrinkFraction = 0
+        frontier = cls("PartitionContinuation")(edge_options).fitAt(a, b, 0)
+        assert frontier.status == lm.PartitionPathStatus.Complete and frontier.curvatureFeasible
+        assert frontier.refinement is not None
+    refinement_options.refinement.family = lm.CCDNodeCurvatureFamily.RidgeMaximum
+    try:
+        cls("PartitionContinuation")(refinement_options).evaluateAt(a, b, resumed, .6)
+        raise AssertionError("changed radial family accepted for an existing path")
+    except ValueError:
+        pass
     try:
         cls("PartitionContinuation")(options, weights=weights, kappa=np.ones(3, dtype=dtype))
         raise AssertionError("mixed parameter conventions accepted")

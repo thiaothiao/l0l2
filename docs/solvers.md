@@ -41,7 +41,10 @@ The [coordinate partition guide](../l0l2/leastsquares/partitions.md) covers paid
 states, explicit/reduced backends, child-domain OTR and certificate scope.
 Its optional CCD node refinement recomputes projected maximum, uniform-active
 or ridge-eta radial curvature after selected ridge elimination. This option
-is available for partitioned CCD and CCD branch-and-bound bounds only.
+is available for partitioned CCD, partition-aware fixed-curvature continuation
+and their branch-and-bound bounds. Continuation selects once per node, retains
+curvature along delta and on resume, and reselects for a corrected child start.
+Outer MaxMin solvers do not use this option.
 The [optional no-feature-Gram mode](../l0l2/leastsquares/partitions.md#optional-execution-without-a-feature-gram)
 uses sample-space validation/reduction and SVD geometry for wide designs.
 CCD branch-and-bound can also [omit only the reduced Hessian](../l0l2/leastsquares/partitions.md#omit-only-the-reduced-hessian)

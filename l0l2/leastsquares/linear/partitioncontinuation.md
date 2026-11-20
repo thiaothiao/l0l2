@@ -28,6 +28,50 @@ curvature use original coordinates. Empty states mean all undecided;
 `result.localToOriginal` describes the numerical mapping. Invalid public
 inputs throw; rejected node matrix curvature returns `InvalidCurvature`.
 
+## Optional node radial refinement
+
+Set `options.refinement.family` to the existing
+`CCDNodeCurvatureFamily::ProjectedMaximum`, `ProjectedUniformActive` or
+`RidgeMaximum`. The shared CCD selector computes, respectively,
+`q=c_max*d`, `q=d/k` with `k` counting positive d entries, or
+`kappa=c_max*eta`. Geometry uses only undecided variables after eliminating
+the paid selected variables with their original ridge beta; excluded variables
+do not participate. The same geometry is used in explicit and reduced execution.
+
+```cpp
+PartitionBCRKSI<double>::Options radial;
+radial.path.beta = 0.7;
+radial.refinement.family = CCDNodeCurvatureFamily::ProjectedMaximum;
+radial.refinement.shrinkFraction = 0.01; // Optional interior radial choice.
+PartitionBCRKSI<double> refined(radial);
+auto nodePath = refined.fit(A, b, states);
+```
+
+The option defaults to Disabled and conflicts with supplied fixed q, kappa or
+weights. Selection happens once at the node before continuation starts; the
+chosen curvature remains fixed as delta varies. Selected/excluded source
+curvatures are zero. `result.refinement` contains local d/eta, kappa, multiplier
+and active count in original undecided order; `refinementPolicy` records its
+controls, and `sourceKappa` maps the chosen model to original coordinates.
+For projected families, shrinkFraction scales the excess q, preserving beta;
+for the ridge family it shrinks total kappa and may give negative derived q.
+
+`fitChild` recomputes geometry for the child partition and corrects the parent
+primal seed in that new model. `resume` retains the exact stored curvature and
+geometry. Queries, children and resume reject changed radial controls; a new
+family or shrink requires a new path. Worker caches include these controls and
+the resulting model. Even explicit execution needs selected reduction to
+compute geometry, and compatible selected factors remain reusable.
+`avoidGram` is passed to the shared selector; active regime matrices remain
+dense. Empty undecided sets produce empty geometry. Projected d=0 entries use
+q=0, without multiplying an infinite multiplier by zero.
+
+Every selection passes node curvature validation, and accepted path segments
+retain the existing optimality/gap checks. Frontiers are numerical estimates;
+rank uncertainty or a failed domain check remains a failure status. This option
+does not invoke outer weight/curvature optimization. The original unpartitioned
+continuation APIs and outer MaxMin solvers keep their existing interfaces.
+
 ## Branch states and endpoints
 
 Undecided positive-curvature coordinates switch between zero, small +/- and
@@ -110,7 +154,8 @@ accepted coverage. It does not silently splice a changed corrected
 representative into a published component. Resume also rejects changed
 execution maps and rechecks stored segments under
 the current numerical acceptance controls. `fitChild` validates ancestry,
-inherits feasible curvature, projects exclusions and corrects at a covered
+inherits feasible fixed curvature or selects the child's radial model,
+projects exclusions and corrects at a covered
 parent parameter, choosing the ridge-side representative at a relocation.
 Neither operation trusts an inherited basis.
 
@@ -161,6 +206,11 @@ Methods are `fit`, `fitAt`, `fitChild`, `resume`, `evaluateAt`. Results expose
 and the same fixed-model inputs. Calls own inputs before releasing the GIL;
 result arrays are independent copies. Existing split scalar translation units
 are reused, and the source-distribution manifest already includes these headers.
+Set `PartitionPathOptionsf/d.refinement.family` and `.shrinkFraction` using the
+shared `CCDNodeCurvatureRefinementf/d` controls. Supply no fixed `weights`, `q`
+or `kappa`. Both `PartitionContinuationf/d` and
+`partitionPathBranchAndBoundf/d(pathOptions=...)` support this optional selection.
+Result `refinement` and `refinementPolicy` are owned copies.
 
 Tests compare partitions, both directions/backends, zero curvature, selected
 sign changes, analytic/flat endpoints, CCD gaps, relocation, worker selection,

@@ -119,8 +119,11 @@ reused after curvature changes, with residuals and evidence rebuilt.
 These are numerical curvature selections, followed by the existing node PSD
 validation and CCD optimality/gap checks. Rank uncertainty or infeasible
 curvature is a failure, not a fallback to an invented valid bound. No new
-rigorous certificate is produced. Outer MaxMin and continuation adapters do
-not use this option.
+rigorous certificate is produced. The
+[partition continuation adapter](linear/partitioncontinuation.md#optional-node-radial-refinement)
+reuses this selector through `options.refinement`, fixing curvature along delta
+and reselecting only for a new node. Outer MaxMin and legacy unpartitioned
+continuation adapters do not use this option.
 
 ## Values, gaps and identities
 

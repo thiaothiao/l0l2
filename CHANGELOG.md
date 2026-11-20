@@ -7,6 +7,13 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional radial node refinement for partition-aware fixed-model continuation:
+  q=c_max*d, q=d/k over positive d entries and kappa=c_max*eta, using the
+  shared CCD geometry after paid selected-variable elimination. Curvature is
+  fixed along delta and on resume, with fresh child selection/correction,
+  model-aware cache invalidation, both Python precisions and CCD/spectral/
+  exhaustive-support comparisons. Outer MaxMin solvers are unchanged.
+
 - Partition-aware fixed-model BCR/WBCR/direct-q/OTR continuation with explicit
   or selected-elimination execution, zero-curvature unrestricted coordinates,
   nonzero analytic high tails, rank-aware affine/LP regimes, checked factor
