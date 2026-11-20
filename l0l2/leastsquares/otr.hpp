@@ -273,6 +273,7 @@ namespace l0l2::linearmodel::leastsquares
             auto &poly = out.polytope;
             poly.beta = context.beta;
             poly.importedQ = context.wbcrQVertices;
+            // TODO find more efficient matrix products and eigen val computes
             Matrix<Scalar> H = A.transpose() * A;
             H.diagonal().array() += context.beta;
             if (!H.allFinite())

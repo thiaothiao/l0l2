@@ -82,6 +82,7 @@ namespace l0l2::linearmodel
          */
         SPCABackend &finalize()
         {
+            // TODO find more efficient matrix products
             gram = design.transpose() * design;
             trace = gram.trace();
             if (!design.allFinite() || !gram.allFinite() ||
@@ -234,12 +235,14 @@ namespace l0l2::linearmodel
             {
                 Eigen::JacobiSVD<Matrix<Scalar>> svd(
                     product, Eigen::ComputeThinU | Eigen::ComputeThinV);
+                // TODO find more efficient matrix products
                 out.directions = svd.matrixU() * svd.matrixV().transpose();
                 out.traceMaximum = svd.singularValues().sum();
                 out.rank = (svd.singularValues().array() >
                             tolerance * svd.singularValues()[0])
                                .count();
             }
+            // TODO find more efficient matrix products
             out.orthogonality =
                 (out.directions.transpose() * out.directions -
                  Matrix<Scalar>::Identity(product.cols(), product.cols()))
@@ -313,6 +316,7 @@ namespace l0l2::linearmodel
                     throw std::runtime_error("SPCA polar completion failed");
                 left.col(j) = v.normalized();
             }
+            // TODO find more efficient matrix products
             out.directions = left * right.transpose();
             out.orthogonality = (out.directions.transpose() * out.directions -
                                  Matrix<Scalar>::Identity(k, k))

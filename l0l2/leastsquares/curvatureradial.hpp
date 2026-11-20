@@ -272,6 +272,7 @@ namespace l0l2::linearmodel::leastsquares
                     "product ridge radial maximum unresolved");
             return lower;
         }
+        // TODO find more efficient matrix products
         Matrix<Scalar> hessian = a.transpose() * a;
         hessian.diagonal().array() += beta;
         if (!hessian.allFinite())

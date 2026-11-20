@@ -413,6 +413,7 @@ namespace l0l2::linearmodel
                            : initialization.initialize(backend, k);
             result.B = options.initialB.size() ? options.initialB
                                                : Matrix<Scalar>::Zero(n, k);
+            // TODO find more efficient matrix products
             if (result.U.rows() != n || result.U.cols() != k ||
                 result.B.rows() != n || result.B.cols() != k ||
                 !result.U.allFinite() || !result.B.allFinite() ||
@@ -465,6 +466,7 @@ namespace l0l2::linearmodel
             auto aggregate =
                 [&](const Matrix<Scalar> &U,
                     const std::vector<SPCAValueBounds<Scalar>> &values) {
+                    // TODO find more efficient matrix products
                     Scalar lower = backend.trace -
                                    (U.transpose() * backend.gram * U).trace(),
                            upper = lower;
@@ -581,6 +583,7 @@ namespace l0l2::linearmodel
                 {
                     update = orthogonal.solve(product, result.U,
                                               options.rankTolerance);
+                    // TODO find more efficient matrix products
                     if (update.directions.rows() != n ||
                         update.directions.cols() != k ||
                         !update.directions.allFinite() ||
@@ -610,6 +613,7 @@ namespace l0l2::linearmodel
                 Scalar residual = 0;
                 for (const auto &value : values)
                     residual = std::max(residual, value.residual);
+                // TODO find more efficient matrix products
                 const Matrix<Scalar> small = result.U.transpose() * product;
                 const Scalar procrustes =
                     ((product - result.U * small).stableNorm() +
@@ -651,6 +655,7 @@ namespace l0l2::linearmodel
             const auto metricsStart = std::chrono::steady_clock::now();
             result.objectiveLower = objective.first;
             result.objectiveUpper = objective.second;
+            // TODO find more efficient matrix products
             const Matrix<Scalar> product = backend.multiply(result.B),
                                  small = result.U.transpose() * product;
             result.reconstructionLoss = backend.trace -
@@ -665,6 +670,7 @@ namespace l0l2::linearmodel
                 options.beta * result.B.squaredNorm() +
                 options.beta * options.delta * options.delta *
                     Scalar((result.B.array() != 0).count());
+            // TODO find more efficient matrix products
             result.orthogonality = (result.U.transpose() * result.U -
                                     Matrix<Scalar>::Identity(k, k))
                                        .stableNorm();
@@ -686,6 +692,7 @@ namespace l0l2::linearmodel
                 if (result.displayLoadings && norm > 0)
                     result.displayLoadings->col(j) /= norm;
             }
+            // TODO find more efficient matrix products
             if (!result.B.isZero(Scalar(0)))
             {
                 Eigen::JacobiSVD<Matrix<Scalar>> span(result.B,

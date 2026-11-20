@@ -75,6 +75,7 @@ namespace l0l2
                                                 Scalar beta, bool avoidGram)
                 {
                     Matrix<Scalar> system;
+                    // TODO find more efficient matrix products?
                     if (avoidGram)
                         system.noalias() = data * data.transpose();
                     else

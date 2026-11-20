@@ -79,6 +79,7 @@ namespace l0l2::linearmodel::leastsquares
         result.solution.x = Vector<Scalar>::Zero(data.cols());
         if (!support.empty())
         {
+            // TODO find more efficient matrix products
             Matrix<Scalar> Q = A.transpose() * A;
             Q.diagonal().array() += beta;
             const Vector<Scalar> restricted = Q.ldlt().solve(A.transpose() * b);

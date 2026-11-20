@@ -361,6 +361,7 @@ namespace l0l2::linearmodel::leastsquares
                     eigen.eigenvalues().minCoeff() <= 0)
                     throw std::runtime_error(
                         "BB reduction lost positive definiteness");
+                // TODO find more efficient process for this matrix products
                 const Matrix<Scalar> root =
                     eigen.eigenvectors() *
                     eigen.eigenvalues().array().sqrt().matrix().asDiagonal() *
@@ -373,6 +374,7 @@ namespace l0l2::linearmodel::leastsquares
                 out.hessian = T.transpose() * R * T;
                 out.hessian.diagonal().array() += problem.beta;
             }
+            // TODO avoid computing R * problem.targets 2 times
             out.correlation = T.transpose() * (R * problem.targets);
             out.constant =
                 problem.targets.dot(R * problem.targets) + out.offset;

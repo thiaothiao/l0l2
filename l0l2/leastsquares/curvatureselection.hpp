@@ -148,6 +148,7 @@ namespace l0l2::linearmodel::leastsquares
         CurvatureSelectionResult<Scalar>
         select(const CurvatureSelectionContext<Scalar> &context) const
         {
+            // TODO find more efficient matrix products
             const Matrix<Scalar> Q = context.data.transpose() * context.data;
             for (Index i = 0; i < Q.rows(); ++i)
                 for (Index j = 0; j < Q.cols(); ++j)
@@ -279,6 +280,7 @@ namespace l0l2::linearmodel::leastsquares
             auto result = FixedCurvatureSelector<Scalar>{q}.select(context);
             if (result.status != CurvatureSelectionStatus::Selected)
                 return result;
+            // TODO find more efficient matrix products
             const Matrix<Scalar> Q = context.data.transpose() * context.data;
             const auto available = projector.project({Q, q});
             if (available.status !=

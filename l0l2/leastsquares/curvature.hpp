@@ -86,6 +86,7 @@ namespace l0l2::linearmodel::leastsquares
                 result.mathematicallyCertified = true;
                 return result;
             }
+            // TODO find more efficient matrix product and eigenvalue compute
             Matrix<Scalar> residual = data.transpose() * data;
             if (!residual.allFinite())
                 return result;
@@ -204,6 +205,7 @@ namespace l0l2::linearmodel::leastsquares
                 out.mathematicallyCertified = true;
                 return out;
             }
+            // TODO find more efficient matrix products and eigenval computes
             Matrix<Scalar> residual = data.transpose() * data;
             residual.diagonal().array() += beta;
             if (!residual.allFinite())
