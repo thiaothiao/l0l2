@@ -92,8 +92,11 @@ template <class S> void nodes()
         BBProblem<S> denseProblem(data, target, S(.7), S(.6), intercept);
         BBProblem<S> productProblem(data, target, S(.7), S(.6), intercept,
                                     true);
+        BBProblem<S> omittedProblem(data, target, S(.7), S(.6), intercept,
+                                    false, true);
         BBDenseReducer<S> reducer;
-        typename BBDenseReducer<S>::Workspace denseWork, productWork;
+        typename BBDenseReducer<S>::Workspace denseWork, productWork,
+            omittedWork;
         Solver solver;
         typename Solver::Workspace work;
         typename Solver::Param options;
@@ -114,11 +117,28 @@ template <class S> void nodes()
             const auto dense = reducer.reduce(denseProblem, node, denseWork);
             const auto products =
                 reducer.reduce(productProblem, node, productWork);
+            const auto omitted =
+                reducer.reduce(omittedProblem, node, omittedWork);
+            require(omitted.hessian.size() == 0 && !omitted.usesProducts &&
+                        omitted.selectedCross.rows() ==
+                            dense.selectedCross.rows() &&
+                        omitted.selectedCross.cols() ==
+                            dense.selectedCross.cols(),
+                    "Hessian omission changed the selected recovery backend");
             require(products.hessian.size() == 0 &&
                         products.selectedCross.size() == 0 &&
                         products.usesProducts,
                     "product reduction formed a feature Hessian/cross matrix");
             Vector<S> x = Vector<S>::Constant(products.data.cols(), S(.3));
+            require((omitted.applyHessian(x) - dense.hessian * x).norm() <
+                        tol * (1 + x.norm()),
+                    "omitted Hessian product");
+            close(omitted.quadraticForm(x), x.dot(dense.hessian * x), tol,
+                  "omitted Hessian quadratic form");
+            require((omitted.correlation - dense.correlation).norm() < tol &&
+                        (omitted.data - dense.data).norm() < tol &&
+                        (omitted.targets - dense.targets).norm() < tol,
+                    "Hessian omission changed the reduced model");
             require((products.applyHessian(x) - dense.hessian * x).norm() <
                         tol * (1 + x.norm()),
                     "Hessian product");
@@ -126,6 +146,12 @@ template <class S> void nodes()
                   "quadratic product");
             const auto recovered = products.reconstruct(productProblem, x);
             const auto expected = dense.reconstruct(denseProblem, x);
+            require(
+                (omitted.reconstruct(omittedProblem, x).x - expected.x).norm() <
+                    tol * (1 + expected.x.norm()),
+                "Hessian omission changed reconstruction");
+            close(omitted.constant, dense.constant, tol,
+                  "Hessian omission changed paid constant");
             require((recovered.x - expected.x).norm() <
                         tol * (1 + expected.x.norm()),
                     "sample-space selected recovery");
@@ -171,6 +197,18 @@ template <class S> void nodes()
                 "mode switch reused incompatible factorization");
         require(productWork.factor.rows() == 0,
                 "product mode retained the dense feature factor");
+        // Omitting only the Hessian leaves the selected LDLT cache compatible.
+        node.states[0] = CoordinateState::Unknown;
+        reducer.reduce(denseProblem, node, omittedWork);
+        const auto factors = omittedWork.factorizations;
+        const auto reuses = omittedWork.reuses;
+        reducer.reduce(omittedProblem, node, omittedWork);
+        const auto restored = reducer.reduce(denseProblem, node, omittedWork);
+        require(omittedWork.factorizations == factors &&
+                    omittedWork.reuses == reuses + 2,
+                "Hessian omission invalidated a compatible factorization");
+        require(restored.hessian.rows() == restored.data.cols(),
+                "dense mode failed to restore the Hessian");
     }
 }
 template <class S> void wide()
@@ -198,6 +236,33 @@ template <class S> void wide()
     close(largestGramEigenvalue(data, true), S(3 * n), tol,
           "wide SVD spectral value");
 }
+template <class S> void wideRoot()
+{
+    // A stored feature Hessian would contain ten billion entries.
+    constexpr Index n = 100'000;
+    const S beta = S(.7), tol = std::is_same_v<S, float> ? S(.003) : S(1e-9);
+    const Matrix<S> data = Matrix<S>::Ones(2, n);
+    const Vector<S> target = Vector<S>::Ones(2);
+    const BBProblem<S> problem(data, target, beta, S(.6), false, false, true);
+    BBNode<S> node;
+    node.states = CoordinateStates::Constant(n, CoordinateState::Unknown);
+    BBDenseReducer<S> reducer;
+    typename BBDenseReducer<S>::Workspace workspace;
+    const auto model = reducer.reduce(problem, node, workspace);
+    require(model.hessian.size() == 0 && !model.usesProducts &&
+                workspace.factorizations == 0,
+            "wide root formed an unnecessary Hessian/factorization");
+    Vector<S> x = Vector<S>::Zero(n);
+    x[0] = S(2);
+    x[n - 1] = S(-1);
+    Vector<S> expected = Vector<S>::Constant(n, S(2));
+    expected += beta * x;
+    require((model.applyHessian(x) - expected).norm() <= tol,
+            "wide analytic Hessian product");
+    close(model.quadraticForm(x), S(2) + S(5) * beta, tol,
+          "wide analytic quadratic form");
+}
+
 template <class S> void failedFactorCache()
 {
     const Matrix<S> data = Matrix<S>::Ones(2, 2);
@@ -275,6 +340,8 @@ int main()
         nodes<double>();
         wide<float>();
         wide<double>();
+        wideRoot<float>();
+        wideRoot<double>();
         failedFactorCache<float>();
         failedFactorCache<double>();
         veryWideRank();
