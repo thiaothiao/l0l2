@@ -3,6 +3,7 @@
  * Python.
  */
 #pragma once
+#include "partition_path_bb_bindings.hpp"
 #include "solver_models.hpp"
 #include "spca.hpp"
 #include <l0l2/leastsquares/branchandbound/solver.hpp>
@@ -317,5 +318,6 @@ namespace l0l2::python
                 return owned.fitDetailed(A, b);
             },
             py::arg("matData"), py::arg("vectData"));
+        bindPartitionPathBB<Scalar>(module, suffix);
     }
 } // namespace l0l2::python

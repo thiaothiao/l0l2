@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "partition_binding_utils.hpp"
+#include "partition_path_bindings.hpp"
 #include "solver_models.hpp"
 #include <l0l2/leastsquares/partitioned.hpp>
 
@@ -131,5 +132,6 @@ namespace l0l2::python
                    py::arg("delta"), py::arg("states") = py::none(),
                    py::arg("options") = ls::OTROptions<Scalar>{},
                    py::arg("withIntercept") = false);
+        bindPartitionPath<Scalar>(module, suffix);
     }
 } // namespace l0l2::python

@@ -7,6 +7,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Partition-aware fixed-model BCR/WBCR/direct-q/OTR continuation with explicit
+  or selected-elimination execution, zero-curvature unrestricted coordinates,
+  nonzero analytic high tails, rank-aware affine/LP regimes, checked factor
+  updates, parallel boundary search and optional validated relocation.
+  Adds target queries, corrected child starts, resumable partial coverage,
+  node-scoped numerical dual adapters, both Python precisions and independent
+  CCD/analytic/exhaustive-support regressions. No outer optimization is added.
+
 - Independent `BBOptions::avoidHessian` for CCD bounds in C++ and both Python
   precisions. Omits the reduced Schur Hessian while retaining selected LDLT
   reuse, recovery and design-based Hessian/quadratic queries. Includes

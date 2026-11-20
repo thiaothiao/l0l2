@@ -1,5 +1,9 @@
 # Paid-support CCD partitions
 
+Fixed-curvature paths over these same paid states are available through the
+[partition continuation adapter](linear/partitioncontinuation.md), including
+zero-curvature coordinates, nonzero high tails and node-scoped path queries.
+
 `partitions.hpp` defines a common original-coordinate partition using the
 existing `CoordinateState` values:
 
@@ -271,8 +275,10 @@ needed; all-zero-curvature PCG also borrows the complete design instead of
 gathering it again. Projected refinement scales q directly without a temporary
 scaled vector. No unsafe references to temporary Eigen expressions are kept.
 
-Outer MaxMin and continuation configurations reject an enabled BB option.
-Their algorithms and options are unchanged. Custom C++ bound/reducer policies
+Existing outer MaxMin and legacy continuation configurations reject an enabled
+BB option. The [partition-path bound adapter](linear/partitioncontinuation.md)
+also supports product preprocessing; its active regime factors remain dense.
+The existing outer algorithms are unchanged. Custom C++ bound/reducer policies
 must declare `supportsAvoidGram` before the engine accepts this mode.
 
 ### Omit only the reduced Hessian
@@ -294,8 +300,9 @@ Curvature validation and geometry may still form feature matrices: use
 `avoidGram=true` for their sample-space alternatives. That broader option
 already omits the reduced Hessian even when `avoidHessian=false`.
 
-Both switches support CCD bounds only; outer MaxMin and continuation policies
-reject them. Custom bound/reducer policies must declare
+CCD bounds and the new partition-path adapter support these switches; existing
+outer MaxMin and legacy continuation policies reject them. The partition-path
+adapter still uses dense active regime factors. Custom bound/reducer policies must declare
 `supportsAvoidHessian` to accept the independent omission option.
 
 ## Python

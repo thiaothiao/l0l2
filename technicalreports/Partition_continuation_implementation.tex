@@ -1,0 +1,231 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Partition-aware fixed-curvature continuation\\C++20/Eigen implementation and test handoff}
+\author{Homotopy BCR project}
+\date{20 November 2026}
+\begin{document}
+\maketitle
+\section{Codex task and scope}
+Implement the companion \texttt{Partition\_continuation\_mathematics.tex}
+in the existing project. Inspect AGENTS instructions, current BCRKSI/WBCRKSI
+APIs, CCD partition semantics, basis handling, certificate backends and tests
+before editing. This document is a specification, not a claim that repository
+code was inspected, changed or tested.
+
+Support baseline BCRKSI, fixed-weight WBCRKSI and fixed-curvature OTR inner
+models. Do not add outer optimization, change weights along a path or label
+piecewise corrections across different curvature models as one fixed-model
+path. Use C++20 concepts/templates/composition, no CRTP.
+
+\section{Shared node and path identity}
+Reuse the shared undecided/selected/fixed-zero partition representation.
+Keep branch states distinct from homotopy regime labels. Selected coordinates
+can change sign or vanish without changing branch state. Only undecided
+positive-curvature coordinates have threshold-regime switches.
+
+A path identity includes data and preprocessing hashes, loss scaling, original
+beta, fixed total curvature or fixed weight model, node partition, coordinate
+mapping, arithmetic policy and target delta domain. Delta varies within the
+path; rho is derived. A partition or curvature change creates a new identity.
+Convert legacy q to total kappa only at a documented adapter boundary. Do not
+subtract curvature on selected coordinates or add beta twice.
+
+Use original index maps for outputs, reduced index maps for linear algebra,
+and explicit recovery maps for eliminated selected variables. An empty F,
+empty L, all-excluded node and zero-curvature undecided coordinates are valid.
+
+\section{Architecture and strategies}
+Keep the common continuation controller independent of the specific regime
+solver. Expose meaningful interchangeable policies for point correction,
+regime construction, factorization/basis updates, blocker selection, cycle
+handling, fallback search, optional relocation, certificates and observation.
+For example:
+\begin{small}\begin{verbatim}
+template<class Builder, class Model, class State>
+concept RegimeBuilder = requires(Builder& b,
+    Model const& model, State const& state) {
+  { b.build(model, state) } -> std::same_as<RegimeSystem>;
+};
+template<class Solver>
+concept RegimeAdvance = requires(Solver& solver,
+    RegimeSystem const& regime, AdvanceRequest const& request,
+    RegimeWorkspace& workspace) {
+  { solver.advance(regime, request, workspace) }
+      -> std::same_as<AdvanceResult>;
+};
+\end{verbatim}\end{small}
+These names are schematic and must be adapted to actual repository types.
+Point correction may reuse partition-aware CCD or a convex LP/QP backend;
+a method cannot claim certified correction merely because iterate changes
+are small. Relocation must be an optional capability, with an explicit
+NoRelocation implementation and truthful partial-path results on a stall.
+
+\section{Regime assembly and affine solve}
+Assemble the mathematical system using allowed indices and local sets O,S,T.
+Include selected and zero-curvature undecided coordinates in the unrestricted
+stationarity block. Enforce original excluded coordinates and local O values
+exactly zero. Cache fixed H, c and square-root coefficients when appropriate.
+
+For nonsingular regime matrices, solve once for intercept and slope. Do not
+form an explicit inverse. Track residual and condition estimates; use pivoted
+factorization or rank-revealing fallback when necessary. A singular stationarity
+matrix is not evidence that the regime polyhedron is empty.
+
+The full regime constraints must include small-coordinate sign/lower bounds,
+small/large threshold bounds, zero-coordinate subgradient bounds and delta
+bounds. At delta zero use the ridge solution directly and construct compatible
+boundary labels without dividing by delta. Curvature zero must never produce
+an infinite threshold or a division by zero in implementation.
+
+\section{Event detection and LP integration}
+For x(delta)=a+delta*b substitute into every regime inequality. Determine the
+first limiting parameter in the requested direction, accounting for sign of
+the slope and near-zero denominators. Gather tied blockers with explicit
+numerical uncertainty. Re-evaluate all constraints and KKT conditions at the
+accepted endpoint; do not advance through an unverified event.
+
+Adapt existing regime LPs to this assembly rather than hardcoding a row or
+column count inherited from an unpartitioned formulation. Set
+\texttt{delta = delta0 + direction * gamma}, gamma nonnegative, and translate
+that sign convention explicitly if an older API uses tau with a minus sign.
+Support stopping when positive progress is certified or solving the regime
+LP fully as distinct strategies.
+
+Gamma zero is a blocked formulation, not proof that no outgoing path exists.
+Switch only permitted boundary labels, preserving branch states. Priorities
+and simultaneous-switch proposals may be strategies, but every new system
+requires feasibility/rank checks. Retain the existing exhaustive fallback if
+available; do not assume one or two pivots always suffice.
+
+\section{Basis and factorization reuse}
+Reuse previous basis identities and factorizations when dimensions, column
+maps and model identity permit. Prefer low-rank updates for localized matrix
+changes when residual and conditioning checks pass; rebuild on failure or
+accumulated drift. Avoid repeated full Gauss--Jordan elimination as the default
+numerical kernel when factorization solves are supported by the project.
+
+For a changed LP basis, verify column independence, primal feasibility and
+bound status before simplex iterations. Use Phase I or a rank-revealing basis
+construction if the inherited basis is invalid. Do not add an arbitrary
+ridge perturbation to force invertibility: it changes the target relaxation.
+
+Cycle tracking keys must identify regime assignments, relevant basis/bound
+state and current parameter/model. Do not interpret repeated numerical values
+alone as cycles. A repeated assignment can contain different degenerate bases;
+a fallback termination argument must match the actual search space.
+
+\section{Endpoint and child initialization}
+At the low endpoint solve ridge over allowed U. Compute the sufficient delta-R
+from positive-curvature undecided nonzero ridge entries. An empty minimum
+represents an all-parameter constant point, not an error.
+
+At the high endpoint solve ridge over F plus zero-curvature undecided indices.
+Use the remaining zero-coordinate correlations to compute delta-infinity.
+This endpoint is not generally the zero vector. Store its unbounded constant
+x-tail analytically, including the varying paid objective term. If L is empty,
+the node is a single constant ridge path and requires no switching.
+
+For an arbitrary start, correct the point at its supplied delta and validate
+KKT/certificates before path advancement. For a child node, inherit feasible
+curvature as specified in the mathematical document, but project excluded
+entries, repair residuals and correct the solution. Reuse caches selectively;
+a parent basis or solution is not automatically valid for the child. Selected
+elimination changes reduced matrices, so invalidate corresponding factorizations.
+
+\section{Selected-variable elimination option}
+Provide explicit-state and reduced-selected backends when useful. Build Schur
+complements by solves using the selected ridge factorization. Recover selected
+coefficient intercepts/slopes through the affine map and verify against the
+full KKT equations. Count the reduced residual constant and paid selected term
+exactly once. Sparse large problems may favor explicit-state or matrix-free
+operations rather than a dense reduced Hessian.
+
+\section{Degeneracy, relocation and result representation}
+Store each accepted segment using xi endpoints, delta intercept/slope,
+coefficient intercept/slope or recovery map, regime labels and guarantee.
+Use a distinct relocation flag for fixed-delta segments. A delta query at a
+relocation can return a documented representative or both endpoint references;
+do not divide by the zero delta slope.
+
+Relocation endpoints must be certified minimizers of the same node model at
+the same delta. Convexity then validates their joining segment. A local
+outgoing search that fails does not prove that every representative is blocked.
+Return DegenerateStall or a comparable resumable status if no complete fallback
+establishes progress. Keep numerical and rigorous evidence separate.
+
+Output statuses should distinguish complete requested coverage, partial budget
+exit, degenerate stall, invalid curvature, failed correction, infeasible regime
+and numerical failure. A regime failure does not mean node infeasibility.
+Store unresolved intervals; do not interpolate across them. Verify joins and
+endpoint coverage before marking a path complete.
+
+\section{Branch-and-bound integration}
+At a node query delta, evaluate a valid certified segment or correct/solve at
+that parameter. Only a verified optimum value or a valid dual certificate can
+supply a lower bound. A feasible primal relaxation iterate alone cannot.
+Original feasible candidates are evaluated separately using actual support;
+selected rho charges belong to the paid node model, not global cardinality.
+
+Preserve the optional BCR candidate heuristic for weighted/fixed-OTR models
+as a separate candidate channel if already present. It does not alter the
+fixed curvature of the primary path. Pruning always uses bounds scoped to the
+same node and parameter. Reuse a segment's objective polynomial only after
+validating its regime and constants; do not treat its value as affine in rho.
+
+\section{Parallelism and disabled instrumentation}
+Different nodes or independently seeded intervals may use the existing thread
+pool, with one concurrency budget. Within a continuation chain each new basis
+depends on the previous state. Independent workers require private mutable
+factorizations, residuals and bases. Merging intervals requires endpoint and
+coverage checks, not just sorting sampled parameters.
+
+Preserve compile-time removable observation. When animation/recording is
+disabled, construct no event payloads, snapshots, timestamps or viewer tasks.
+Core certificates, partitions, solver messages and resumable path state remain
+necessary even with observation disabled. Optional relocation and alternative
+solvers are selected through concepts rather than CRTP.
+
+\section{Required tests}
+\begin{enumerate}
+\item All-undecided regression against existing fixed-curvature continuation.
+\item All-excluded and all-selected nodes: correct constant solutions and paid
+costs; no unnecessary switching.
+\item Mixed partitions: verify every segment against independent point solves
+at interior parameters and endpoints, with full KKT and objective checks.
+\item Orthogonal designs: compare scalar formulas. Include selected sign/zero
+cases, threshold equality, zero-curvature undecided entries and delta zero.
+\item Verify both endpoint seed formulas, including nonzero high-delta selected
+ridge solutions and empty-set min/max cases.
+\item Compare explicit-state and selected-elimination paths after recovery.
+\item Nonsingular affine regimes: independently check intercept, slope and
+all linear inequalities throughout their reported domain.
+\item Singular feasible regimes, tied blockers and repeated degenerate bases:
+no false infeasibility or fabricated progress; test fallback and partial status.
+\item Relocation on/off: on-mode segments remain optimal at fixed delta;
+off-mode reports any unresolved stall honestly.
+\item Parent-to-child exclusion/selection: inherited curvature feasible,
+corrected point optimal, basis validated, stale caches invalidated.
+\item Dense query checks, forward/reverse value agreement and coverage of
+shared endpoints. Nonunique representatives need not be identical.
+\item Bound tests with small original support enumeration; never prune from
+an uncertified primal iterate or a bound at a different delta.
+\item No outer calls or curvature changes during a fixed-model path.
+Disabled observation overhead, worker isolation and replay identity checks.
+\end{enumerate}
+Use deterministic well-conditioned fixtures for exact structural expectations
+and separate stress fixtures for rank/tolerance uncertainty. Include boundary
+cases without assuming a unique solution. These are required future repository
+tests, not tests executed during document generation.
+
+\section{Implementation sequence}
+First normalize node/model identity and regime assembly. Add endpoint seeds
+and a reference nonsingular affine backend, then adapt LP/basis reuse and child
+correction. Integrate degeneracy/fallback and optional relocation, selected
+elimination and branch-and-bound queries. Preserve backward-compatible
+all-undecided behavior. Report actual changed files, tests, certificate scope,
+unsupported cases and performance results when the repository work is complete.
+\end{document}

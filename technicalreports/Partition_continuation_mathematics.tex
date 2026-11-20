@@ -1,0 +1,225 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\Diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{Partition-aware fixed-curvature continuation\\Mathematics and algorithms}
+\author{Homotopy BCR project}
+\date{20 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Extend BCRKSI, fixed-weight WBCRKSI and fixed-curvature OTR inner models to
+branch-and-bound coordinate partitions. Beta, weights or total curvature,
+data and the partition remain fixed during each path. Only delta varies.
+Outer weight/curvature optimization is excluded. This document establishes
+regime equations and endpoint seeds, and distinguishes certified continuation
+from algorithmic completeness claims that require additional safeguards.
+\end{abstract}
+\section{Target, partition and curvature}
+Fix $\beta>0$ and $\rho=\beta\delta^2$, with $\delta\ge0$. Let
+$N=(L,F,Z)$ be a disjoint exhaustive partition into undecided, selected and
+excluded coordinates. Write $U=L\cup F$. The original objective is
+\[
+ P_\rho(x)=\|Ax-b\|^2+\beta\|x\|^2+\rho\|x\|_0.
+\]
+The closed paid node model replaces its cardinality term by
+$\rho|F|+\rho\|x_L\|_0$ and enforces $x_Z=0$. Selected coordinates
+may vanish but their charge remains paid. This closed model lower-bounds
+the strict support node where every selected coordinate is nonzero.
+
+Fix nonnegative total curvatures $\kappa_i$ for $i\in L$. Set
+\[
+ H=A_U^\top A_U+\beta I,\quad c=A_U^\top b,\quad
+ \widetilde\kappa_i=\kappa_i\ (i\in L),\quad
+ \widetilde\kappa_i=0\ (i\in F).
+\]
+Require $H-\Diag(\widetilde\kappa)\succeq0$. Define
+\[
+ B_{N,\kappa}(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2+
+ \beta\delta^2|F|+
+ \sum_{i\in L}\left[\beta\delta^2-
+ (\sqrt\beta\,\delta-\sqrt{\kappa_i}|x_i|)_+^2\right],
+ \qquad x_Z=0.
+\]
+It is convex, coercive, continuous and a lower bound on the paid node
+objective. The solution set at each delta is nonempty, compact and convex.
+Coercivity follows because the added penalties are nonnegative and
+$\beta>0$. Strict convexity is not guaranteed by the original ridge alone.
+
+BCR uses $\kappa_L=\beta\mathbf1$; a fixed excess-q ridge adapter uses
+$\kappa_L=\beta\mathbf1+q_L$. Fixed OTR curvature may include zeros or
+values below beta. Changing these parameters creates a different path model.
+Center any free intercept consistently; it is neither penalized nor counted.
+
+\section{Optimality conditions}
+Let $g=A^\top(Ax-b)+\beta x$, and for positive curvature set
+$a_i=\sqrt{\beta\kappa_i}$ and $t_i=\sqrt{\beta/\kappa_i}$.
+Global optimality is equivalent to $x_Z=0$ and
+\[
+\begin{array}{ll}
+i\in F\text{ or }(i\in L,\kappa_i=0):&g_i=0,\\
+i\in L,\kappa_i>0,\ x_i=0:&-a_i\delta\le g_i\le a_i\delta,\\
+i\in L,\kappa_i>0,\ 0<|x_i|<t_i\delta:
+ &g_i-\kappa_ix_i+a_i\delta\operatorname{sign}(x_i)=0,\\
+i\in L,\kappa_i>0,\ |x_i|\ge t_i\delta:&g_i=0.
+\end{array}
+\]
+At threshold equality the two nonzero formulas agree. At delta zero the
+model is ridge; use ridge stationarity directly instead of ambiguous regime
+labels. No unconstrained gradient condition is imposed on Z. A selected
+coefficient crossing zero is not a branch or a threshold-regime switch.
+
+\section{Explicit regime system}
+Partition the positive-curvature undecided coordinates into O (zero), S
+(small) and T (large). These sets are local regime labels and must not be
+confused with node F or Z. Let $L_0=\{i\in L:\kappa_i=0\}$ and
+$J=F\cup L_0\cup S\cup T$. Set $x_O=x_Z=0$ and assign signs
+$\sigma_i\in\{-1,1\}$ on S and T. Then
+\[
+ M_Jx_J=c_J-\delta v_J,\quad
+ M_J=H_{JJ}-\Diag_J(\kappa_i\mathbf1_{i\in S}),\quad
+ v_i=a_i\sigma_i\mathbf1_{i\in S}.
+\]
+The validity inequalities are
+\[
+ 0\le\sigma_ix_i\le t_i\delta\ (i\in S),\qquad
+ \sigma_ix_i\ge t_i\delta\ (i\in T),\qquad
+ -a_i\delta\le H_{iJ}x_J-c_i\le a_i\delta\ (i\in O).
+\]
+Closed inequalities allow shared boundary representations. All equations and
+inequalities are linear in $(x_J,\delta)$.
+
+\begin{proposition}
+If $M_J$ is nonsingular, the solution in that regime is affine:
+\[
+ x_J(\delta)=M_J^{-1}c_J-\delta M_J^{-1}v_J.
+\]
+Its valid delta domain is an interval, possibly empty, a singleton or unbounded.
+\end{proposition}
+\begin{proof}
+Solve the linear equations and substitute into the linear inequalities.
+Each imposes a half-line or constant feasibility condition on delta.
+\end{proof}
+Use solves rather than explicit inverses. There are finitely many regime
+polyhedra, but their number does not bound simplex pivots or runtime.
+Singular regimes can contain valid optimal points and segments; do not
+classify them as infeasible merely because this direct formula fails.
+
+\section{Endpoint initialization}
+Let $x^R$ be ridge on all allowed coordinates U, with $x_Z^R=0$.
+It is optimal at delta zero. It remains optimal for
+\[
+ 0\le\delta\le\delta_R:=
+ \min_{\substack{i\in L\setminus L_0\\x_i^R\ne0}}
+       |x_i^R|\sqrt{\kappa_i/\beta}.
+\]
+An empty minimum means infinity: the same ridge point satisfies KKT for
+all delta. Zero ridge coordinates have zero ridge gradient and satisfy
+zero-regime inequalities throughout this interval.
+
+For the other endpoint, solve ridge on $R=F\cup L_0$, set all other
+coordinates zero, and denote the result $x^\infty$. With
+$g^\infty=A^\top(Ax^\infty-b)+\beta x^\infty$, define
+\[
+ \delta_\infty=\max_{i\in L\setminus L_0}
+       \frac{|g_i^\infty|}{\sqrt{\beta\kappa_i}}.
+\]
+An empty maximum is zero. This point is optimal for every
+$\delta\ge\delta_\infty$, by the KKT conditions. The tail is constant
+in x but includes the varying paid cost $\beta\delta^2|F|$.
+When F or $L_0$ is nonempty, the large-delta endpoint is generally not zero.
+These are sufficient seed ranges, not necessarily maximal plateaus.
+
+\section{Continuation, blockers and degeneracy}
+At a corrected optimum $(\bar x,\bar\delta)$, choose a direction
+$\delta=\bar\delta+s\gamma$, $s\in\{-1,1\}$, $\gamma\ge0$.
+For a nonsingular regime, substitute its affine solution into all inequalities
+and select the first positive event, respecting delta nonnegativity and any
+requested stopping parameter. Gather every tied event rather than arbitrarily
+ignoring simultaneous blockers.
+
+For a singular regime or an existing LP-based implementation, use the same
+linear equations and inequalities as a regime LP. A positive feasible gamma
+certifies progress within that regime. Gamma zero certifies only a local
+block of that formulation, not absence of any outgoing optimal continuation.
+Apply allowed boundary switches on L only, reusing valid history. Detect
+repeated assignments/bases and use the established finite search or fallback
+LP solve. No general one-pivot bound or nonsingularity preservation by a
+batch switch is asserted here.
+
+A fixed-delta relocation may connect two minimizers: convexity ensures the
+whole segment remains optimal. Optional relocation must use a valid outgoing
+representative search to justify completeness; a heuristic search alone is
+not a full-path proof. A stall must return partial coverage rather than
+fabricated continuation. The finite polyhedral regime structure supports
+piecewise-affine representations, but does not prove termination of a chosen
+local switching rule.
+
+Use the common curve parameter xi, written $\xi$. On advancing segments
+x and delta are affine functions of xi with delta monotone in the chosen
+direction. During relocation delta is constant and x is affine. Delta need
+not equal xi. Record relocation separately; do not divide by a zero delta
+increment or interpolate across an uncertified gap.
+
+\section{Optional elimination of selected coordinates}
+With $B=A_F$, $T=A_L$, let
+\[
+ G=B^\top B+\beta I,\quad R_F=I-BG^{-1}B^\top,
+ \quad H_L=T^\top R_FT+\beta I,\quad c_L=T^\top R_Fb.
+\]
+Selected variables satisfy
+\[
+ x_F(y)=G^{-1}B^\top(b-Ty),\qquad y=x_L.
+\]
+The reduced objective is
+\[
+ b^\top R_Fb+\beta\delta^2|F|+
+ y^\top H_Ly-2c_L^\top y+\sum_{i\in L}\psi_i(y_i;\delta),
+\]
+where psi is the undecided penalty above. Its domain condition is
+$H_L-\Diag(\kappa_L)\succeq0$, equivalent to the full condition by
+Schur complement. Since recovery is affine, reduced affine segments lift
+to full affine segments. Count every constant exactly once.
+
+\section{Child-node reuse and branch-and-bound}
+Excluding an undecided coordinate restricts the parent's feasible curvature
+matrix to a principal submatrix. Selecting one removes its curvature
+subtraction, adding a nonnegative diagonal term. Thus inherited curvature
+remains feasible. However the parent's solution and basis need not remain
+optimal or feasible for the child regime. Project, correct at the chosen
+delta, and reconstruct a valid child basis before accepting any segment.
+
+At a query delta, a certified optimal relaxation value is a node lower bound;
+a merely feasible primal iterate is not. Use a valid dual bound if optimality
+is not certified. Evaluate original feasible candidates separately using
+actual support, not paid selected cardinality. Selected zeros are allowed
+in a global incumbent. Support refits and the optional BCR candidate heuristic
+remain independent candidate strategies.
+
+An affine x-segment generally has a quadratic value in delta, including paid
+costs. It is not an original support line in rho. Never reuse a scalar bound
+at another delta without valid parameter dependence. Relocation points share
+one optimal relaxation value at fixed delta.
+
+\section{Reference algorithm and output contract}
+\begin{enumerate}
+\item Fix node, beta, curvature, preprocessing and parameter interval; validate
+convexity and construct endpoint seeds or correct a supplied initial point.
+\item Build the regime representation and a valid basis or factorization.
+\item Compute the next certified segment or solve the current regime LP.
+\item On blocking, inspect tied boundaries, switch permitted regimes, repair
+and validate the basis; detect cycles and invoke the configured fallback.
+\item Optionally relocate within the current solution set, with evidence.
+\item Publish certified segments, parameter-scoped bounds and feasible candidates.
+\item Stop at the target endpoint or symbolic constant tail. On budget or
+unresolved degeneracy, return partial segments, status and resumable state.
+\end{enumerate}
+Return full vectors or affine reconstruction maps, closed segment domains,
+shared endpoints, relocation flags, model identity, certificate strength and
+unresolved intervals. Do not claim full coverage unless no requested parameter
+gap remains. This specification includes no outer parameter optimization.
+\end{document}

@@ -1,0 +1,169 @@
+# Fixed-curvature partition continuation
+
+Include `l0l2/leastsquares/linear/partitioncontinuation.hpp` for
+`PartitionContinuation<Scalar, Model>`. Aliases `PartitionBCRKSI`,
+`PartitionWBCRKSI` and `PartitionOTRKSI` select existing BCR, fixed-weight and
+canonical models. The generic template also accepts `WBCRKSIQModel`.
+Data, preprocessing, beta, curvature and branch states remain fixed; only
+delta varies. Extra ridge and outer weight/curvature optimization are excluded.
+
+```cpp
+using namespace l0l2::linearmodel::leastsquares;
+using Path = PartitionOTRKSI<double>;
+Path::Options options;
+options.path.beta = 0.7;
+options.path.strategy = Strategy::SequentialFromL2Solution;
+options.path.relocation = PathRelocation::Exhaustive;
+options.execution = PartitionExecution::EliminateSelected;
+Path solver(options, OTRKappaModel<double>{kappa});
+Path::Workspace worker; // Private to this chain/worker.
+auto curve = solver.fit(A, b, states, nullptr, &worker);
+auto stored = curve.solutionAt(0.6); // No additional solve.
+auto query = solver.fitAt(A, b, 0.6, states); // Stops at the target.
+auto evidence = solver.evaluateAt(A, b, curve, 0.6);
+```
+
+`options.path` uses the existing model's `BCRNEW::Param`. Inputs and fixed
+curvature use original coordinates. Empty states mean all undecided;
+`result.localToOriginal` describes the numerical mapping. Invalid public
+inputs throw; rejected node matrix curvature returns `InvalidCurvature`.
+
+## Branch states and endpoints
+
+Undecided positive-curvature coordinates switch between zero, small +/- and
+large +/- regimes. Selected coordinates pay beta*delta^2 even when zero and
+follow unrestricted ridge stationarity. Zero-curvature undecided coordinates
+also follow unrestricted stationarity, with no threshold division. Excluded
+coordinates remain exactly zero. A selected sign/zero crossing changes no
+branch state. Stored local regime label 5 means unrestricted.
+
+The low seed is ridge over all allowed coordinates. Its sufficient plateau
+ends at the minimum of `abs(xR[i])*sqrt(kappa[i]/beta)` over positive-curvature
+undecided coordinates with nonzero ridge entries. An empty minimum is infinity.
+The high seed is ridge over selected and zero-curvature undecided coordinates;
+all others are zero. Its sufficient tail begins at the maximum of
+`abs(gInf[i])/sqrt(beta*kappa[i])` over the remaining undecided coordinates.
+An empty maximum is zero. Both seeds pass full node KKT checks.
+
+The high seed is generally nonzero. Compatibility field
+`result.path.zeroPlateau` stores that high seed, not a promise of zero
+coefficients. Its coefficient tail is constant, while selected paid cost
+continues quadratically in delta. `ridgePlateau` stores the low seed.
+All-selected, all-excluded and all-zero-curvature nodes need no switching.
+
+## Regimes, rank and search
+
+`PartitionRegimeBuilder` assembles active stationarity and all zero/small/large
+inequalities from actual local maps. It avoids a complete feature Gram;
+active regime matrices and LP tableaux are still dense.
+`PartitionRegimeAdvance` reuses checked LDLT factors and attempts diagonal
+updates for localized small/large changes. Rank/residual failures use the
+existing rank-revealing policy. Singular systems use the existing two-phase
+LP on split unrestricted displacements. The anchor stays fixed; a feasible
+endpoint in the same closed regime defines an affine segment through it.
+No arbitrary ridge perturbation is added.
+An endpoint residual solve removes accumulated stationarity roundoff without
+changing the frozen anchor. The joining segment and endpoint inequalities
+still undergo the same feasibility and full-model residual checks.
+
+Fast search freezes blockers before simultaneous switches. Cycling or missing
+blockers triggers exhaustive unvisited anchor-compatible assignments. Each LP
+solves the whole assignment or returns positive feasible progress. Repeating
+an assignment is not treated as a proof about every degenerate basis. Fresh
+LP Phase I validates feasibility; the existing simplex backend does not export
+reusable LP bases. `FirstPositive` and `RegimeOptimal` remain distinct stopping
+rules. Full-cell progress solves the selected cell to its directional extreme.
+
+Optional exhaustive relocation solves independent section and outgoing LPs.
+Both representatives and their fixed-delta connection must pass full-model
+validation. No anchor is assumed to have positive escape. Endpoints and
+midpoints of accepted segments pass the existing KKT/Fenchel-gap evaluator.
+These are numerical checks, not rigorous certificates.
+
+Construction and advancement have C++ concepts. Existing factorization, LP
+and executor policies remain interchangeable, alongside correction, validation
+and relocation policies. `NoPartitionPathRelocation` disables representative
+changes. `fitObserved` streams const core segments synchronously; xi coordinates
+are finalized in the returned result. The default observation marker compiles
+out callback work and builds no clocks, viewer tasks or auxiliary snapshots.
+
+## Coverage and reuse
+
+`result.path` reuses existing owned segments and canonical-xi queries.
+`solutionAt` never solves or interpolates across gaps, and returns empty at
+ambiguous relocations. Use `path.evaluateDelta(delta, representative)` to
+select Left/Right/Midpoint or obtain the inverse Interval. `evaluateXi` follows
+fixed-delta connections without dividing by a zero delta increment.
+
+`Complete` means the requested target was attained. `path.fullPath` additionally
+requires connected endpoint coverage and validated joins. Arbitrary interior
+starts may leave `PartialCoverage` and explicit `unresolved` intervals. Other
+statuses distinguish budgets, cancellation, exhausted local assignments,
+degenerate stalls, invalid curvature, failed correction and numerical failure.
+A regime failure never implies an infeasible node.
+Numerical exceptions retain their diagnostic in `message` and preserve any
+accepted prefix. Observer exceptions propagate to the caller.
+
+Supply `initial=` for correction at an arbitrary starting delta. `resume`
+checks the data, fixed adapter, traversal and target domain before joining
+accepted coverage. It does not silently splice a changed corrected
+representative into a published component. Resume also rejects changed
+execution maps and rechecks stored segments under
+the current numerical acceptance controls. `fitChild` validates ancestry,
+inherits feasible curvature, projects exclusions and corrects at a covered
+parent parameter, choosing the ridge-side representative at a relocation.
+Neither operation trusts an inherited basis.
+
+An optional worker-owned `Workspace` retains selected factorizations for
+compatible excluded children. Regime caches include transformed data,
+curvature, maps and partition; changed geometry invalidates them.
+`avoidGram` defaults to true and uses sample-space endpoint solves, domain
+checks and selected reduction.
+Ridge seeds with excessive stationarity residuals are refined through the
+existing CCD correction policy before anchors are fixed, including at small
+beta in float precision.
+Fixed-weight normalization reuses the shared projection/snap routine and
+validates on the actual node, avoiding the legacy adapter's dense root check.
+Active regime factors and LP tableaux remain dense. Explicit execution avoids selected elimination; reduced
+execution uses the existing reducer and affine selected recovery. Paid costs
+are evaluated in the full model exactly once.
+
+Exhaustive workers have private factors and LP state. Fast selection chooses
+the first positive completed worker; Deterministic uses assignment order in
+each batch. A continuation chain stays sequential. Assignment/cell budgets
+apply per anchor, pivot budgets per LP and segment budgets per invocation.
+
+`result.values` stores numerical quadratics about each traversal segment's
+starting delta, including paid costs. Relocations have no delta polynomial.
+These are relaxation values, not original-support lines in rho and not pruning
+certificates. `evaluateAt` recomputes full-model evidence at a covered delta
+and rejects changed target/model provenance.
+
+## Branch and bound and Python
+
+Include `branchandbound/partitionpathbound.hpp` for `BBPartitionPathBound`.
+Compose it with the existing `BranchAndBound` engine. It queries or corrects
+at the exact node delta. Only the numerical dual enters its numerical lower
+slot; a primal alone, another-delta bound or a polynomial value never prunes.
+Strict reliability still requires independent rigorous evidence. The existing
+original-support candidate channel stays separate. Tree workers force inner
+path workers to one, maintaining one concurrency budget.
+For wide designs, enable the BB options `avoidGram` and `avoidHessian` as well
+as path product preprocessing to omit the outer reducer's unused feature
+Hessian. This does not remove the path's active regime matrices.
+
+Python exposes `PartitionContinuationf/d`, `PartitionPathOptionsf/d`,
+`PartitionPathResultf/d` and `PartitionPathStatus`. Configure `.path` controls
+and at most one of `weights=`, `q=` or `kappa=`; omitting all selects BCR.
+Methods are `fit`, `fitAt`, `fitChild`, `resume`, `evaluateAt`. Results expose
+`solutionAt`, `evaluateDelta`, `evaluateXi` and the existing `.path` result.
+`partitionPathBranchAndBoundf/d` accepts existing BB options, `pathOptions`
+and the same fixed-model inputs. Calls own inputs before releasing the GIL;
+result arrays are independent copies. Existing split scalar translation units
+are reused, and the source-distribution manifest already includes these headers.
+
+Tests compare partitions, both directions/backends, zero curvature, selected
+sign changes, analytic/flat endpoints, CCD gaps, relocation, worker selection,
+resume/child identities and exhaustive support bounds. Supported arithmetic
+is float/double; rigorous certificates and sparse/matrix-free regime solvers
+are not supplied.

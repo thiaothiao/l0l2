@@ -1,5 +1,14 @@
 # Python solver API
 
+`PartitionContinuationf/d` adds fixed BCR, weights, direct q or canonical kappa
+paths on paid coordinate partitions. `PartitionPathOptionsf/d.path` reuses
+the existing path controls. Select `execution` for explicit states or selected
+elimination. Methods include `fit`, stop-at-target `fitAt`, corrected
+`fitChild`, provenance-checked `resume`, and node-scoped `evaluateAt`.
+`partitionPathBranchAndBoundf/d` composes these paths with the existing search
+engine and numerical dual bounds. See the [partition continuation guide](../l0l2/leastsquares/linear/partitioncontinuation.md)
+for nonzero high tails, zero curvature, relocation lookup and partial statuses.
+
 Direct ridge constructors `LDLTL2Regressorf/d` and `QRL2Regressorf/d` accept
 `avoidGram=False`. Set it to `True` to factor `A*A.T+beta*I` and recover
 `x=A.T@y`, with the same intercept and objective scaling. This option is
@@ -17,12 +26,14 @@ The partitioned CCD functions use the same parameter flag. Shared
 sample-space feasibility test. Its evidence has `usesSampleInertia=True`
 and no feature minimum-eigenvalue estimate. See the
 [storage and numerical contracts](../l0l2/leastsquares/partitions.md#optional-execution-without-a-feature-gram).
-The option defaults to false and is rejected for outer MaxMin/continuation BB.
+The option defaults to false and is rejected by the existing outer MaxMin and
+legacy continuation BB interfaces. The separate partition-path adapter supports
+product preprocessing while retaining dense active regime systems.
 
 `BBOptionsf/d.avoidHessian=True` independently skips the reduced Schur Hessian
 for CCD bounds, retaining dense selected-variable solves and validation.
 It defaults to false; `avoidGram=True` already implies that omission. This
-option also rejects outer MaxMin/continuation BB configurations.
+option also rejects existing outer MaxMin/legacy continuation BB configurations.
 
 CCD node relaxations optionally accept `CCDNodeCurvatureRefinementf/d` with
 `family=CCDNodeCurvatureFamily.ProjectedMaximum`, `ProjectedUniformActive`
