@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <l0l2/leastsquares/branchandbound/partitionpathbound.hpp>
 #include <l0l2/leastsquares/branchandbound/solver.hpp>
 #include <l0l2/leastsquares/curvaturebounds.hpp>
 #include <l0l2/leastsquares/curvatureradial.hpp>
