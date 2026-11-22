@@ -26,6 +26,11 @@ boundary assignments are documented alongside the solver headers. See also
 the [performance notes](../technicalreports/solver-performance.md) and
 [changelog](../CHANGELOG.md).
 
+Fixed convex-relaxation continuation results support
+[`solutionsByCardinality`](../l0l2/leastsquares/linear/pathcardinality.md):
+owned solution slices and raw least-squares minimum/maximum bounds by actual
+coefficient cardinality, with explicit attainment and partial-coverage semantics.
+
 For measured Python SPCA comparisons against scikit-learn, see the
 [benchmark protocol and runner](../tools/spca_benchmark.md).
 Separate [regression experiments](../tools/regression_benchmark.md) compare

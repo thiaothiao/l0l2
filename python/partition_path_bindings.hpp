@@ -97,6 +97,11 @@ namespace l0l2::python
         auto result = py::class_<Result>(
             module, ("PartitionPathResult" + suffix).c_str());
         result.def_readonly("status", &Result::status)
+            .def("solutionsByCardinality", &Result::solutionsByCardinality,
+                 py::arg("data"), py::arg("targets"),
+                 py::arg("zeroTolerance") = Scalar(0),
+                 "Group actual coefficient supports; paid zero coordinates do "
+                 "not count.")
             .def_readonly("message", &Result::message)
             .def_readonly("identity", &Result::identity)
             .def_readonly("targetIdentity", &Result::targetIdentity)

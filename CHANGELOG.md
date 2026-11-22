@@ -7,6 +7,13 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Stored convex-relaxation paths now expose `solutionsByCardinality`, with
+  actual-support affine slices, isolated zero crossings, analytic tails and
+  raw least-squares loss extrema. Handles interior quadratic minima, relocation
+  intervals, thresholded support, open-end nonattainment and partial coverage.
+  Available on shared fixed-model and partition path results in C++ and both
+  Python precisions; outer solvers are unchanged.
+
 - Optional radial node refinement for partition-aware fixed-model continuation:
   q=c_max*d, q=d/k over positive d entries and kappa=c_max*eta, using the
   shared CCD geometry after paid selected-variable elimination. Curvature is

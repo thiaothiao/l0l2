@@ -276,6 +276,26 @@ namespace l0l2::linearmodel::leastsquares
             {
                 return path.solutionAt(delta);
             }
+            /** @brief Group actual coefficient cardinalities on this fixed node
+             * path.
+             * @param data Original or held-out evaluation design.
+             * @param targets Evaluation response; stored intercepts are
+             * retained.
+             * @param zeroTolerance Absolute coefficient zero threshold, default
+             * exact zero.
+             * @return Owned slices and raw squared-residual extrema by
+             * cardinality, with explicit open-end attainment and no
+             * interpolation across gaps. Paid selected coordinates count only
+             * when their coefficient is nonzero.
+             */
+            std::map<Index, PathCardinalityGroup<Scalar>>
+            solutionsByCardinality(const Matrix<Scalar> &data,
+                                   const Vector<Scalar> &targets,
+                                   Scalar zeroTolerance = 0) const
+            {
+                return path.solutionsByCardinality(data, targets,
+                                                   zeroTolerance);
+            }
         };
 
         /** @brief Own fixed model, existing controls and static kernel

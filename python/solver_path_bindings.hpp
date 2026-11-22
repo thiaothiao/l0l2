@@ -3,6 +3,7 @@
  * Python interfaces.
  */
 #pragma once
+#include "path_cardinality_bindings.hpp"
 #include "solver_models.hpp"
 
 namespace l0l2::python
@@ -82,6 +83,7 @@ namespace l0l2::python
         using Segment = typename Native::Segment;
         using Delta = typename Result::DeltaEvaluation;
         using Base = PythonContinuation<Scalar>;
+        bindPathCardinality<Scalar>(module, suffix);
         auto param =
             py::class_<Param>(module, ("PathOptions" + suffix).c_str());
         param.def(py::init([](Scalar beta, Scalar delta) {
@@ -182,6 +184,11 @@ namespace l0l2::python
         result.def_readonly("dataIdentity", &Result::dataIdentity);
         result.def_readonly("evaluation", &Result::evaluation);
         result
+            .def("solutionsByCardinality", &Result::solutionsByCardinality,
+                 py::arg("data"), py::arg("targets"),
+                 py::arg("zeroTolerance") = Scalar(0),
+                 "Analyze stored inner-path coverage by coefficient "
+                 "cardinality and raw squared-residual loss.")
             .def("solutionAt", &Result::solutionAt, py::arg("delta"),
                  "Read already-computed coverage only; None denotes a gap or "
                  "ambiguous relocation.")

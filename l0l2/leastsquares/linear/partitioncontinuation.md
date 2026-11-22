@@ -1,5 +1,11 @@
 # Fixed-curvature partition continuation
 
+`result.solutionsByCardinality(A, b, zeroTolerance=0)` extracts actual-support
+slices and raw least-squares loss extrema, including selected-coordinate zero
+crossings and nonzero high tails. See the
+[shared inner-path analysis guide](pathcardinality.md) for open-end limits,
+partial coverage and Python ownership.
+
 Include `l0l2/leastsquares/linear/partitioncontinuation.hpp` for
 `PartitionContinuation<Scalar, Model>`. Aliases `PartitionBCRKSI`,
 `PartitionWBCRKSI` and `PartitionOTRKSI` select existing BCR, fixed-weight and

@@ -1,5 +1,10 @@
 # BCRNEW continuation
 
+Stored inner results also provide
+[`solutionsByCardinality(A, b, zeroTolerance)`](pathcardinality.md), returning
+per-cardinality affine slices and raw least-squares loss extrema with explicit
+attainment flags. It includes analytic plateaus and splits internal zero crossings.
+
 `#include <l0l2/leastsquares/linear/bcrnew.hpp>` (also included by `core.hpp`).
 
 ```cpp

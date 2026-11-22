@@ -4,6 +4,7 @@
 #pragma once
 #include <atomic>
 #include <cassert>
+#include <l0l2/leastsquares/linear/pathcardinality.hpp>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <l0l2/leastsquares/utils.hpp>
@@ -189,6 +190,28 @@ namespace l0l2::linearmodel::leastsquares
                             ///< nonrigorous gap estimates.
             Vector<Scalar> omega; ///< Fixed simplex weights, empty for the
                                   ///< unweighted model.
+
+            /** @brief Group stored solutions by coefficient cardinality and raw
+             * least-squares loss.
+             * @param data Original or held-out evaluation design, with matching
+             * columns.
+             * @param targets Evaluation response; stored intercepts are used
+             * unchanged.
+             * @param zeroTolerance Absolute threshold: abs(x_i)>zeroTolerance
+             * is nonzero.
+             * @return Owned slice lists and infimum/supremum records keyed by
+             * found cardinality. Open-end limits have no attaining solution.
+             * Known analytic plateaus are included, but uncomputed gaps are
+             * never bridged. No optimization is run.
+             */
+            std::map<Index, PathCardinalityGroup<Scalar>>
+            solutionsByCardinality(const Matrix<Scalar> &data,
+                                   const Vector<Scalar> &targets,
+                                   Scalar zeroTolerance = 0) const
+            {
+                return detail::collectPathCardinalities<Scalar>(
+                    *this, data, targets, zeroTolerance);
+            }
 
             /** @brief Choice of representative at a fixed-delta relocation. */
             enum class Representative
