@@ -148,6 +148,13 @@ namespace l0l2::python
             .def_readonly("xiEnd", &Segment::xiEnd)
             .def_readonly("beginEvaluation", &Segment::beginEvaluation)
             .def_readonly("endEvaluation", &Segment::endEvaluation);
+        using Relocation = typename Native::RelocationInfo;
+        auto relocation = py::class_<Relocation>(
+            module, ("PathRelocationInfo" + suffix).c_str());
+        ownedField(relocation, "segment", &Relocation::segment);
+        relocation.def_readonly("sourceSegment", &Relocation::sourceSegment)
+            .def_readonly("sourceInCurve", &Relocation::sourceInCurve)
+            .def_readonly("xiKnown", &Relocation::xiKnown);
         auto delta =
             py::class_<Delta>(module, ("PathDeltaEvaluation" + suffix).c_str());
         ownedField(delta, "value", &Delta::value);
@@ -184,6 +191,13 @@ namespace l0l2::python
         result.def_readonly("dataIdentity", &Result::dataIdentity);
         result.def_readonly("evaluation", &Result::evaluation);
         result
+            .def("relocationDeltas", &Result::relocationDeltas,
+                 "Sorted unique accepted relocation thresholds.")
+            .def("relocationsByDelta", &Result::relocationsByDelta,
+                 "Owned relocation records grouped by exact stored delta.")
+            .def("relocationsAt", &Result::relocationsAt, py::arg("delta"),
+                 "Owned relocation records at an exact threshold; empty if "
+                 "absent.")
             .def("solutionsByCardinality", &Result::solutionsByCardinality,
                  py::arg("data"), py::arg("targets"),
                  py::arg("zeroTolerance") = Scalar(0),

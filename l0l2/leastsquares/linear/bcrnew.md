@@ -1,5 +1,9 @@
 # BCRNEW continuation
 
+Stored inner results expose [`relocationDeltas()`, `relocationsByDelta()` and
+`relocationsAt(delta)`](pathrelocations.md) for accepted fixed-delta segments,
+including owned endpoints, xi provenance and numerical diagnostics.
+
 Stored inner results also provide
 [`solutionsByCardinality(A, b, zeroTolerance)`](pathcardinality.md), returning
 per-cardinality affine slices and raw least-squares loss extrema with explicit

@@ -27,6 +27,10 @@ the [performance notes](../technicalreports/solver-performance.md) and
 [changelog](../CHANGELOG.md).
 
 Fixed convex-relaxation continuation results support
+[`relocationDeltas`, `relocationsByDelta` and `relocationsAt`](../l0l2/leastsquares/linear/pathrelocations.md)
+for stored fixed-delta connections, including endpoints, xi provenance and
+numerical diagnostics. Outer optimization results do not expose these methods.
+They also support
 [`solutionsByCardinality`](../l0l2/leastsquares/linear/pathcardinality.md):
 owned solution slices and raw least-squares minimum/maximum bounds by actual
 coefficient cardinality, with explicit attainment and partial-coverage semantics.

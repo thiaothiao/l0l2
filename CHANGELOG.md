@@ -7,6 +7,13 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Inner convex-relaxation continuation results now expose sorted relocation
+  delta values, owned records grouped by delta, and exact-threshold relocation
+  lookup. Records retain endpoint solutions, xi provenance, residuals and
+  evaluations without merging disconnected segments. Available on fixed-model
+  and partition path results in C++ and both Python precisions; outer solvers
+  are unchanged.
+
 - Stored convex-relaxation paths now expose `solutionsByCardinality`, with
   actual-support affine slices, isolated zero crossings, analytic tails and
   raw least-squares loss extrema. Handles interior quadratic minima, relocation

@@ -1,5 +1,14 @@
 # Python solver API
 
+`PathResultf/d` and `PartitionPathResultf/d` expose `relocationDeltas()`
+(sorted unique thresholds), `relocationsByDelta()` (dictionary of record lists),
+and `relocationsAt(delta)` (exact stored threshold query). Each owned
+`PathRelocationInfof/d` contains `.segment`, `.sourceSegment`, `.sourceInCurve`
+and `.xiKnown`. The segment retains both solutions, xi bounds, residual and
+optional endpoint evaluations. Repeated thresholds retain separate segments;
+partial coverage is not extended. See the [relocation query guide](../l0l2/leastsquares/linear/pathrelocations.md).
+These methods do not apply to outer solvers.
+
 `PathResultf/d.solutionsByCardinality(data, targets, zeroTolerance=0)` and the
 same method on `PartitionPathResultf/d` return a dictionary of owned
 `PathCardinalityGroupf/d` values. Inspect `.segments`, `.minimum` and `.maximum`;

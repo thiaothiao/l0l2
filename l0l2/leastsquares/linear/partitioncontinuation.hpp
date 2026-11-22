@@ -276,6 +276,33 @@ namespace l0l2::linearmodel::leastsquares
             {
                 return path.solutionAt(delta);
             }
+            /** @brief Extract accepted relocation thresholds from this node
+             * path.
+             * @return Sorted unique stored relocation delta values.
+             */
+            std::vector<Scalar> relocationDeltas() const
+            {
+                return path.relocationDeltas();
+            }
+            /** @brief Extract accepted relocation information from this node
+             * path.
+             * @return Owned source segments and xi provenance keyed by exact
+             * delta. Separate segments and partial-coverage gaps are preserved.
+             */
+            std::map<Scalar, std::vector<typename Native::RelocationInfo>>
+            relocationsByDelta() const
+            {
+                return path.relocationsByDelta();
+            }
+            /** @brief Query stored relocations on this node path.
+             * @param delta Finite nonnegative exact stored threshold.
+             * @return Owned relocation records, or an empty list if absent.
+             */
+            std::vector<typename Native::RelocationInfo>
+            relocationsAt(Scalar delta) const
+            {
+                return path.relocationsAt(delta);
+            }
             /** @brief Group actual coefficient cardinalities on this fixed node
              * path.
              * @param data Original or held-out evaluation design.

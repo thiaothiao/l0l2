@@ -97,6 +97,9 @@ namespace l0l2::python
         auto result = py::class_<Result>(
             module, ("PartitionPathResult" + suffix).c_str());
         result.def_readonly("status", &Result::status)
+            .def("relocationDeltas", &Result::relocationDeltas)
+            .def("relocationsByDelta", &Result::relocationsByDelta)
+            .def("relocationsAt", &Result::relocationsAt, py::arg("delta"))
             .def("solutionsByCardinality", &Result::solutionsByCardinality,
                  py::arg("data"), py::arg("targets"),
                  py::arg("zeroTolerance") = Scalar(0),

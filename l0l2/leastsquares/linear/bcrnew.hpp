@@ -8,6 +8,7 @@
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <l0l2/leastsquares/utils.hpp>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -139,6 +140,18 @@ namespace l0l2::linearmodel::leastsquares
                 endEvaluation; ///< End objectives and numerical gap estimates.
             // Linear interpolation between the two owned endpoints.
         };
+        /** @brief Owned accepted relocation with its source and xi provenance.
+         */
+        struct RelocationInfo
+        {
+            Segment
+                segment; ///< Endpoints, xi bounds, residual and evaluations.
+            std::size_t sourceSegment =
+                0; ///< Index in the source segment list.
+            bool sourceInCurve =
+                false;            ///< Source is curve rather than segments.
+            bool xiKnown = false; ///< Xi has a known ridge-origin offset.
+        };
         /** @brief Accepted path, last solution and search diagnostics. */
         struct Result
         {
@@ -190,6 +203,62 @@ namespace l0l2::linearmodel::leastsquares
                             ///< nonrigorous gap estimates.
             Vector<Scalar> omega; ///< Fixed simplex weights, empty for the
                                   ///< unweighted model.
+
+            /** @brief Extract distinct stored relocation thresholds.
+             * @return Sorted unique delta values of accepted relocation
+             * segments. Uses curve when present, otherwise traversal segments.
+             * No new solve or inference about uncomputed coverage is performed.
+             */
+            std::vector<Scalar> relocationDeltas() const
+            {
+                std::set<Scalar> deltas;
+                const auto &source = curve.empty() ? segments : curve;
+                for (const auto &segment : source)
+                    if (segment.relocation)
+                        deltas.insert(segment.begin.delta);
+                return {deltas.begin(), deltas.end()};
+            }
+
+            /** @brief Extract accepted relocation information by threshold.
+             * @return Owned records keyed by exact stored delta, in source
+             * order within each key. Curve is preferred over traversal
+             * segments. Separate segments are retained, including disconnected
+             * pieces; no merged xi interval or additional optimality claim is
+             * inferred.
+             */
+            std::map<Scalar, std::vector<RelocationInfo>>
+            relocationsByDelta() const
+            {
+                std::map<Scalar, std::vector<RelocationInfo>> result;
+                const bool inCurve = !curve.empty();
+                const auto &source = inCurve ? curve : segments;
+                for (std::size_t i = 0; i < source.size(); ++i)
+                    if (source[i].relocation)
+                        result[source[i].begin.delta].push_back(
+                            {source[i], i, inCurve, xiOriginKnown});
+                return result;
+            }
+
+            /** @brief Query accepted relocations at an exact stored threshold.
+             * @param delta Finite nonnegative threshold; no tolerance grouping.
+             * @return Owned records in source order, or an empty list when no
+             * accepted relocation exists at delta. Uses the same source and
+             * provenance as relocationsByDelta; performs no optimization.
+             */
+            std::vector<RelocationInfo> relocationsAt(Scalar delta) const
+            {
+                if (!std::isfinite(delta) || delta < 0)
+                    throw std::invalid_argument(
+                        "Relocation delta must be finite and nonnegative");
+                std::vector<RelocationInfo> result;
+                const bool inCurve = !curve.empty();
+                const auto &source = inCurve ? curve : segments;
+                for (std::size_t i = 0; i < source.size(); ++i)
+                    if (source[i].relocation && source[i].begin.delta == delta)
+                        result.push_back(
+                            {source[i], i, inCurve, xiOriginKnown});
+                return result;
+            }
 
             /** @brief Group stored solutions by coefficient cardinality and raw
              * least-squares loss.

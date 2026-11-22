@@ -1,5 +1,9 @@
 # Fixed-curvature partition continuation
 
+The node result exposes [`relocationDeltas()`, `relocationsByDelta()` and
+`relocationsAt(delta)`](pathrelocations.md), delegating to its inner fixed-model
+path and retaining original-coordinate endpoints and source metadata.
+
 `result.solutionsByCardinality(A, b, zeroTolerance=0)` extracts actual-support
 slices and raw least-squares loss extrema, including selected-coordinate zero
 crossings and nonzero high tails. See the
