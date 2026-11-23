@@ -21,12 +21,14 @@ partial coverage is not extended. See the [relocation query guide](../l0l2/least
 These methods do not apply to outer solvers.
 
 `PathResultf/d.solutionsByCardinality(data, targets, zeroTolerance=0)` and the
-same method on `PartitionPathResultf/d` return a dictionary of owned
+same method on `PartitionPathResultf/d` and `ElasticNetPathResultf/d` return a dictionary of owned
 `PathCardinalityGroupf/d` values. Inspect `.segments`, `.minimum` and `.maximum`;
 extrema expose `.loss`, `.attained`, optional `.solution` and `.limit`.
 Loss is the unregularized sum of squared residuals, including the stored
 intercept. Zero crossings and relocations are split, open-end bounds are
 distinguished from actual solutions, and partial-path gaps are not bridged.
+For Elastic Net, the shared delta fields contain gamma, ridge is an isolated
+point at zero, and the analytic zero tail starts at `gammaZero`.
 See the [inner-path cardinality guide](../l0l2/leastsquares/linear/pathcardinality.md).
 Outer solver results do not receive this API.
 

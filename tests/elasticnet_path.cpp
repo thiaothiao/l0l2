@@ -310,12 +310,125 @@ template <class S> void run()
     }
 }
 
+template <class S> void cardinalityTests()
+{
+    using Solver = ElasticNetPath<S>;
+    const Matrix<S> a = Matrix<S>::Identity(2, 2);
+    Vector<S> b(2);
+    b << 3, -1;
+    const S epsilon = std::same_as<S, float> ? S(2e-5) : S(1e-10);
+    const auto close = [&](S value, S expected) {
+        require(std::abs(value - expected) <=
+                    epsilon * (1 + std::abs(expected)),
+                "cardinality value mismatch");
+    };
+    for (auto strategy : {Strategy::SequentialFromZeroSolution,
+                          Strategy::SequentialFromL2Solution})
+    {
+        typename Solver::Param p;
+        p.strategy = strategy;
+        p.betaPrime = 1;
+        p.tolerance = epsilon / 10;
+        auto path = Solver(p).fit(a, b);
+        auto groups = path.solutionsByCardinality(a, b);
+        require(groups.size() == 3, "cardinality groups missing");
+        close(groups.at(2).minimum.loss, S(2.5));
+        close(groups.at(2).maximum.loss, S(5));
+        close(groups.at(1).minimum.loss, S(5));
+        close(groups.at(1).maximum.loss, S(10));
+        close(groups.at(0).minimum.loss, S(10));
+        require(groups.at(2).minimum.attained() &&
+                    !groups.at(2).maximum.attained() &&
+                    groups.at(1).minimum.attained() &&
+                    !groups.at(1).maximum.attained() &&
+                    groups.at(0).maximum.attained(),
+                "cardinality loss attainment mismatch");
+        close(groups.at(2).maximum.limit.delta, S(2));
+        close(groups.at(1).maximum.limit.delta, S(6));
+        require(groups.at(1).segments.front().sourceInCurve &&
+                    !groups.at(1).segments.front().relocation &&
+                    std::isinf(groups.at(0).segments.back().deltaUpper),
+                "gamma source or zero tail metadata lost");
+        const auto threshold = path.solutionsByCardinality(a, b, S(.25));
+        close(threshold.at(1).minimum.loss, S(3.625));
+        close(threshold.at(0).minimum.loss, S(8.5625));
+        close(threshold.at(1).minimum.solution->delta, S(1));
+        require(threshold.at(0).minimum.attained(),
+                "tolerance boundary should be included");
+
+        Matrix<S> heldOut(1, 2);
+        heldOut << 1, 0;
+        const auto evaluation = path.solutionsByCardinality(
+            heldOut, Vector<S>::Constant(1, S(1.25)));
+        close(evaluation.at(2).minimum.loss, S(0));
+        close(evaluation.at(2).minimum.solution->delta, S(1));
+        require(evaluation.at(2).minimum.attained(),
+                "held-out interior minimum lost");
+        groups.at(2).minimum.solution->x.setConstant(99);
+        close(path.solutionAtGamma(0)->x[0], S(1.5));
+        path.curve.clear();
+        const auto traversal = path.solutionsByCardinality(a, b);
+        close(traversal.at(1).minimum.loss, S(5));
+        require(!traversal.at(1).segments.front().sourceInCurve,
+                "traversal fallback mislabeled");
+
+        const S target =
+            strategy == Strategy::SequentialFromZeroSolution ? S(4) : S(1);
+        const auto partial = Solver(p).fitAt(a, b, target);
+        const auto partialGroups = partial.solutionsByCardinality(a, b);
+        if (strategy == Strategy::SequentialFromZeroSolution)
+        {
+            close(partialGroups.at(1).minimum.loss, S(7.25));
+            close(partialGroups.at(2).minimum.loss, S(2.5));
+            close(partialGroups.at(2).maximum.loss, S(2.5));
+        }
+        else
+        {
+            require(!partialGroups.contains(1), "partial gap was bridged");
+            close(partialGroups.at(2).maximum.loss, S(3.625));
+        }
+        for (S invalid : {S(-1), std::numeric_limits<S>::quiet_NaN(),
+                          std::numeric_limits<S>::infinity()})
+        {
+            bool rejected = false;
+            try
+            {
+                partial.solutionsByCardinality(a, b, invalid);
+            }
+            catch (const std::invalid_argument &)
+            {
+                rejected = true;
+            }
+            require(rejected, "invalid support tolerance accepted");
+        }
+    }
+    typename Solver::Result empty;
+    require(empty.solutionsByCardinality(a, b).empty(),
+            "empty result fabricated support coverage");
+    typename Solver::Param p;
+    p.withIntercept = true;
+    const Matrix<S> centered =
+        (Matrix<S>(4, 2) << 1, 0, 0, 1, -1, 0, 0, -1).finished();
+    const Vector<S> constant = Vector<S>::Constant(4, S(2.5));
+    const auto path = Solver(p).fit(centered, constant);
+    const auto groups = path.solutionsByCardinality(centered, constant);
+    require(groups.size() == 1 && groups.contains(0),
+            "constant path cardinality mismatch");
+    close(groups.at(0).minimum.loss, S(0));
+    close(groups.at(0).maximum.loss, S(0));
+    close(groups.at(0).minimum.limit.intercept, S(2.5));
+    require(std::isinf(groups.at(0).segments.back().deltaUpper),
+            "constant infinite tail lost");
+}
+
 int main()
 {
     try
     {
         run<float>();
         run<double>();
+        cardinalityTests<float>();
+        cardinalityTests<double>();
         std::cout << "Elastic Net continuation comparisons passed\n";
     }
     catch (const std::exception &error)

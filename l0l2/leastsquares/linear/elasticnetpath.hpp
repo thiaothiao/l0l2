@@ -10,8 +10,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
+#include <l0l2/leastsquares/linear/pathcardinality.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -221,6 +223,69 @@ namespace l0l2::linearmodel::leastsquares
                 0; ///< Augmented rank-revealing QR attempts.
             std::size_t boundarySearches =
                 0; ///< Exhaustive fallback invocations.
+
+            /** @brief Group stored gamma coverage by coefficient cardinality
+             * and raw least-squares loss, without running an optimization.
+             * @param data Original or held-out evaluation design with matching
+             * columns; stored intercepts are applied unchanged.
+             * @param targets Matching evaluation response.
+             * @param zeroTolerance Nonnegative absolute support threshold;
+             * abs(x_i)>zeroTolerance counts as nonzero.
+             * @return Owned slices and loss infimum/supremum records keyed by
+             * found cardinality. Shared delta fields store gamma. Open-end
+             * limits have no attaining solution. Includes known ridge at zero
+             * and the analytic zero tail, without bridging uncomputed gaps.
+             */
+            std::map<Index, PathCardinalityGroup<Scalar>>
+            solutionsByCardinality(const Matrix<Scalar> &data,
+                                   const Vector<Scalar> &targets,
+                                   Scalar zeroTolerance = 0) const
+            {
+                detail::PathCardinalityCollector<Scalar> collector(
+                    data, targets, zeroTolerance);
+                using Piece = PathCardinalitySegment<Scalar>;
+                const auto convert = [](const Point &point) {
+                    Solution<Scalar> value(point.gamma, point.x);
+                    value.intercept = point.intercept;
+                    return value;
+                };
+                const auto &sources = curve.empty() ? segments : curve;
+                for (std::size_t i = 0; i < sources.size(); ++i)
+                {
+                    Piece piece;
+                    piece.begin = convert(sources[i].begin);
+                    piece.end = convert(sources[i].end);
+                    piece.sourceSegment = i;
+                    piece.sourceInCurve = !curve.empty();
+                    collector.add(std::move(piece));
+                }
+                if (ridge)
+                {
+                    Piece piece;
+                    piece.begin = piece.end = convert(*ridge);
+                    piece.analytic = true;
+                    collector.add(std::move(piece));
+                }
+                if (zero)
+                {
+                    Piece piece;
+                    piece.begin = piece.end = convert(*zero);
+                    piece.begin.delta = piece.end.delta = gammaZero;
+                    piece.deltaLower = gammaZero;
+                    piece.deltaUpper = std::numeric_limits<Scalar>::infinity();
+                    piece.analytic = true;
+                    collector.add(std::move(piece));
+                }
+                if (sources.empty() && solution &&
+                    !(ridge && solution->gamma == 0) &&
+                    !(zero && solution->gamma >= gammaZero))
+                {
+                    Piece piece;
+                    piece.begin = piece.end = convert(*solution);
+                    collector.add(std::move(piece));
+                }
+                return collector.finish();
+            }
 
             /** @brief Query stored coverage without computing a path or point
              * solve.

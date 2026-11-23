@@ -65,6 +65,55 @@ for suffix, dtype, tolerance in (("f", np.float32, 2e-3), ("d", np.float64, 3e-7
                         except ValueError:
                             pass
 
+    # Orthogonal path has exact breakpoints at gamma=2 and 6.
+    eye = np.eye(2, dtype=dtype)
+    response = np.array([3, -1], dtype=dtype)
+    for direction in (lm.Strategy.SequentialFromZeroSolution, lm.Strategy.SequentialFromL2Solution):
+        options = cls("ElasticNetPathOptions")(betaPrime=1)
+        options.strategy = direction
+        solver = cls("ElasticNetPath")(options)
+        path = solver.fit(eye, response)
+        groups = path.solutionsByCardinality(eye, response)
+        assert sorted(groups) == [0, 1, 2]
+        np.testing.assert_allclose([groups[2].minimum.loss, groups[2].maximum.loss,
+                                   groups[1].minimum.loss, groups[1].maximum.loss],
+                                  [2.5, 5, 5, 10], atol=tolerance)
+        assert groups[2].minimum.attained and not groups[2].maximum.attained
+        assert groups[1].minimum.attained and not groups[1].maximum.attained
+        assert groups[1].maximum.solution is None
+        np.testing.assert_allclose(groups[1].maximum.limit.delta, 6, atol=tolerance)
+        assert any(s.analytic and np.isinf(s.deltaUpper) for s in groups[0].segments)
+        assert all(s.sourceInCurve and not s.relocation for s in groups[1].segments)
+        threshold = path.solutionsByCardinality(eye, response, zeroTolerance=.25)
+        np.testing.assert_allclose(threshold[1].minimum.loss, 3.625, atol=tolerance)
+        np.testing.assert_allclose(threshold[0].minimum.loss, 8.5625, atol=tolerance)
+        held = path.solutionsByCardinality(np.array([[1, 0]], dtype=dtype),
+                                           np.array([1.25], dtype=dtype))
+        np.testing.assert_allclose(held[2].minimum.loss, 0, atol=tolerance)
+        np.testing.assert_allclose(held[2].minimum.solution.delta, 1, atol=tolerance)
+        copied = groups[2].minimum.solution
+        copied.x = np.full(2, 999, dtype=dtype)
+        np.testing.assert_allclose(groups[2].minimum.solution.x, [1.5, -.5], atol=tolerance)
+        np.testing.assert_allclose(path.solutionAtGamma(0).x, [1.5, -.5], atol=tolerance)
+        partial = solver.fitAt(eye, response, 4 if direction == lm.Strategy.SequentialFromZeroSolution else 1)
+        partial_groups = partial.solutionsByCardinality(eye, response)
+        if direction == lm.Strategy.SequentialFromZeroSolution:
+            np.testing.assert_allclose(partial_groups[1].minimum.loss, 7.25, atol=tolerance)
+            np.testing.assert_allclose(partial_groups[2].maximum.loss, 2.5, atol=tolerance)
+        else:
+            assert 1 not in partial_groups
+        for bad in (-1, float("nan"), float("inf")):
+            try:
+                path.solutionsByCardinality(eye, response, bad)
+                raise AssertionError("invalid zero tolerance accepted")
+            except ValueError:
+                pass
+        try:
+            path.solutionsByCardinality(np.ones((2, 3), dtype=dtype), response)
+            raise AssertionError("mismatched design accepted")
+        except ValueError:
+            pass
+
     options = cls("ElasticNetPathOptions")(betaPrime=1)
     options.tolerance = 2e-6 if suffix == "f" else 1e-10
     centered = np.vstack((np.eye(3), -np.eye(3))).astype(dtype)
@@ -78,6 +127,9 @@ for suffix, dtype, tolerance in (("f", np.float32, 2e-3), ("d", np.float64, 3e-7
     constant = cls("ElasticNetPath")(options).fit(centered, np.full(6, 2.5, dtype=dtype))
     assert constant.fullPath and not constant.segments
     np.testing.assert_allclose(constant.solutionAtGamma(10).intercept, 2.5, atol=tolerance)
+    constant_groups = constant.solutionsByCardinality(centered, np.full(6, 2.5, dtype=dtype))
+    assert list(constant_groups) == [0]
+    np.testing.assert_allclose(constant_groups[0].minimum.loss, 0, atol=tolerance)
     source = lm.CancellationSource()
     source.requestStop()
     options.cancellation = source.token()

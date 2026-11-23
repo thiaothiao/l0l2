@@ -22,7 +22,21 @@ auto solver = ElasticNetPath<double>(p);
 auto path = solver.fit(A, b);                 // default gamma=-1: full path
 auto stored = path.solutionAtGamma(0.5);      // no solve; optional owned point
 auto target = solver.fitAt(A, b, 0.5);        // compute only to this target
+auto groups = path.solutionsByCardinality(A, b); // support slices and loss bounds
 ```
+
+`solutionsByCardinality(data, targets, zeroTolerance=0)` reuses the
+[shared cardinality analysis](pathcardinality.md). It returns owned groups
+keyed by the count of `abs(x_i)>zeroTolerance`, with `.segments`, `.minimum`
+and `.maximum` raw squared-residual loss records. Original or held-out data
+can be supplied. Crossings are split analytically, including tolerance
+boundaries; unattained endpoint limits remain distinct from solutions.
+The shared `Solution::delta`, `deltaLower` and `deltaUpper` fields store
+**gamma** for this solver. These analysis points carry coefficients, intercept
+and threshold metadata; use `solutionAtGamma` for Elastic Net diagnostics.
+The known ridge is an isolated point at gamma zero and the zero tail extends
+from `gammaZero` to infinity. Partial-path gaps remain uncomputed. Python
+`ElasticNetPathResultf/d` exposes the same method and shared owned group types.
 
 `SequentialFromL2Solution` traverses from ridge at gamma zero. Zero traversal
 starts at `gammaZero = 2*||A.T*b||_infinity` (using centered data for an

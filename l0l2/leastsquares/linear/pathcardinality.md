@@ -1,9 +1,14 @@
 # Cardinality and loss queries on stored inner paths
 
 `BCRNEW`, `BCRKSI`, `WBCRKSI`, `WBCRKSIQ`, fixed-curvature `OTRKSI` and
-`PartitionContinuation` results expose `solutionsByCardinality(A, b,
+`PartitionContinuation` and `ElasticNetPath` results expose `solutionsByCardinality(A, b,
 zeroTolerance=0)`. This is postprocessing of a convex-relaxation continuation
 result. It performs no fit, support refit or outer optimization.
+
+For `ElasticNetPath`, shared `delta`, `deltaLower` and `deltaUpper` fields
+represent gamma. Ridge is included only at gamma zero; the known zero tail
+starts at `gammaZero`. Analysis points contain coefficient/intercept and
+threshold metadata, without Elastic Net diagnostic evaluations.
 
 ```cpp
 auto groups = result.solutionsByCardinality(A, b);
@@ -85,7 +90,8 @@ retain the original scalar precision. Invalid data, shapes or tolerances throw
 `std::invalid_argument`; nonrepresentable residuals/losses or support witnesses
 report an exception instead of fabricating an extremum.
 
-Python exposes the same method on `PathResultf/d` and `PartitionPathResultf/d`:
+Python exposes the same method on `PathResultf/d`, `PartitionPathResultf/d`
+and `ElasticNetPathResultf/d`:
 
 ```python
 groups = result.solutionsByCardinality(A, b, zeroTolerance=1e-8)

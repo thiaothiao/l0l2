@@ -2,6 +2,7 @@
  * @brief Float/double fixed-ridge Elastic Net continuation registrations.
  */
 #pragma once
+#include "path_cardinality_bindings.hpp"
 #include "solver_models.hpp"
 #include <l0l2/leastsquares/linear/elasticnetpath.hpp>
 
@@ -26,6 +27,7 @@ namespace l0l2::python
         using Evaluation = typename Solver::Evaluation;
         using Segment = typename Solver::Segment;
         using Result = typename Solver::Result;
+        bindPathCardinality<Scalar>(module, suffix);
         if (!py::hasattr(module, "ElasticNetPathStatus"))
         {
             using Status = typename Common::Status;
@@ -128,6 +130,11 @@ namespace l0l2::python
             .def_readonly("factorReuses", &Result::factorReuses)
             .def_readonly("rankFallbacks", &Result::rankFallbacks)
             .def_readonly("boundarySearches", &Result::boundarySearches)
+            .def("solutionsByCardinality", &Result::solutionsByCardinality,
+                 py::arg("data"), py::arg("targets"),
+                 py::arg("zeroTolerance") = Scalar(0),
+                 "Group stored gamma coverage by support and raw squared "
+                 "loss; shared delta fields contain gamma.")
             .def("solutionAtGamma", &Result::solutionAtGamma, py::arg("gamma"),
                  "Query already computed gamma coverage; None denotes an "
                  "interior gap.");

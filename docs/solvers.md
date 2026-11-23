@@ -11,7 +11,7 @@ Python names use `f` and `d` suffixes for float and double precision.
 | Coordinate descent | `BCRRegressor`, `WeightedBCRRegressor`, `DirectQWeightedBCRRegressor`, `LASSORegressor`, `ELASTICNETRegressor` | `l0l2/leastsquares/cycliccoordinatedescent/`; [weighted BCR](../l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.md) |
 | Original continuation | `LinearSolver`, `PathStep` | `l0l2/leastsquares/linear/solver.hpp`, `step.hpp` |
 | Fixed-anchor continuation | `BCRNEW` | [Path queries, stopping modes and statuses](../l0l2/leastsquares/linear/bcrnew.md) |
-| Fixed-ridge Elastic Net continuation | `ElasticNetPath`, varying gamma with fixed betaPrime | [Gamma path, endpoint queries and diagnostics](../l0l2/leastsquares/linear/elasticnetpath.md) |
+| Fixed-ridge Elastic Net continuation | `ElasticNetPath`, varying gamma with fixed betaPrime | [Gamma path, cardinality/loss groups, endpoint queries and diagnostics](../l0l2/leastsquares/linear/elasticnetpath.md) |
 | Partitioned fixed-curvature continuation | `PartitionContinuation`, `BBPartitionPathBound` | [Paid states, endpoint tails, relocation and node queries](../l0l2/leastsquares/linear/partitioncontinuation.md) |
 | Canonical and weighted continuation | `BCRKSI`, `WBCRKSI`, `WBCRKSIQ` | [KSI](../l0l2/leastsquares/linear/ksi.md), [direct-q extension](../l0l2/leastsquares/linear/ksi_q.md) |
 | OTR relaxation and outer optimization | `OTRKSI` and OTR saddle/vertex policies | [OTR guide](../l0l2/leastsquares/otr.md) |

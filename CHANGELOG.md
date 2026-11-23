@@ -7,6 +7,10 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Elastic Net continuation results expose `solutionsByCardinality` in C++
+  and both Python precisions, reusing owned support slices and raw loss
+  extrema with gamma metadata, open-end attainment and partial-gap handling.
+
 - `ElasticNetPath` for fixed-positive-betaPrime Elastic Net continuation in
   gamma: serial fixed-anchor regime solves, simultaneous events, exhaustive
   boundary fallback, optional worker-local batch search, active-factor reuse,
