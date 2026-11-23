@@ -15,6 +15,594 @@
 #include <l0l2/core.hpp>
 #include <l0l2/version.hpp>
 
+template <std::floating_point Scalar>
+auto loss(const l0l2::Matrix<Scalar> &mat, const l0l2::Vector<Scalar> &vect,
+          const l0l2::Vector<Scalar> &x)
+{
+    return (mat * x - vect).squaredNorm();
+}
+
+template <std::floating_point Scalar>
+auto l2RegularizedLoss(const l0l2::Matrix<Scalar> &mat,
+                       const l0l2::Vector<Scalar> &vect, Scalar beta,
+                       const l0l2::Vector<Scalar> &x)
+{
+    return loss(mat, vect, x) + beta * x.squaredNorm();
+}
+
+template <std::floating_point Scalar>
+auto l0(const l0l2::Vector<Scalar> &x,
+        Scalar epsilon = static_cast<Scalar>(1e-6))
+{
+    return (x.cwiseAbs().array() > epsilon).count();
+}
+
+template <std::floating_point Scalar>
+const auto obj(const l0l2::Matrix<Scalar> &mat,
+               const l0l2::Vector<Scalar> &vect, Scalar beta, Scalar delta,
+               const l0l2::Vector<Scalar> &x,
+               Scalar epsilon = static_cast<Scalar>(1e-6))
+{
+    return l2RegularizedLoss(mat, vect, beta, x) +
+           beta * delta * delta * l0(x, epsilon);
+}
+
+template <std::floating_point Scalar>
+const auto objective(const l0l2::Matrix<Scalar> &mat,
+                     const l0l2::Vector<Scalar> &vect, Scalar beta,
+                     Scalar delta, const l0l2::Vector<Scalar> &x)
+{
+    double primal = loss(mat, vect, x);
+    const double rho = beta * delta * delta;
+    const double twoBetaDelta = 2 * beta * delta;
+    for (double xi : x)
+        primal += std::abs(xi) <= delta ? twoBetaDelta * std::abs(xi)
+                                        : beta * xi * xi + rho;
+
+    return primal;
+};
+
+template <std::floating_point Scalar>
+void relaxations(const l0l2::Matrix<Scalar> &mat,
+                 const l0l2::Vector<Scalar> &vect, Scalar beta, Scalar delta,
+                 Scalar shrink,
+                 l0l2::linearmodel::leastsquares::Strategy strategy,
+                 bool withIntercept)
+{
+    using BCRCCD =
+        l0l2::linearmodel::leastsquares::DirectQWeightedBCRRegressor<Scalar>;
+    using BCRCCDParam = BCRCCD::Param;
+
+    using BCRPath = l0l2::linearmodel::leastsquares::OTRKSI<Scalar>;
+    using BCRPathParam = BCRPath::Param;
+
+    using PathModel = l0l2::linearmodel::leastsquares::OTRKappaModel<Scalar>;
+
+    using Family = l0l2::linearmodel::leastsquares::CCDNodeCurvatureFamily;
+
+    const auto n = mat.cols();
+
+    const Scalar tolerance = static_cast<Scalar>(1e-6);
+    const unsigned int maximumNumberOfIterations = 100000U;
+
+    const Scalar innerEpsilon = static_cast<Scalar>(1e-6);
+    const unsigned int innerMaximumNumberOfIterations = 100000U;
+
+    std::cout << "\nUnweighted relaxations----" << "\n";
+
+    std::cout << "\n"
+              << "solver" << "\n"
+              << "obj" << "\t"
+              << "cardinality" << "\t"
+              << "loss" << "\t" << "microseconds" << "\t" << "gap";
+
+    //
+    const auto bCRCCDStart = std::chrono::high_resolution_clock::now();
+
+    BCRCCDParam bCRCCDParam;
+    bCRCCDParam.kappa = l0l2::Vector<Scalar>::Constant(n, beta);
+    bCRCCDParam.beta = beta;
+    bCRCCDParam.delta = delta;
+    bCRCCDParam.withIntercept = withIntercept;
+    bCRCCDParam.strategy = strategy;
+    bCRCCDParam.absoluteTolerance = bCRCCDParam.relativeTolerance = tolerance;
+    bCRCCDParam.avoidGram = true;
+    bCRCCDParam.maximumSweeps = maximumNumberOfIterations;
+
+    const auto bCRCCDSolution = BCRCCD{bCRCCDParam}.fit(mat, vect);
+
+    const auto bCRCCDStop = std::chrono::high_resolution_clock::now();
+
+    const auto bCRCCDDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(bCRCCDStop -
+                                                              bCRCCDStart);
+
+    std::cout << "\n"
+              << "BCRCCD" << "\n"
+              << objective(mat, vect, beta, delta, bCRCCDSolution.x) << "\t"
+              << l0(bCRCCDSolution.x) << "\t"
+              << loss(mat, vect, bCRCCDSolution.x) << "\t"
+              << bCRCCDDurationUs.count() << "\t" << bCRCCDSolution.dualityGap;
+    std::cout << "\n" << bCRCCDSolution.x.transpose() << "\n";
+
+    //
+    const auto bCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathModel =
+        PathModel{l0l2::Vector<Scalar>::Constant(n, beta)};
+
+    BCRPathParam bCRPathParam;
+    bCRPathParam.beta = beta;
+    bCRPathParam.delta = delta;
+    bCRPathParam.withIntercept = withIntercept;
+    bCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    bCRPathParam.blockingAcceleration = true;
+    bCRPathParam.tolerance = tolerance;
+    bCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto bCRPathResult =
+        BCRPath{bCRPathParam, bCRPathModel}.fit(mat, vect);
+    const auto bCRPathSolution = bCRPathResult.solution;
+
+    const auto bCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(bCRPathStop -
+                                                              bCRPathStart);
+
+    std::cout << "\n"
+              << "BCRPath" << "\n"
+              << objective(mat, vect, beta, delta, bCRPathSolution.x) << "\t"
+              << l0(bCRPathSolution.x) << "\t"
+              << loss(mat, vect, bCRPathSolution.x) << "\t"
+              << bCRPathDurationUs.count() << "\t"
+              << bCRPathSolution.dualityGap;
+    std::cout << "\n" << bCRPathSolution.x.transpose() << "\n";
+
+    //
+    const auto dStart = std::chrono::high_resolution_clock::now();
+
+    l0l2::Matrix<Scalar> centered;
+    if (withIntercept)
+        centered = mat.rowwise() - mat.colwise().mean();
+    const l0l2::Matrix<Scalar> &design = withIntercept ? centered : mat;
+    const auto d =
+        l0l2::linearmodel::leastsquares::computeProjectedCurvature(design);
+
+    const auto cdMax =
+        l0l2::linearmodel::leastsquares::computeProjectedCMax(design, d);
+    l0l2::Vector<Scalar> cdEndpoint = l0l2::Vector<Scalar>::Zero(n);
+    if (std::isfinite(cdMax))
+        cdEndpoint = cdMax * d;
+
+    const auto dStop = std::chrono::high_resolution_clock::now();
+
+    const auto dDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(dStop - dStart);
+
+    const auto etaStart = std::chrono::high_resolution_clock::now();
+
+    l0l2::Matrix<Scalar> H = design.transpose() * design;
+    H.diagonal().array() += beta;
+    Eigen::LDLT<l0l2::Matrix<Scalar>> factor(H);
+    const auto eta =
+        l0l2::linearmodel::leastsquares::computeRidgeCurvature(factor);
+
+    const auto cMax =
+        l0l2::linearmodel::leastsquares::computeRidgeCMax(factor, eta);
+    const l0l2::Vector<Scalar> cetaEndpoint = cMax * eta;
+
+    const auto etaStop = std::chrono::high_resolution_clock::now();
+
+    std::cout << "\nUnRefined global----" << "\n";
+
+    const auto etaDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(etaStop -
+                                                              etaStart);
+
+    const Scalar ratio = static_cast<Scalar>(1) / n;
+
+    //
+    const auto simplexBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto simplexBCRPathModel = PathModel{
+        static_cast<l0l2::Vector<Scalar>>((ratio * d).array() + beta)};
+
+    BCRPathParam simplexBCRPathParam;
+    simplexBCRPathParam.beta = beta;
+    simplexBCRPathParam.delta = delta;
+    simplexBCRPathParam.withIntercept = withIntercept;
+    simplexBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    simplexBCRPathParam.blockingAcceleration = true;
+    simplexBCRPathParam.tolerance = tolerance;
+    simplexBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto simplexBCRPathResult =
+        BCRPath{simplexBCRPathParam, simplexBCRPathModel}.fit(mat, vect);
+    const auto simplexBCRPathSolution = simplexBCRPathResult.solution;
+
+    const auto simplexBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto simplexBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            simplexBCRPathStop - simplexBCRPathStart) +
+        dDurationUs;
+
+    std::cout << "\n"
+              << "simplexBCRPath" << "\n"
+              << objective(mat, vect, beta, delta, simplexBCRPathSolution.x)
+              << "\t" << l0(simplexBCRPathSolution.x) << "\t"
+              << loss(mat, vect, simplexBCRPathSolution.x) << "\t"
+              << simplexBCRPathDurationUs.count() << "\t"
+              << simplexBCRPathSolution.dualityGap;
+    std::cout << "\n" << simplexBCRPathSolution.x.transpose() << "\n";
+
+    //
+    const auto qBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto qBCRPathModel = PathModel{static_cast<l0l2::Vector<Scalar>>(
+        l0l2::linearmodel::leastsquares::shrinkTotalCurvature(cdEndpoint,
+                                                              shrink)
+            .array() +
+        beta)};
+
+    BCRPathParam qBCRPathParam;
+    qBCRPathParam.beta = beta;
+    qBCRPathParam.delta = delta;
+    qBCRPathParam.withIntercept = withIntercept;
+    qBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    qBCRPathParam.blockingAcceleration = true;
+    qBCRPathParam.tolerance = tolerance;
+    qBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto qBCRPathResult =
+        BCRPath{qBCRPathParam, qBCRPathModel}.fit(mat, vect);
+    const auto qBCRPathSolution = qBCRPathResult.solution;
+
+    const auto qBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto qBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(qBCRPathStop -
+                                                              qBCRPathStart) +
+        dDurationUs;
+
+    std::cout << "\n"
+              << "qBCRPath" << "\n"
+              << objective(mat, vect, beta, delta, qBCRPathSolution.x) << "\t"
+              << l0(qBCRPathSolution.x) << "\t"
+              << loss(mat, vect, qBCRPathSolution.x) << "\t"
+              << qBCRPathDurationUs.count() << "\t"
+              << qBCRPathSolution.dualityGap;
+    std::cout << "\n" << qBCRPathSolution.x.transpose() << "\n";
+
+    //
+    const auto kappaBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto kappaBCRPathModel = PathModel{static_cast<l0l2::Vector<Scalar>>(
+        l0l2::linearmodel::leastsquares::shrinkTotalCurvature(cetaEndpoint,
+                                                              shrink))};
+
+    BCRPathParam kappaBCRPathParam;
+    kappaBCRPathParam.beta = beta;
+    kappaBCRPathParam.delta = delta;
+    kappaBCRPathParam.withIntercept = withIntercept;
+    kappaBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    kappaBCRPathParam.blockingAcceleration = true;
+    kappaBCRPathParam.tolerance = tolerance;
+    kappaBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto kappaBCRPathResult =
+        BCRPath{kappaBCRPathParam, kappaBCRPathModel}.fit(mat, vect);
+    const auto kappaBCRPathSolution = kappaBCRPathResult.solution;
+
+    const auto kappaBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto kappaBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            kappaBCRPathStop - kappaBCRPathStart) +
+        etaDurationUs;
+
+    std::cout << "\n"
+              << "kappaBCRPath" << "\n"
+              << objective(mat, vect, beta, delta, kappaBCRPathSolution.x)
+              << "\t" << l0(kappaBCRPathSolution.x) << "\t"
+              << loss(mat, vect, kappaBCRPathSolution.x) << "\t"
+              << kappaBCRPathDurationUs.count() << "\t"
+              << kappaBCRPathSolution.dualityGap;
+    std::cout << "\n" << kappaBCRPathSolution.x.transpose() << "\n";
+}
+
+template <std::floating_point Scalar>
+void fullpaths(const l0l2::Matrix<Scalar> &mat,
+               const l0l2::Vector<Scalar> &vect, Scalar beta, Scalar shrink,
+               l0l2::linearmodel::leastsquares::Strategy strategy,
+               bool withIntercept)
+{
+    using BCRCCD =
+        l0l2::linearmodel::leastsquares::DirectQWeightedBCRRegressor<Scalar>;
+    using BCRCCDParam = BCRCCD::Param;
+
+    using BCRPath = l0l2::linearmodel::leastsquares::OTRKSI<Scalar>;
+    using BCRPathParam = BCRPath::Param;
+
+    using PathModel = l0l2::linearmodel::leastsquares::OTRKappaModel<Scalar>;
+
+    using Family = l0l2::linearmodel::leastsquares::CCDNodeCurvatureFamily;
+
+    const auto n = mat.cols();
+    const auto delta = static_cast<Scalar>(-1);
+    const auto epstol = static_cast<Scalar>(1e-10);
+
+    const auto tolerance = static_cast<Scalar>(1e-6);
+    const unsigned int maximumNumberOfIterations = 100000U;
+
+    const auto innerEpsilon = static_cast<Scalar>(1e-6);
+    const unsigned int innerMaximumNumberOfIterations = 100000U;
+
+    std::cout << "\nUnweighted relaxations----" << "\n";
+
+    //
+    const auto bCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathModel =
+        PathModel{l0l2::Vector<Scalar>::Constant(n, beta)};
+
+    BCRPathParam bCRPathParam;
+    bCRPathParam.beta = beta;
+    bCRPathParam.delta = delta;
+    bCRPathParam.withIntercept = withIntercept;
+    bCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    bCRPathParam.blockingAcceleration = true;
+    bCRPathParam.tolerance = tolerance;
+    bCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto bCRPathResult =
+        BCRPath{bCRPathParam, bCRPathModel}.fit(mat, vect);
+    // const auto bCRPathSolution = bCRPathResult.solution;
+
+    const auto bCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(bCRPathStop -
+                                                              bCRPathStart);
+
+    std::cout << "\n"
+              << "BCRPath in " << bCRPathDurationUs << "\n";
+    if (bCRPathResult.fullPath)
+    {
+        const auto groups =
+            bCRPathResult.solutionsByCardinality(mat, vect, epstol);
+        for (const auto &[k, group] : groups)
+        {
+            std::cout << k << ": " << group.minimum.loss << ", "
+                      << group.maximum.loss << "\n";
+        }
+    }
+
+    //
+    const auto dStart = std::chrono::high_resolution_clock::now();
+
+    l0l2::Matrix<Scalar> centered;
+    if (withIntercept)
+        centered = mat.rowwise() - mat.colwise().mean();
+    const l0l2::Matrix<Scalar> &design = withIntercept ? centered : mat;
+    const auto d =
+        l0l2::linearmodel::leastsquares::computeProjectedCurvature(design);
+
+    const auto cdMax =
+        l0l2::linearmodel::leastsquares::computeProjectedCMax(design, d);
+    l0l2::Vector<Scalar> cdEndpoint = l0l2::Vector<Scalar>::Zero(n);
+    if (std::isfinite(cdMax))
+        cdEndpoint = cdMax * d;
+
+    const auto dStop = std::chrono::high_resolution_clock::now();
+
+    const auto dDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(dStop - dStart);
+
+    const auto etaStart = std::chrono::high_resolution_clock::now();
+
+    l0l2::Matrix<Scalar> H = design.transpose() * design;
+    H.diagonal().array() += beta;
+    Eigen::LDLT<l0l2::Matrix<Scalar>> factor(H);
+    const auto eta =
+        l0l2::linearmodel::leastsquares::computeRidgeCurvature(factor);
+
+    const auto cMax =
+        l0l2::linearmodel::leastsquares::computeRidgeCMax(factor, eta);
+    const l0l2::Vector<Scalar> cetaEndpoint = cMax * eta;
+
+    const auto etaStop = std::chrono::high_resolution_clock::now();
+
+    std::cout << "\nUnRefined global----" << "\n";
+
+    const auto etaDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(etaStop -
+                                                              etaStart);
+
+    const Scalar ratio = static_cast<Scalar>(1) / n;
+
+    //
+    const auto simplexBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto simplexBCRPathModel = PathModel{
+        static_cast<l0l2::Vector<Scalar>>((ratio * d).array() + beta)};
+
+    BCRPathParam simplexBCRPathParam;
+    simplexBCRPathParam.beta = beta;
+    simplexBCRPathParam.delta = delta;
+    simplexBCRPathParam.withIntercept = withIntercept;
+    simplexBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    simplexBCRPathParam.blockingAcceleration = true;
+    simplexBCRPathParam.tolerance = tolerance;
+    simplexBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto simplexBCRPathResult =
+        BCRPath{simplexBCRPathParam, simplexBCRPathModel}.fit(mat, vect);
+
+    const auto simplexBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto simplexBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            simplexBCRPathStop - simplexBCRPathStart) +
+        dDurationUs;
+
+    std::cout << "\n"
+              << "simplexBCRPath in " << simplexBCRPathDurationUs << "\n";
+    if (simplexBCRPathResult.fullPath)
+    {
+        const auto groups =
+            simplexBCRPathResult.solutionsByCardinality(mat, vect, epstol);
+        for (const auto &[k, group] : groups)
+        {
+            std::cout << k << ": " << group.minimum.loss << ", "
+                      << group.maximum.loss << "\n";
+        }
+    }
+
+    //
+    const auto qBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto qBCRPathModel = PathModel{static_cast<l0l2::Vector<Scalar>>(
+        l0l2::linearmodel::leastsquares::shrinkTotalCurvature(cdEndpoint,
+                                                              shrink)
+            .array() +
+        beta)};
+
+    BCRPathParam qBCRPathParam;
+    qBCRPathParam.beta = beta;
+    qBCRPathParam.delta = delta;
+    qBCRPathParam.withIntercept = withIntercept;
+    qBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    qBCRPathParam.blockingAcceleration = true;
+    qBCRPathParam.tolerance = tolerance;
+    qBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto qBCRPathResult =
+        BCRPath{qBCRPathParam, qBCRPathModel}.fit(mat, vect);
+
+    const auto qBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto qBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(qBCRPathStop -
+                                                              qBCRPathStart) +
+        dDurationUs;
+
+    std::cout << "\n"
+              << "qBCRPath in " << qBCRPathDurationUs << "\n";
+    if (qBCRPathResult.fullPath)
+    {
+        const auto groups =
+            qBCRPathResult.solutionsByCardinality(mat, vect, epstol);
+        for (const auto &[k, group] : groups)
+        {
+            std::cout << k << ": " << group.minimum.loss << ", "
+                      << group.maximum.loss << "\n";
+        }
+    }
+
+    //
+    const auto kappaBCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto kappaBCRPathModel = PathModel{static_cast<l0l2::Vector<Scalar>>(
+        l0l2::linearmodel::leastsquares::shrinkTotalCurvature(cetaEndpoint,
+                                                              shrink))};
+
+    BCRPathParam kappaBCRPathParam;
+    kappaBCRPathParam.beta = beta;
+    kappaBCRPathParam.delta = delta;
+    kappaBCRPathParam.withIntercept = withIntercept;
+    kappaBCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    kappaBCRPathParam.blockingAcceleration = true;
+    kappaBCRPathParam.tolerance = tolerance;
+    kappaBCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+
+    const auto kappaBCRPathResult =
+        BCRPath{kappaBCRPathParam, kappaBCRPathModel}.fit(mat, vect);
+
+    const auto kappaBCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto kappaBCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            kappaBCRPathStop - kappaBCRPathStart) +
+        etaDurationUs;
+
+    std::cout << "\n"
+              << "kappaBCRPath in " << kappaBCRPathDurationUs
+              << " microseconds\n";
+    if (kappaBCRPathResult.fullPath)
+    {
+        const auto groups = kappaBCRPathResult.solutionsByCardinality(
+            mat, vect, static_cast<Scalar>(1e-6));
+        for (const auto &[k, group] : groups)
+        {
+            std::cout << k << ": " << group.minimum.loss << ", "
+                      << group.maximum.loss << "\n";
+        }
+    }
+
+    using ElasticNetPath =
+        l0l2::linearmodel::leastsquares::ElasticNetPath<Scalar>;
+    typename ElasticNetPath::Param elasticNetParam;
+    elasticNetParam.betaPrime = beta;
+    elasticNetParam.gamma = -1;
+    elasticNetParam.strategy = strategy;
+    elasticNetParam.withIntercept = withIntercept;
+    elasticNetParam.tolerance = tolerance;
+    elasticNetParam.avoidGram = true;
+    const auto elasticNetStart = std::chrono::high_resolution_clock::now();
+    const auto elasticNetResult =
+        ElasticNetPath{elasticNetParam}.fit(mat, vect);
+    const auto elasticNetStop = std::chrono::high_resolution_clock::now();
+    const auto elasticNetDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(elasticNetStop -
+                                                              elasticNetStart);
+    std::cout << "\nElasticNetPath (betaPrime=" << beta << ") in "
+              << elasticNetDurationUs
+              << "; status=" << static_cast<int>(elasticNetResult.status)
+              << "; fullPath=" << elasticNetResult.fullPath << "\n";
+    if (!elasticNetResult.fullPath)
+        std::cerr << "ElasticNetPath: " << elasticNetResult.message
+                  << "; reporting stored partial coverage only\n";
+    const auto elasticNetGroups =
+        elasticNetResult.solutionsByCardinality(mat, vect, epstol);
+    for (const auto &[k, group] : elasticNetGroups)
+        std::cout << k << ": " << group.minimum.loss << ", "
+                  << group.maximum.loss << "\n";
+}
+
 int main(int argc, char *argv[])
 try
 {
@@ -87,20 +675,21 @@ try
 
     using Strategy = l0l2::linearmodel::leastsquares::Strategy;
 
-    using BCRCCD = l0l2::linearmodel::leastsquares::DirectQWeightedBCRRegressor<
-        Scalar>; // l0l2::linearmodel::leastsquares::BCRRegressor<Scalar>;
+    using BCRCCD =
+        l0l2::linearmodel::leastsquares::DirectQWeightedBCRRegressor<Scalar>;
     using BCRCCDParam = BCRCCD::Param;
 
-    using BCRPath = l0l2::linearmodel::leastsquares::BCRNEW<Scalar>;
+    using BCRPath = l0l2::linearmodel::leastsquares::OTRKSI<Scalar>;
     using BCRPathParam = BCRPath::Param;
 
     using BranchAndBound = l0l2::linearmodel::leastsquares::BranchAndBound<
         Scalar, l0l2::linearmodel::leastsquares::BBStateCurvatureBound<Scalar>>;
 
+    using PathModel = l0l2::linearmodel::leastsquares::OTRKappaModel<Scalar>;
+
     using BranchAndBoundPath = l0l2::linearmodel::leastsquares::BranchAndBound<
-        Scalar,
-        l0l2::linearmodel::leastsquares::BBPartitionPathBound<
-            Scalar, l0l2::linearmodel::leastsquares::OTRKappaModel<Scalar>>>;
+        Scalar, l0l2::linearmodel::leastsquares::BBPartitionPathBound<
+                    Scalar, PathModel>>;
 
     using Family = l0l2::linearmodel::leastsquares::CCDNodeCurvatureFamily;
 
@@ -117,20 +706,20 @@ try
 
     const std::streamsize streamSize = 6;
 
-    const auto [matt, vectt] = l0l2::linearmodel::diabetes<Scalar>();
+    /*const auto [matt, vectt] = l0l2::linearmodel::diabetes<Scalar>();
     const auto n = matt.cols();
     const l0l2::Index m = n / 2;
     l0l2::Matrix<Scalar> mat = matt.block(0, 0, m, n);
-    l0l2::Vector<Scalar> vect = vectt.head(m);
+    l0l2::Vector<Scalar> vect = vectt.head(m);*/
 
-    /***************************************
+    /***************************************/
     std::mt19937 rng(184);
     std::normal_distribution<double> normal;
     l0l2::Matrix<Scalar> mat;
     l0l2::Vector<Scalar> vect;
     l0l2::Vector<Scalar> sol;
-    const l0l2::Index n = 50;
-    const l0l2::Index m = 20;
+    const l0l2::Index n = 10;
+    const l0l2::Index m = 5;
     mat.resize(m, n);
     sol.resize(n);
     for (auto &value : mat.reshaped())
@@ -141,117 +730,22 @@ try
     {
         value = normal(rng);
     }
-    sol.tail(n - m + 5).setZero();
+    sol.tail(n - m + 1).setZero();
     vect = mat * sol;
     std::cout << "Possible true solution\n" << sol.transpose() << "\n";
-    ***************************************/
-
-    const Scalar tolerance = static_cast<Scalar>(1e-6);
-    const unsigned int maximumNumberOfIterations = 100000U;
-
-    const Scalar innerEpsilon = static_cast<Scalar>(1e-6);
-    const unsigned int innerMaximumNumberOfIterations = 100000U;
-
-    const auto loss = [&](const l0l2::Vector<Scalar> &x) {
-        return (mat * x - vect).squaredNorm();
-    };
-    const auto l2RegularizedLoss = [&](const l0l2::Vector<Scalar> &x) {
-        return loss(x) + beta * x.squaredNorm();
-    };
-    const auto obj = [&](const l0l2::Vector<Scalar> &x) {
-        return l2RegularizedLoss(x) +
-               beta * delta * delta * (x.cwiseAbs().array() > 0.000001).count();
-    };
-
-    const auto objective = [&](const l0l2::Vector<Scalar> &x) {
-        double primal = loss(x);
-        const double rho = beta * delta * delta;
-        for (double xi : x)
-            primal += std::abs(xi) <= delta ? 2 * beta * delta * std::abs(xi)
-                                            : beta * xi * xi + rho;
-
-        return primal;
-    };
+    /***************************************/
 
     {
-        const Strategy strategy = Strategy::SequentialFromZeroSolution;
+        const Strategy strategy = Strategy::
+            SequentialFromL2Solution; // Strategy::SequentialFromZeroSolution;
 
         {
+            // relaxations(mat, vect, beta, delta, shrink, strategy,
+            //             withIntercept);
 
-            std::cout << "\n"
-                      << "solver" << "\t"
-                      << "obj" << "\t"
-                      << "l2RegularizedLoss" << "\t"
-                      << "loss" << "\t" << "microseconds" << "\t" << "gap";
+            fullpaths(mat, vect, beta, shrink, strategy, withIntercept);
 
-            std::cout << "\nUnweighted----" << "\n";
-            //
-            const auto bCRCCDStart = std::chrono::high_resolution_clock::now();
-
-            /*BCRCCDParam bCRCCDParam{
-                delta,         beta,
-                withIntercept, strategy,
-                tolerance,     maximumNumberOfIterations,
-                innerEpsilon,  innerMaximumNumberOfIterations};*/
-
-            BCRCCDParam bCRCCDParam;
-            bCRCCDParam.q = l0l2::Vector<Scalar>::Zero(n);
-            bCRCCDParam.beta = beta;
-            bCRCCDParam.delta = delta;
-            bCRCCDParam.withIntercept = withIntercept;
-            bCRCCDParam.strategy = strategy;
-            bCRCCDParam.absoluteTolerance = bCRCCDParam.relativeTolerance =
-                tolerance;
-            bCRCCDParam.avoidGram = true;
-            bCRCCDParam.maximumSweeps = 10 * maximumNumberOfIterations;
-
-            const auto bCRCCDSolution = BCRCCD{bCRCCDParam}.fit(mat, vect);
-
-            const auto bCRCCDStop = std::chrono::high_resolution_clock::now();
-
-            const auto bCRCCDDurationUs =
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    bCRCCDStop - bCRCCDStart);
-
-            std::cout << "\n"
-                      << "BCRCCD" << "\t" << objective(bCRCCDSolution.x) << "\t"
-                      << l2RegularizedLoss(bCRCCDSolution.x) << "\t"
-                      << loss(bCRCCDSolution.x) << "\t"
-                      << bCRCCDDurationUs.count() << "\t"
-                      << bCRCCDSolution.dualityGap;
-
-            //
-            const auto bCRPathStart = std::chrono::high_resolution_clock::now();
-
-            BCRPathParam bCRPathParam;
-            bCRPathParam.beta = beta;
-            bCRPathParam.delta = delta;
-            bCRPathParam.withIntercept = withIntercept;
-            bCRPathParam.strategy = strategy;
-            // p.stopping = mode;
-            // p.workers = workers;
-            // p.selection = selection;
-            bCRPathParam.blockingAcceleration = true;
-            bCRPathParam.tolerance = tolerance;
-            bCRPathParam.relocation =
-                l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
-
-            const auto bCRPathSolver = BCRPath{bCRPathParam};
-            const auto bCRPathResult = bCRPathSolver.fit(mat, vect);
-            const auto bCRPathSolution = bCRPathResult.solution;
-
-            const auto bCRPathStop = std::chrono::high_resolution_clock::now();
-
-            const auto bCRPathDurationUs =
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    bCRPathStop - bCRPathStart);
-
-            std::cout << "\n"
-                      << "BCRPath" << "\t" << objective(bCRPathSolution.x)
-                      << "\t" << l2RegularizedLoss(bCRPathSolution.x) << "\t"
-                      << loss(bCRPathSolution.x) << "\t"
-                      << bCRPathDurationUs.count() << "\t"
-                      << bCRPathSolution.dualityGap;
+            return 0;
 
             //
             const auto dStart = std::chrono::high_resolution_clock::now();
@@ -291,11 +785,13 @@ try
 
             const auto etaStop = std::chrono::high_resolution_clock::now();
 
-            std::cout << "\nUnRefined----" << "\n";
+            std::cout << "\nUnRefined global----" << "\n";
 
             const auto etaDurationUs =
                 std::chrono::duration_cast<std::chrono::microseconds>(etaStop -
                                                                       etaStart);
+
+            const Scalar ratio = static_cast<Scalar>(1) / n;
 
             l0l2::linearmodel::leastsquares::BBOptions<Scalar> options;
             options.beta = beta;
@@ -310,7 +806,7 @@ try
             //
             const auto simplexStart = std::chrono::high_resolution_clock::now();
 
-            const Scalar ratio = static_cast<Scalar>(1) / n;
+            // const Scalar ratio = static_cast<Scalar>(1) / n;
             const l0l2::Vector<Scalar> simplexKappa =
                 (ratio * d).array() + beta;
 
@@ -327,9 +823,10 @@ try
                 dDurationUs;
 
             std::cout << "\n"
-                      << "simplex" << "\t" << obj(simplexResult.solution.x)
-                      << "\t" << l2RegularizedLoss(simplexResult.solution.x)
-                      << "\t" << loss(simplexResult.solution.x) << "\t"
+                      << "simplex" << "\n"
+                      << obj(mat, vect, beta, delta, simplexResult.solution.x)
+                      << "\t" << l0(simplexResult.solution.x) << "\t"
+                      << loss(mat, vect, simplexResult.solution.x) << "\t"
                       << simplexDurationUs.count() << "\t"
                       << simplexResult.solution.dualityGap << "\t"
                       << simplexResult.processed << "\t"
@@ -359,10 +856,11 @@ try
                 dDurationUs;
 
             std::cout << "\n"
-                      << "simplexpath" << "\t"
-                      << obj(simplexPathResult.solution.x) << "\t"
-                      << l2RegularizedLoss(simplexPathResult.solution.x) << "\t"
-                      << loss(simplexPathResult.solution.x) << "\t"
+                      << "simplexpath" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             simplexPathResult.solution.x)
+                      << "\t" << l0(simplexPathResult.solution.x) << "\t"
+                      << loss(mat, vect, simplexPathResult.solution.x) << "\t"
                       << simplexPathDurationUs.count() << "\t"
                       << simplexPathResult.solution.dualityGap << "\t"
                       << simplexPathResult.processed << "\t"
@@ -392,10 +890,11 @@ try
                 dDurationUs;
 
             std::cout << "\n"
-                      << "betapluscd" << "\t"
-                      << obj(betapluscdResult.solution.x) << "\t"
-                      << l2RegularizedLoss(betapluscdResult.solution.x) << "\t"
-                      << loss(betapluscdResult.solution.x) << "\t"
+                      << "betapluscd" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             betapluscdResult.solution.x)
+                      << "\t" << l0(betapluscdResult.solution.x) << "\t"
+                      << loss(mat, vect, betapluscdResult.solution.x) << "\t"
                       << betapluscdDurationUs.count() << "\t"
                       << betapluscdResult.solution.dualityGap << "\t"
                       << betapluscdResult.processed << "\t"
@@ -426,11 +925,12 @@ try
                 dDurationUs;
 
             std::cout << "\n"
-                      << "betapluscdPath" << "\t"
-                      << obj(betapluscdPathResult.solution.x) << "\t"
-                      << l2RegularizedLoss(betapluscdPathResult.solution.x)
-                      << "\t" << loss(betapluscdPathResult.solution.x) << "\t"
-                      << betapluscdPathDurationUs.count() << "\t"
+                      << "betapluscdPath" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             betapluscdPathResult.solution.x)
+                      << "\t" << l0(betapluscdPathResult.solution.x) << "\t"
+                      << loss(mat, vect, betapluscdPathResult.solution.x)
+                      << "\t" << betapluscdPathDurationUs.count() << "\t"
                       << betapluscdPathResult.solution.dualityGap << "\t"
                       << betapluscdPathResult.processed << "\t"
                       << betapluscdPathResult.generated << "\t"
@@ -455,9 +955,10 @@ try
                 etaDurationUs;
 
             std::cout << "\n"
-                      << "ceta" << "\t" << obj(cetaResult.solution.x) << "\t"
-                      << l2RegularizedLoss(cetaResult.solution.x) << "\t"
-                      << loss(cetaResult.solution.x) << "\t"
+                      << "ceta" << "\n"
+                      << obj(mat, vect, beta, delta, cetaResult.solution.x)
+                      << "\t" << l0(cetaResult.solution.x) << "\t"
+                      << loss(mat, vect, cetaResult.solution.x) << "\t"
                       << cetaDurationUs.count() << "\t"
                       << cetaResult.solution.dualityGap << "\t"
                       << cetaResult.processed << "\t" << cetaResult.generated
@@ -483,9 +984,10 @@ try
                 etaDurationUs;
 
             std::cout << "\n"
-                      << "cetaPath" << "\t" << obj(cetaPathResult.solution.x)
-                      << "\t" << l2RegularizedLoss(cetaPathResult.solution.x)
-                      << "\t" << loss(cetaPathResult.solution.x) << "\t"
+                      << "cetaPath" << "\n"
+                      << obj(mat, vect, beta, delta, cetaPathResult.solution.x)
+                      << "\t" << l0(cetaPathResult.solution.x) << "\t"
+                      << loss(mat, vect, cetaPathResult.solution.x) << "\t"
                       << cetaPathDurationUs.count() << "\t"
                       << cetaPathResult.solution.dualityGap << "\t"
                       << cetaPathResult.processed << "\t"
@@ -493,7 +995,7 @@ try
                       << cetaPathResult.branched << "\t"
                       << cetaPathResult.pruned;
 
-            std::cout << "\nRefined----" << "\n";
+            std::cout << "\nRefined global----" << "\n";
 
             //
             const auto projectedUniformActiveBBStart =
@@ -516,11 +1018,13 @@ try
                     projectedUniformActiveBBStart);
 
             std::cout << "\n"
-                      << "ProjectedUniformActiveBB" << "\t"
-                      << obj(projectedUniformActiveBBResult.solution.x) << "\t"
-                      << l2RegularizedLoss(
+                      << "ProjectedUniformActiveBB" << "\n"
+                      << obj(mat, vect, beta, delta,
                              projectedUniformActiveBBResult.solution.x)
-                      << "\t" << loss(projectedUniformActiveBBResult.solution.x)
+                      << "\t" << l0(projectedUniformActiveBBResult.solution.x)
+                      << "\t"
+                      << loss(mat, vect,
+                              projectedUniformActiveBBResult.solution.x)
                       << "\t" << projectedUniformActiveBBDurationUs.count()
                       << "\t"
                       << projectedUniformActiveBBResult.solution.dualityGap
@@ -551,13 +1055,14 @@ try
                     projectedUniformActiveBBPathStart);
 
             std::cout << "\n"
-                      << "ProjectedUniformActiveBBPath" << "\t"
-                      << obj(projectedUniformActiveBBPathResult.solution.x)
-                      << "\t"
-                      << l2RegularizedLoss(
+                      << "ProjectedUniformActiveBBPath" << "\n"
+                      << obj(mat, vect, beta, delta,
                              projectedUniformActiveBBPathResult.solution.x)
                       << "\t"
-                      << loss(projectedUniformActiveBBPathResult.solution.x)
+                      << l0(projectedUniformActiveBBPathResult.solution.x)
+                      << "\t"
+                      << loss(mat, vect,
+                              projectedUniformActiveBBPathResult.solution.x)
                       << "\t" << projectedUniformActiveBBPathDurationUs.count()
                       << "\t"
                       << projectedUniformActiveBBPathResult.solution.dualityGap
@@ -585,10 +1090,11 @@ try
                     projectedMaximumBBStop - projectedMaximumBBStart);
 
             std::cout << "\n"
-                      << "ProjectedMaximumBB" << "\t"
-                      << obj(projectedMaximumBBResult.solution.x) << "\t"
-                      << l2RegularizedLoss(projectedMaximumBBResult.solution.x)
-                      << "\t" << loss(projectedMaximumBBResult.solution.x)
+                      << "ProjectedMaximumBB" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             projectedMaximumBBResult.solution.x)
+                      << "\t" << l0(projectedMaximumBBResult.solution.x) << "\t"
+                      << loss(mat, vect, projectedMaximumBBResult.solution.x)
                       << "\t" << projectedMaximumBBDurationUs.count() << "\t"
                       << projectedMaximumBBResult.solution.dualityGap << "\t"
                       << projectedMaximumBBResult.processed << "\t"
@@ -617,11 +1123,13 @@ try
                     projectedMaximumBBPathStop - projectedMaximumBBPathStart);
 
             std::cout << "\n"
-                      << "ProjectedMaximumBBPath" << "\t"
-                      << obj(projectedMaximumBBPathResult.solution.x) << "\t"
-                      << l2RegularizedLoss(
+                      << "ProjectedMaximumBBPath" << "\n"
+                      << obj(mat, vect, beta, delta,
                              projectedMaximumBBPathResult.solution.x)
-                      << "\t" << loss(projectedMaximumBBPathResult.solution.x)
+                      << "\t" << l0(projectedMaximumBBPathResult.solution.x)
+                      << "\t"
+                      << loss(mat, vect,
+                              projectedMaximumBBPathResult.solution.x)
                       << "\t" << projectedMaximumBBPathDurationUs.count()
                       << "\t"
                       << projectedMaximumBBPathResult.solution.dualityGap
@@ -649,11 +1157,12 @@ try
                     ridgeMaximumBBStop - ridgeMaximumBBStart);
 
             std::cout << "\n"
-                      << "RidgeMaximumBB" << "\t"
-                      << obj(ridgeMaximumBBResult.solution.x) << "\t"
-                      << l2RegularizedLoss(ridgeMaximumBBResult.solution.x)
-                      << "\t" << loss(ridgeMaximumBBResult.solution.x) << "\t"
-                      << ridgeMaximumBBDurationUs.count() << "\t"
+                      << "RidgeMaximumBB" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             ridgeMaximumBBResult.solution.x)
+                      << "\t" << l0(ridgeMaximumBBResult.solution.x) << "\t"
+                      << loss(mat, vect, ridgeMaximumBBResult.solution.x)
+                      << "\t" << ridgeMaximumBBDurationUs.count() << "\t"
                       << ridgeMaximumBBResult.solution.dualityGap << "\t"
                       << ridgeMaximumBBResult.processed << "\t"
                       << ridgeMaximumBBResult.generated << "\t"
@@ -679,64 +1188,17 @@ try
                     ridgeMaximumBBPathStop - ridgeMaximumBBPathStart);
 
             std::cout << "\n"
-                      << "RidgeMaximumBBPath" << "\t"
-                      << obj(ridgeMaximumBBPathResult.solution.x) << "\t"
-                      << l2RegularizedLoss(ridgeMaximumBBPathResult.solution.x)
-                      << "\t" << loss(ridgeMaximumBBPathResult.solution.x)
+                      << "RidgeMaximumBBPath" << "\n"
+                      << obj(mat, vect, beta, delta,
+                             ridgeMaximumBBPathResult.solution.x)
+                      << "\t" << l0(ridgeMaximumBBPathResult.solution.x) << "\t"
+                      << loss(mat, vect, ridgeMaximumBBPathResult.solution.x)
                       << "\t" << ridgeMaximumBBPathDurationUs.count() << "\t"
                       << ridgeMaximumBBPathResult.solution.dualityGap << "\t"
                       << ridgeMaximumBBPathResult.processed << "\t"
                       << ridgeMaximumBBPathResult.generated << "\t"
                       << ridgeMaximumBBPathResult.branched << "\t"
                       << ridgeMaximumBBPathResult.pruned;
-
-            std::cout << "\nsolutions\n";
-            std::cout << "============ unweighted ============\n";
-            std::cout << l0l2::linearmodel::toString(bCRCCDSolution, streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(bCRPathSolution,
-                                                     streamSize)
-                      << "\n";
-
-            std::cout << "=========== branch and bound =============\n";
-            std::cout << l0l2::linearmodel::toString(simplexResult.solution,
-                                                     streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(simplexPathResult.solution,
-                                                     streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(betapluscdResult.solution,
-                                                     streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             betapluscdPathResult.solution, streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(cetaResult.solution,
-                                                     streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(cetaPathResult.solution,
-                                                     streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             projectedUniformActiveBBResult.solution,
-                             streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             projectedUniformActiveBBPathResult.solution,
-                             streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             projectedMaximumBBResult.solution, streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             projectedMaximumBBPathResult.solution, streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             ridgeMaximumBBResult.solution, streamSize)
-                      << "\n";
-            std::cout << l0l2::linearmodel::toString(
-                             ridgeMaximumBBPathResult.solution, streamSize)
-                      << "\n";
         }
     }
 

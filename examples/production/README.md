@@ -1,5 +1,13 @@
 # Branch-and-bound example
 
+See [the Python production example](python.md) for full-path loss-versus-cardinality plots.
+Both production examples include `ElasticNetPath` with fixed `betaPrime=beta`
+alongside the four fixed-curvature paths. They report minimum/maximum raw
+least-squares loss by cardinality; Elastic Net varies gamma independently of
+the other paths' delta.
+The Python figure includes both raw loss and loss plus `beta*||x||^2`, with
+separate minimum/maximum error segments for each cardinality.
+
 Run the built executable as `branchandbound.exe [beta] [delta] [shrink]` (or
 `main.exe [beta] [delta] [shrink]` if compiled under that name). All arguments are
 optional: beta defaults to `0.001` and delta to `1900`. Beta must be finite and

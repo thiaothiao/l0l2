@@ -29,7 +29,8 @@ the [performance notes](../technicalreports/solver-performance.md) and
 
 Fixed convex-relaxation continuation results support
 the [Python production plotting example](../examples/production/python.md),
-showing native minimum/maximum loss bands against cardinality. They expose
+showing raw and ridge-regularized loss error segments against cardinality, including an
+Elastic Net comparison with fixed betaPrime=beta. Inner relaxation paths expose
 [`relocationDeltas`, `relocationsByDelta` and `relocationsAt`](../l0l2/leastsquares/linear/pathrelocations.md)
 for stored fixed-delta connections, including endpoints, xi provenance and
 numerical diagnostics. Outer optimization results do not expose these methods.

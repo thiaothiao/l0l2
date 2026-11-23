@@ -7,6 +7,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- A second Python production plot for least-squares loss plus beta*||x||^2,
+  with extrema computed across affine cardinality slices, including interior
+  minima, open endpoint limits and unpenalized intercepts.
+
+- C++ and Python production full-path examples compare Elastic Net with
+  betaPrime=beta against the four fixed-curvature paths, using native
+  cardinality loss bounds in the output and plots.
+
 - Elastic Net continuation results expose `solutionsByCardinality` in C++
   and both Python precisions, reusing owned support slices and raw loss
   extrema with gamma metadata, open-end attainment and partial-gap handling.
@@ -182,6 +190,10 @@ existing version remains 0.1.0; no release date is inferred here.
   default-build Doxygen generation, and retained CI documentation artifacts.
 
 ### Changed
+
+- Python production plots use Matplotlib error bars from each cardinality's
+  minimum loss to its maximum loss with unconnected scatter markers,
+  retaining gaps and partial-path labels.
 
 - Branch-and-bound example accepts optional positional beta and delta, validates
   numeric ranges and overflow, and reports argument/solver errors with nonzero

@@ -8,8 +8,10 @@ raw loss, numerical dual gaps and KKT diagnostics. See the
 [Elastic Net path guide](../l0l2/leastsquares/linear/elasticnetpath.md).
 
 The [production example](../examples/production/python.md) runs four inner full
-paths and plots loss versus cardinality using native minimum/maximum loss
-bands. It supports interactive plots and headless figure export.
+paths plus Elastic Net with `betaPrime=beta` and plots loss versus cardinality
+using minimum/maximum error segments in two panels: raw least-squares loss
+and loss plus `beta*||x||^2`. Both use unconnected scatter markers and support
+interactive viewing and headless figure export.
 
 `PathResultf/d` and `PartitionPathResultf/d` expose `relocationDeltas()`
 (sorted unique thresholds), `relocationsByDelta()` (dictionary of record lists),
