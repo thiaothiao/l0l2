@@ -1,0 +1,397 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{algorithm,algpseudocode}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+\newcommand{\R}{\mathbb R}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\sign}{\operatorname{sign}}
+\newcommand{\argmin}{\operatorname*{arg\,min}}
+\setlength{\emergencystretch}{3em}
+\title{Elastic Net continuation with fixed $\beta'$\\Mathematics and algorithms}
+\author{Homotopy BCR project}
+\date{23 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Construct the full solution path of the Elastic Net formulation in
+\texttt{leastsquares.tex}, with fixed positive squared-$\ell_2$ coefficient
+$\beta'$ and varying $\ell_1$ coefficient $\gamma\ge0$. The design follows
+BCRNEW: fixed-anchor regime searches, simultaneous blocking events,
+exhaustive fallback, factor reuse and validated affine segments. Unlike a
+general convex BCR relaxation, this problem is strictly convex: the primal
+path is unique and continuous, and fixed-parameter relocations are unnecessary.
+The companion implementation report describes the C++23/Eigen design now
+provided by \texttt{ElasticNetPath}; its user guide is
+\texttt{l0l2/leastsquares/linear/elasticnetpath.md}.
+\end{abstract}
+
+\section{Problem and normalization}
+For $A\in\R^{m\times n}$, $b\in\R^m$, fix $\beta'>0$ and solve
+\begin{equation}\label{eq:problem}
+ (\mathrm{ELASTICNET}^{\beta',\gamma})\qquad
+ x(\gamma)=\argmin_{x\in\R^n} F_\gamma(x),\qquad
+ F_\gamma(x)=\|Ax-b\|_2^2+\beta'\|x\|_2^2+\gamma\|x\|_1.
+\end{equation}
+Only $\gamma$ varies. In particular, $\beta'$ is not a mixing parameter
+that changes with $\gamma$. There is no sample-count normalization or
+$1/2$ in the squared loss. For derivations write
+\[
+ H=A^\top A+\beta'I\succ0,\qquad c=A^\top b,\qquad
+ g(x)=Hx-c=A^\top(Ax-b)+\beta'x.
+\]
+These definitions do not require storing $A^\top A$ in an implementation.
+One may use $\lambda=\gamma/2$ internally, but returned thresholds and
+slopes in this report are with respect to $\gamma$.
+
+For an unpenalized intercept $a$, eliminate it using
+$\widetilde A=A-\mathbf1\bar A$ and
+$\widetilde b=b-\bar b\mathbf1$, where $\bar A$ is the vector of
+column means. All subsequent formulas use the centered data. Recover
+\[
+ a(\gamma)=\bar b-\bar A x(\gamma).
+\]
+The intercept is affine on each segment, is not ridge-penalized and does
+not count toward cardinality. Uniqueness concerns $x$ and, for $m>0$, the
+recovered intercept as well.
+
+\section{Optimality and endpoints}
+The necessary and sufficient optimality conditions are
+\begin{equation}\label{eq:kkt}
+ 0\in 2g(x)+\gamma\partial\|x\|_1,
+ \quad\Longleftrightarrow\quad
+ \begin{cases}
+ g_i(x)=-\gamma\sign(x_i)/2,&x_i\ne0,\\
+ |g_i(x)|\le\gamma/2,&x_i=0.
+ \end{cases}
+\end{equation}
+This is the normalization in the source report: forgetting the factor
+$1/2$ gives a different path.
+
+\begin{proposition}[Endpoint solutions]\label{prop:endpoints}
+The path starts at ridge and ends at zero:
+\[
+ x(0)=x_R=H^{-1}c,\qquad
+ x(\gamma)=0\quad\Longleftrightarrow\quad
+ \gamma\ge\gamma_{\rm zero}:=2\|c\|_\infty.
+\]
+If $c=0$, the whole path is the constant zero solution.
+\end{proposition}
+\begin{proof}
+At $\gamma=0$, stationarity is $Hx=c$. At $x=0$,
+condition~\eqref{eq:kkt} is $|c_i|\le\gamma/2$ for every coordinate.
+Strict convexity supplies uniqueness.
+\end{proof}
+There is generally no positive-length ridge plateau: $x_R$ is the
+endpoint at $\gamma=0$, not a constant solution for small positive
+$\gamma$. Above $\gamma_{\rm zero}$ the analytic zero tail is constant
+(intercept $\bar b$ if centering is enabled). Full finite computation
+therefore concerns $[0,\gamma_{\rm zero}]$. Start from either endpoint.
+Targets in the analytic zero tail need no segment search; a target at
+zero uses the ridge endpoint directly.
+
+\section{Closed signed regimes and affine solutions}
+Let $J\subseteq\{1,\ldots,n\}$ and $s\in\{-1,1\}^{J}$.
+Write $I=J^c$ and define a closed regime by
+\begin{equation}\label{eq:regime}
+ \begin{split}
+ x_I&=0,\qquad H_{JJ}x_J=c_J-\tfrac\gamma2s,\\
+ s_i x_i&\ge0\quad(i\in J),\\
+ \tfrac\gamma2-g_i(x)&\ge0,\quad
+ \tfrac\gamma2+g_i(x)\ge0\quad(i\in I),\qquad \gamma\ge0.
+ \end{split}
+\end{equation}
+Zero coordinates may belong to $J$ at a boundary. Thus $J$ is a regime
+label rather than necessarily the actual support at an endpoint.
+Each point in this polyhedron is globally optimal by~\eqref{eq:kkt}.
+
+Every principal matrix $H_{JJ}$ is positive definite, including when $A$
+is wide or rank deficient. On a valid regime,
+\begin{equation}\label{eq:affine}
+ x_J(\gamma)=a_J+\gamma p_J,\qquad
+ H_{JJ}a_J=c_J,\qquad H_{JJ}p_J=-s/2,\qquad x_I=p_I=0.
+\end{equation}
+The empty $J$ gives the zero regime. Matrix inverses in mathematical
+expressions mean decomposition solves, never explicit inverse assembly.
+Substituting~\eqref{eq:affine} into the inequalities gives an interval
+of valid $\gamma$, possibly empty or a singleton.
+
+\begin{proposition}[Continuous piecewise-affine path]
+For fixed $\beta'>0$, $x(\gamma)$ is unique, continuous and piecewise
+affine, with a finite subdivision on $[0,\gamma_{\rm zero}]$.
+If $\mu=\lambda_{\min}(H)$, then
+\[
+ \|x(\gamma_2)-x(\gamma_1)\|_2
+ \le \frac{\sqrt n}{2\mu}|\gamma_2-\gamma_1|.
+\]
+\end{proposition}
+\begin{proof}
+Choose $u_k\in\partial\|x(\gamma_k)\|_1$ so that
+$2Hx_k-2c+\gamma_k u_k=0$. Subtract the equations, take the inner
+product with $x_2-x_1$, and use monotonicity of the subdifferential and
+$\|u_k\|_2\le\sqrt n$ to obtain the bound. Every solution admits a
+signed regime. There are at most $3^n$ signed support assignments;
+each has an interval of valid parameters and the affine formula above.
+Uniqueness makes overlapping formulas agree, giving a finite affine
+subdivision and excluding jumps.
+\end{proof}
+Actual support size need not be monotone. Coordinates can leave and
+later reenter. Although $\|x(\gamma)\|_1$ is nonincreasing and
+$\|Ax(\gamma)-b\|^2+\beta'\|x(\gamma)\|^2$ is nondecreasing,
+neither assertion justifies a monotone-cardinality shortcut or a blanket
+claim about the raw least-squares loss alone.
+
+\section{Fixed-anchor directional regime LP}
+Keep a verified anchor $(x_a,\gamma_a)$ fixed. Choose a direction
+$\tau\in\{-1,+1\}$ and a finite cap $T>0$, with
+$\gamma(t)=\gamma_a+\tau t$ and $0\le t\le T$.
+The cap is the distance to the requested target or finite endpoint.
+Only assignments satisfying the closed regime conditions at this exact
+anchor may be searched.
+
+For such an assignment solve
+\begin{equation}\label{eq:lp}
+ \begin{array}{ll}
+ \text{maximize}&t\\
+ \text{subject to}&0\le t\le T,\quad \gamma_a+\tau t\ge0,\\
+ &y_I=0,\quad H_{JJ}y_J=c_J-(\gamma_a+\tau t)s/2,\\
+ &s_i y_i\ge0\quad(i\in J),\\
+ &(\gamma_a+\tau t)/2\ \pm\ g_i(y)\ge0\quad(i\in I).
+ \end{array}
+\end{equation}
+This is a linear program. In the positive-ridge case it reduces exactly to
+the following ratio test; a general simplex solve is unnecessary in the
+nonsingular fast kernel. The abstract LP interface remains useful for
+consistent stopping/status and fallback orchestration with BCRNEW.
+
+Set $y=x_a+tv$, where
+\begin{equation}\label{eq:direction}
+ v_I=0,\qquad H_{JJ}v_J=-\tau s/2,\qquad \dot g=Hv.
+\end{equation}
+The equality residual at the anchor must first be acceptable. It is not
+legitimate to overwrite $x_a$ with a fresh solve to make a proposed regime
+fit. Its slacks and directional derivatives are
+\begin{equation}\label{eq:slacks}
+\begin{array}{c|c|c}
+ \text{row}&r&d\ \text{in }r+td\ge0\\\hline
+ i\in J&s_i x_{a,i}&s_i v_i\\
+ (i,+),\ i\in I&\gamma_a/2-g_i(x_a)&\tau/2-\dot g_i\\
+ (i,-),\ i\in I&\gamma_a/2+g_i(x_a)&\tau/2+\dot g_i
+\end{array}
+\end{equation}
+Consequently the regime optimum is
+\begin{equation}\label{eq:ratio}
+ t_* = \min\left\{T,\;\min_{d_\ell<0}
+                  \frac{r_\ell}{-d_\ell}\right\}.
+\end{equation}
+If necessary the nonnegative-parameter bound is an additional ratio row;
+choosing $T\le\gamma_a$ for decreasing traversal already enforces it.
+A zero slack with negative derivative blocks immediate motion. A zero
+slack with zero derivative persists and must not create division by zero.
+
+Store \emph{all} rows attaining the first ratio before changing a label
+or basis: active coefficient hits suggest exit, upper inactive-box hits
+suggest sign $-1$ entry, and lower hits suggest sign $+1$ entry. Switch
+simultaneous blockers as one proposal. A tied proposal can be inconsistent
+or tangent, so it must be checked at the unchanged next anchor before use.
+
+\paragraph{Stopping modes.}
+\texttt{RegimeOptimal} returns the largest feasible $t$ for the chosen
+assignment, not the best over all assignments. \texttt{FirstPositive}
+may return any verified positive feasible $t$; at a simple ratio solve it
+is efficient to return the same endpoint as \texttt{RegimeOptimal}.
+A simplex early exit must return a feasible point, not merely a positive
+reduced cost. A small positive step does not certify regime optimality.
+Arbitrarily short early exits need not yield a finite segment count even
+inside one affine regime. Extending the discovered direction to its first
+verified ratio/cap avoids this issue; the finite subdivision theorem alone
+is not a termination proof for unrestricted \texttt{FirstPositive} steps.
+
+\section{Boundary assignments, cycling and exact completeness}
+At $\gamma_a>0$, nonzero coordinates keep their signs in a local regime.
+A zero coordinate with $|g_i(x_a)|<\gamma_a/2$ must stay inactive locally.
+A zero coordinate on the box boundary can be inactive or active with
+$s_i=-\sign(g_i(x_a))$. At $\gamma_a=0$, every zero coordinate has
+$g_i=0$, and its choices are inactive, active positive or active negative.
+An assignment selecting an active zero coordinate imposes its stationarity
+equality at the anchor; check this equality explicitly.
+
+Use the simultaneous-switch proposal first. If progress fails, labels
+repeat, or reliable blockers are unavailable, enumerate every remaining
+compatible boundary assignment without changing $(x_a,\gamma_a)$.
+A visited set is local to this anchor, direction and fixed model.
+Continuous zero slack is not by itself a reason to discard an assignment.
+
+In exact arithmetic the finite-regime, continuous unique path supplies a
+one-sided positive segment at each exact interior anchor when the target
+lies in that direction. This fact is conditional on $\beta'>0$, an exact
+optimal anchor, complete assignment coverage and exact solves. Floating-point
+classification, truncation or a failed factorization does not satisfy
+these premises. An implementation returns \texttt{ExhaustedSearch} only
+after all admissible assignments are conclusively tested; unresolved rank
+or feasibility decisions mean \texttt{SearchInconclusive} or
+\texttt{NumericalFailure}. Budgets and cancellation have their own statuses.
+Never replace these outcomes by an invented positive escape or a relocation.
+
+\begin{algorithm}[p]
+\caption{Fixed-$\beta'$ Elastic Net continuation, from zero or ridge}
+\begin{algorithmic}[1]
+\Require Data, fixed $\beta'>0$, start direction, full path or target,
+          tolerances and budgets
+\State Preprocess the intercept; prepare product geometry and endpoint metadata
+\State Compute $\gamma_{\rm zero}=2\|c\|_\infty$; handle the constant case
+\State Initialize at $(x_R,0)$ or $(0,\gamma_{\rm zero})$; verify KKT
+\While{the finite target has not been reached}
+ \State Freeze $(x_a,\gamma_a)$ and cap $T$; clear the local visited set
+ \State Form the previous-blocker proposal, or endpoint-compatible labels
+ \Repeat
+  \State Test an unvisited assignment by its anchor equations and regime advance
+  \State Save pre-switch blockers, solve evidence and work counters
+  \If{a feasible positive segment is returned}
+   \State Validate segment KKT and coverage, and retain the accepted candidate
+   \State \textbf{break}
+  \EndIf
+  \State Try a new simultaneous switch, or enumerate an unvisited boundary label
+ \Until{assignments are exhausted, a budget is reached, or an unresolved failure occurs}
+ \If{no segment was accepted}
+  \State Return the unchanged last anchor, partial coverage and the precise status
+ \EndIf
+ \State Append the accepted affine segment and its endpoint diagnostics
+ \State Move the anchor to its endpoint; update factors and compatible label caches
+\EndWhile
+\State Add the known analytic zero tail; expose the ridge endpoint and stored coverage
+\State \Return path with increasing-$\gamma$ canonical ordering and traversal metadata
+\end{algorithmic}
+\end{algorithm}
+
+\section{Endpoint degeneracy and simultaneous entry}
+At the zero endpoint let
+$E=\{i:|c_i|=\gamma_{\rm zero}/2\}$ and $D=\operatorname{Diag}(\sign(c_E))$,
+assuming $c\ne0$. For $\gamma=\gamma_{\rm zero}-t$, the initial
+direction has support in $E$, signs agreeing with $c$, and can be obtained
+from the strictly convex nonnegative quadratic program
+\[
+ \min_{u\ge0}\ u^\top D H_{EE}D u-\mathbf1^\top u,
+ \qquad v_E=Du,\quad v_{E^c}=0.
+\]
+This follows by expanding $F_{\gamma_{\rm zero}-t}(tv)$: the coefficient
+of $t$ vanishes on this critical cone and the $t^2$ term is the displayed
+objective. It explains why arbitrary single-coordinate entry is insufficient
+at ties. It is an optional reference/initialization solve; enumeration of
+compatible regimes provides the same valid initial segment.
+
+At ridge let $R=\supp(x_R)$ and $Z=R^c$. For increasing $\gamma=t$,
+the initial direction is the unique minimizer of
+\[
+ \min_v\ v^\top Hv+\sum_{i\in R}\sign(x_{R,i})v_i
+                         +\sum_{i\in Z}|v_i|.
+\]
+Indeed the linear-in-$t$ objective term is $\|x_R\|_1$ and the displayed
+expression is its $t^2$ coefficient. If $Z$ is empty, this reduces to
+$Hv=-\sign(x_R)/2$. Thus a ridge seed with zero coefficients requires
+boundary logic rather than an assumed full-support sign vector.
+
+\section{Rank handling and the \texorpdfstring{$\beta'=0$}{beta-prime=0} boundary}
+Rank deficiency of $A$ does not make $H_{JJ}$ singular when $\beta'>0$.
+Rank-aware processing is still needed for redundant prescribed LP bases
+and for numerically ill-conditioned active systems. A failed numerical
+rank test is not permission to replace positive $\beta'$ by zero or
+silently change the objective.
+
+For a general rank-deficient equality block $Mv=-\tau s/2$, test range
+consistency and compute a particular solution $v_p$ and kernel basis $N$.
+The endpoint parameterization
+\[
+ y_J=x_{a,J}+t v_p+Nz
+\]
+retains the original anchor as $(t,z)=(0,0)$. Solve the full inequalities
+with $z$ free (split if required). If $t_*>0$, connect the original anchor
+to the endpoint by the chord, with direction
+$v_p+Nz_*/t_*$. Convexity of the fixed regime makes the whole chord
+feasible. At $t=0$, reject any different $y$ as a continuation step;
+never adopt it as a replacement anchor. This construction handles a
+singular regime extension but is normally unnecessary for the SPD core.
+
+If $\beta'=0$ and $A$ has full column rank, the SPD analysis still applies
+with $H=A^\top A$; the dual formula in the next section must be replaced
+by the Lasso dual. If $H$ is singular, uniqueness and the preceding
+continuation guarantees are unavailable. An arbitrary least-squares seed
+at zero need not admit a continuous Lasso extension: with $A=(1\ \ 1)$,
+$b=1$, the least-squares minimizer $(2,-1)$ is not a limit of positive-$\gamma$
+Lasso minimizers. A separate representative policy, including the minimum
+$\ell_1$ least-squares endpoint, is required. The proposed first solver
+therefore requires $\beta'>0$; $\beta'=0$ is an explicit unsupported case,
+not an automatic limiting approximation.
+
+\section{Validation without forming a feature Gram matrix}
+For a candidate point use products to recompute $g$. The exact-zero KKT
+residual is
+\[
+ r_{\rm KKT}(x,\gamma)=\max_i
+ \begin{cases}
+ |g_i(x)+\gamma\sign(x_i)/2|,&x_i\ne0,\\
+ (|g_i(x)|-\gamma/2)_+,&x_i=0.
+ \end{cases}
+\]
+Report the absolute residual and, for example, its normalization by
+$1+\|c\|_\infty+\|Hx\|_\infty+\gamma/2$. Numerical near-zero
+classification can be reported separately; it must not conceal a residual
+failure. Within an accepted closed regime all equalities and inequalities
+are affine. Verified endpoints therefore imply feasibility throughout
+the segment in exact arithmetic. Sample the midpoint additionally as a
+floating-point diagnostic, and retain the worst measured residual.
+
+For an independent numerical gap, define
+$S_\gamma(z)_i=\sign(z_i)(|z_i|-\gamma)_+$. For $\beta'>0$ the dual is
+\[
+ \max_{u\in\R^m}\ D_\gamma(u),\qquad
+ D_\gamma(u)=b^\top u-\tfrac14\|u\|^2
+                  -\frac{\|S_\gamma(A^\top u)\|^2}{4\beta'}.
+\]
+This follows from the conjugate of $\beta'\|x\|^2+\gamma\|x\|_1$.
+Any $u$ is dual feasible. Taking $u=2(b-Ax)$ gives, with $z=A^\top u$,
+\[
+ F_\gamma(x)-D_\gamma(u)=\beta'\|x\|^2+\gamma\|x\|_1
+                  +\frac{\|S_\gamma(z)\|^2}{4\beta'}-z^\top x\ge0.
+\]
+With an unpenalized intercept impose $\mathbf1^\top u=0$ (or work
+consistently with the centered problem); project numerical residuals to
+that subspace before claiming dual feasibility. For a general projected
+$u$, compute the full primal-minus-dual expression. Very small $\beta'$
+can amplify dual-gap roundoff. Ordinary floating-point residuals and gaps
+are numerical diagnostics, not rigorous certificates.
+
+\section{Queries, scaling and a checkable example}
+Store affine endpoints in both traversal order and canonical increasing
+$\gamma$ order. A stored-path query interpolates $x$ and the intercept,
+and returns no value in an uncomputed gap. A compute-to-target method
+instead caps the last step at the requested $\gamma$. The high zero tail
+and the exact ridge endpoint are analytic; no BCR ridge-plateau rule is
+transferred to this path. There is no set-valued inverse or relocation
+interval in the positive-ridge Elastic Net primal path.
+
+Under the alternative normalization
+$\|Ax-b\|^2/(2m)+\alpha r\|x\|_1+
+\alpha(1-r)\|x\|^2/2$, equivalence requires
+\[
+ \gamma=2m\alpha r,\qquad \beta'=m\alpha(1-r),\qquad
+ \alpha=\frac{\gamma+2\beta'}{2m},\quad
+ r=\frac{\gamma}{\gamma+2\beta'}.
+\]
+Consequently a fixed-$\beta'$ path does not generally hold $r$ fixed.
+
+For $A=I$, $\beta'=1$ and $b=(3,-1)^\top$,
+\[
+ x_1(\gamma)=\frac{(3-\gamma/2)_+}{2},\qquad
+ x_2(\gamma)=-\frac{(1-\gamma/2)_+}{2}.
+\]
+The ridge point is $(3/2,-1/2)$, breakpoints are $\gamma=2,6$,
+and zero persists for $\gamma\ge6$. Slopes are $(-1/4,+1/4)$
+before the first event and $(-1/4,0)$ afterwards. Repeated equal
+$|b_i|$ give simultaneous entries/exits. Duplicate columns of $A$
+remain admissible for $\beta'>0$ and test that the ridge, rather than
+the rank of $A$, controls active-system definiteness.
+\end{document}

@@ -3,6 +3,7 @@
  * Python interfaces.
  */
 #pragma once
+#include "elasticnet_path_bindings.hpp"
 #include "path_cardinality_bindings.hpp"
 #include "solver_models.hpp"
 
@@ -289,5 +290,6 @@ namespace l0l2::python
                                  "WBCRKSIQParam", "OTRKSIParam"})
             module.attr((std::string(name) + suffix).c_str()) =
                 module.attr(("PathOptions" + suffix).c_str());
+        bindElasticNetPath<Scalar>(module, suffix);
     }
 } // namespace l0l2::python

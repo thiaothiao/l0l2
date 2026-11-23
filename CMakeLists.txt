@@ -119,6 +119,8 @@ if(BUILD_TESTING)
     add_test(NAME path_cardinality COMMAND path_cardinality_tests)
     add_executable(path_relocation_tests tests/path_relocations.cpp)
     add_test(NAME path_relocations COMMAND path_relocation_tests)
+    add_executable(elasticnet_path_tests tests/elasticnet_path.cpp)
+    add_test(NAME elasticnet_path COMMAND elasticnet_path_tests)
     add_executable(partition_path_bound_tests tests/partition_path_bound.cpp)
     add_test(NAME partition_path_bound COMMAND partition_path_bound_tests)
     add_executable(spca_tests tests/spca.cpp)
@@ -134,6 +136,7 @@ if(BUILD_TESTING)
     list(APPEND L0L2_TEST_TARGETS partition_continuation_refinement_tests)
     list(APPEND L0L2_TEST_TARGETS path_cardinality_tests)
     list(APPEND L0L2_TEST_TARGETS path_relocation_tests)
+    list(APPEND L0L2_TEST_TARGETS elasticnet_path_tests)
     list(APPEND L0L2_TEST_TARGETS l2regressor_tests)
     list(APPEND L0L2_TEST_TARGETS spectral_tests)
     list(APPEND L0L2_TEST_TARGETS otrcontinuation_tests)
@@ -173,6 +176,16 @@ if(BUILD_TESTING)
             "${PROJECT_SOURCE_DIR}/tests/python_path_cardinality.py" "$<TARGET_FILE_DIR:l0l2>")
         add_test(NAME python_path_relocations COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/python_path_relocations.py" "$<TARGET_FILE_DIR:l0l2>")
+        add_test(NAME python_elasticnet_path COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/python_elasticnet_path.py" "$<TARGET_FILE_DIR:l0l2>")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy; import matplotlib"
+            RESULT_VARIABLE L0L2_PLOT_IMPORT_RESULT OUTPUT_QUIET ERROR_QUIET)
+        if(L0L2_PLOT_IMPORT_RESULT EQUAL 0)
+            add_test(NAME python_production_example COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/python_production_example.py" "$<TARGET_FILE_DIR:l0l2>")
+        else()
+            message(STATUS "Production plotting test disabled: NumPy/Matplotlib not importable")
+        endif()
         add_test(NAME python_radial_q COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/python_radial_q.py" "$<TARGET_FILE_DIR:l0l2>")
         add_test(NAME python_spectral COMMAND "${Python3_EXECUTABLE}"
@@ -219,6 +232,7 @@ if(DOXYGEN_FOUND)
         l0l2
         python
         examples/simu.hpp
+        examples/production/python.md
         technicalreports/solver-performance.md
         tools/spca_benchmark.md
         tools/regression_benchmark.md

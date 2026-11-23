@@ -1,5 +1,16 @@
 # Python solver API
 
+`ElasticNetPathf/d` computes the fixed-positive-`betaPrime` Elastic Net path
+in `gamma`. Configure `ElasticNetPathOptionsf/d`; `fitAt(data, targets, gamma)`
+computes a target, whereas `result.solutionAtGamma(gamma)` queries stored
+coverage and returns `None` in a gap. Results include explicit gamma points,
+raw loss, numerical dual gaps and KKT diagnostics. See the
+[Elastic Net path guide](../l0l2/leastsquares/linear/elasticnetpath.md).
+
+The [production example](../examples/production/python.md) runs four inner full
+paths and plots loss versus cardinality using native minimum/maximum loss
+bands. It supports interactive plots and headless figure export.
+
 `PathResultf/d` and `PartitionPathResultf/d` expose `relocationDeltas()`
 (sorted unique thresholds), `relocationsByDelta()` (dictionary of record lists),
 and `relocationsAt(delta)` (exact stored threshold query). Each owned

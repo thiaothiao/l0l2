@@ -31,6 +31,11 @@ The BCR solver is available from
 Python exposes `BCRRegressorf`, `BCRRegressord`, `BCRRegressorParamf`, and
 `BCRRegressorParamd` under `l0l2.linearmodel`.
 
+[`ElasticNetPath<Scalar>`](l0l2/leastsquares/linear/elasticnetpath.md) computes
+the piecewise-affine Elastic Net path in gamma for fixed positive betaPrime,
+with zero/ridge traversal, target computation, stored queries and numerical
+KKT/dual diagnostics. Python exposes `ElasticNetPathf` and `ElasticNetPathd`.
+
 The C++ `BCRNEW<Scalar>` solver adds fixed-anchor piecewise-affine continuation
 from zero or ridge, rank-aware singular regime solves, and optional parallel
 exhaustive boundary search. See [BCRNEW usage and status semantics](l0l2/leastsquares/linear/bcrnew.md).

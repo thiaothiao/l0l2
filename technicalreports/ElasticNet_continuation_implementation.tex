@@ -1,0 +1,431 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{algorithm,algpseudocode}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\sign}{\operatorname{sign}}
+\setlength{\emergencystretch}{3em}
+\title{Elastic Net continuation with fixed $\beta'$\\Algorithms and C++23/Eigen implementation design}
+\author{Homotopy BCR project}
+\date{23 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Implementation specification for the companion mathematical report.
+It describes an inner
+Elastic Net path with fixed $\beta'>0$ and varying $\gamma\ge0$,
+using BCRNEW-style fixed anchors, regime searches, stopping modes,
+diagnostics, cache reuse and optional parallel fallback. The resulting
+positive-ridge solver is now available in
+\nolinkurl{l0l2/leastsquares/linear/elasticnetpath.hpp} with float/double
+Python bindings. Code sketches below remain design illustrations; the
+companion \texttt{elasticnetpath.md} guide documents the actual API.
+Outer optimization and branch-and-bound extensions are outside its scope.
+\end{abstract}
+
+\section{Existing code to reuse, and the model boundary}
+The mathematical source is
+\nolinkurl{ElasticNet_continuation_mathematics.tex}.
+The inspected repository contains the following relevant components:
+\begin{itemize}
+ \item \texttt{linear/bcrnew.hpp}: fixed-anchor search orchestration,
+ simultaneous pre-pivot blockers, visited assignments, statuses and
+ stored-path versus compute-to-target query semantics.
+ \item \texttt{linear/pathlp.hpp}: \texttt{PathLPStatus},
+ \texttt{PathLPResult}, \texttt{DensePathSimplex} and bounded LP work.
+ Its backend solves $\max c^\top z$ with $Bz\le d$, $z\ge0$;
+ equalities and free coordinates need the existing conversion rules.
+ \item \texttt{linear/pathmodel.hpp}: factorization and static policy
+ interfaces. Its current \texttt{PathModel} returns BCR-specific
+ \texttt{PathCoefficients}; matching the C++ concept syntactically is
+ insufficient to represent Elastic Net semantics.
+ \item \texttt{cycliccoordinatedescent/elasticnet.hpp} and
+ \texttt{details.hpp}: the existing $\gamma/2$ soft threshold,
+ original Elastic Net objective, point solves and numerical diagnostics.
+ \item \texttt{l2regressor/}: ridge endpoint solvers, including
+ sample-space and product-based execution where appropriate.
+\end{itemize}
+All paths are relative to \texttt{l0l2/leastsquares/}.
+
+The target is $\|Ax-b\|^2+\beta'\|x\|^2+\gamma\|x\|_1$.
+It has three coordinate states (inactive, active positive, active negative)
+and no BCR small/large threshold. In particular, setting
+$\delta=\gamma/(2\beta')$ in BCRNEW does not create an Elastic Net
+path: BCR changes the penalty formula beyond a coefficient threshold.
+Nor should the BCR outer curvature be changed along the path to emulate
+Elastic Net. Reuse numerical/search components through a dedicated
+regime builder, not a false BCR coefficient adapter.
+
+If extracting a common controller is a small, well-tested change, its
+model contract should provide endpoint construction, boundary assignments,
+regime equalities/inequalities, progress bounds and KKT evaluation.
+Otherwise keep a small Elastic Net controller while sharing the actual
+LP, factorization, caching and search primitives. Avoid copying the full
+BCRNEW implementation or inventing a broad solver framework.
+
+\section{Proposed API and identity}
+Use a dedicated result and explicit parameter names, schematically:
+\begin{small}\begin{verbatim}
+template<std::floating_point Scalar, class Strategies = /* existing bundle */>
+class ElasticNetPath {
+public:
+  struct Param {
+    Scalar betaPrime = 1;             // finite, strictly positive, fixed
+    Scalar gamma = -1;                // negative: full finite path
+    Strategy strategy;               // zero or ridge traversal
+    StoppingMode stopping;           // FirstPositive / RegimeOptimal
+    Selection selection;             // Fast / Deterministic
+    bool withIntercept = false;
+    bool avoidGram = true;
+    unsigned workers = 1;
+    // Existing-style tolerances, work limits and cancellation token.
+  };
+  Result fit(Matrix<Scalar> const&, Vector<Scalar> const&) const;
+  Result fitAt(Matrix<Scalar> const&, Vector<Scalar> const&,
+               Scalar gammaTarget) const;
+};
+\end{verbatim}\end{small}
+The omitted members and placeholders are a design sketch, not compilable
+declarations of the current library. Choose actual names after checking
+the then-current API. The numerical kernels remain statically dispatched.
+
+The result owns solution points containing $\gamma$, $x$, intercept,
+loss gradient, KKT residual and optional gap evaluation. A segment owns
+two endpoints, the valid regime, maximum measured residual, and source
+and traversal metadata. Do not overload \texttt{Solution::delta} to mean
+$\gamma$. Reuse scalar-vector helpers while giving the new parameter a
+truthful name; an explicit adapter is required for any shared storage.
+
+Store traversal segments, canonical increasing-$\gamma$ coverage,
+the ridge point at zero, $\gamma_{\rm zero}$, the analytic zero solution,
+status, last accepted anchor, and counters for assignments, updates,
+factorizations, pivots and residual failures. Do not add a ridge plateau
+or relocation intervals. A zero-length ordinary boundary event can be
+metadata but is not a positive continuation segment.
+
+A model identity includes data, target, preprocessing/intercept convention,
+fixed $\beta'$, objective scaling and numerical policy. The current
+$\gamma$ and requested traversal are query state, not permission to change
+the model. Cache keys also include the ordered active set; signs affect
+right-hand sides, not the active Hessian. Data, $\beta'$ or centering
+changes invalidate all affected caches. Store owned values or safe shared
+immutable geometry, never references to temporary Eigen expressions.
+
+\section{Product geometry and endpoint preparation}
+Validate dimensions, nonempty sample dimension, finite data, positive finite
+$\beta'$, finite targets and admissible controls. A public target query
+requires finite $\gamma\ge0$; only the configuration's documented full-path
+sentinel can be negative. Support the constant $c=0$ case explicitly.
+An empty feature set must either be rejected explicitly or handled as a
+constant empty-coefficient solution; never take a maximum over an empty vector.
+
+With an intercept, apply centering through mean-vector products when
+possible. For example, $\widetilde A v=Av-\mathbf1(\bar A v)$ and
+$\widetilde A^\top u=A^\top u-\bar A^\top(\mathbf1^\top u)$.
+Do not materialize the centered matrix unless a selected backend needs it.
+Compute $c=\widetilde A^\top\widetilde b$ and
+$\gamma_{\rm zero}=2\|c\|_\infty$, checking for nonfinite arithmetic.
+
+\paragraph{Optional feature Gram.}
+For \texttt{avoidGram=true}, use
+\[
+ Hv=\widetilde A^\top(\widetilde A v)+\beta'v,\qquad
+ H_{JJ}=\widetilde A_J^\top\widetilde A_J+\beta'I_J.
+\]
+The active block is allowed; the full $n\times n$ feature Gram is not
+silently formed. With active slope $v_J$, compute
+$\dot g=\widetilde A^\top(\widetilde A_Jv_J)+\beta'v$.
+Inactive cross-correlations can be streamed rather than cached densely.
+Use column/index access and scratch buffers, avoiding repeated full-data
+copies. For \texttt{avoidGram=false}, an owned Gram cache is an explicit
+alternative with the same mathematical result.
+
+The ridge endpoint can reuse a sample-space factorization:
+\[
+ x_R=\widetilde A^\top
+ (\widetilde A\widetilde A^\top+\beta'I_m)^{-1}\widetilde b.
+\]
+This still stores a sample Gram. A product-based ridge solve avoids both
+Gram matrices but must meet the endpoint residual tolerance. It may be
+useful to prepare the ridge point lazily for zero-start target queries;
+the result must then distinguish an uncomputed ridge point from cached
+coverage. A gamma-zero query must actually compute/verify ridge if needed.
+
+\section{Fixed-anchor active solve and ratio kernel}
+Given compatible $J,s$, use $H_{JJ}v_J=-\tau s/2$, $v_I=0$.
+Before solving, verify the original anchor's active stationarity and
+inactive box conditions. An inaccurate anchor cannot be repaired inside
+a regime search by replacing it with $H_{JJ}^{-1}(c_J-\gamma_a s/2)$.
+Any explicit point-correction operation must end the current search,
+report its displacement and start a new verified query state; it must
+not fabricate an affine segment over the correction.
+
+An implementation-grade kernel, assuming caller-validated dimensions,
+finite inputs, compatible anchor and a prepared active factor, is:
+\begin{small}\begin{verbatim}
+// Illustrative C++23/Eigen kernel; Matrix/Vector are repository aliases.
+Vector<S> v = Vector<S>::Zero(n);
+if (!active.empty()) {
+  Vector<S> rhs(active.size());
+  for (Index k = 0; k < rhs.size(); ++k)
+    rhs[k] = -S(direction) * signs[k] / S(2);
+  Vector<S> local = factor.solve(rhs);  // LDLT/LLT, with status checks
+  // Check ||H_JJ*local-rhs|| on the original block before accepting.
+  for (Index k = 0; k < local.size(); ++k)
+    v[active[k]] = local[k];
+}
+Vector<S> dg = geometry.applyH(v);      // may use A^T(A*v)+betaPrime*v
+// Sign row:   slack = sign*x_i,       rate = sign*v_i
+// Upper box:  slack = gamma/2-g_i,    rate = direction/2-dg_i
+// Lower box:  slack = gamma/2+g_i,    rate = direction/2+dg_i
+// Feed every row, including persistent zero-slack rows, into the ratio test.
+\end{verbatim}\end{small}
+The empty active set is handled directly, without asking Eigen to factor
+an empty matrix. A zero column cannot enter for positive $\gamma$ unless
+its stationarity permits it; do not divide by a column norm.
+
+The ratio selector retains row identities and uses the \emph{old}
+slacks, rates and assignment. In exact arithmetic:
+\begin{small}\begin{verbatim}
+step = cap;
+for (Row const& row : rows) {
+  if (row.rate < 0) step = min(step, row.slack / (-row.rate));
+}
+blockers.clear();
+for (Row const& row : rows) {
+  if (row.rate < 0 && row.slack / (-row.rate) == step)
+    blockers.push_back(row.identity);
+}
+\end{verbatim}\end{small}
+The floating-point version replaces exact comparisons by scale-aware
+tests and records whether a tie/classification was uncertain. A small
+negative slack within rounding tolerance may be treated as zero only
+after recording the raw value and checking the accepted endpoint against
+the original constraints. A rate of uncertain sign is not safely zero
+over a long interval: evaluate its endpoint slack or reclassify/refactor.
+Use overflow-safe ratios, check representable progress in $\gamma$ and
+reject nonfinite steps. Tolerance-sized progress must not be assumed to
+be a successful endpoint.
+
+Form $x_e=x_a+t v$, $\gamma_e=\gamma_a+\tau t$. Snap
+$\gamma_e$ to the target only within the verified last-step tolerance
+and recompute the associated affine point consistently. Do not snap a
+coefficient to zero without re-evaluating stationarity and both adjacent
+regime conditions. Save all blockers before applying any state switch.
+
+\section{Fast phase, exhaustive fallback and LP modes}
+The preferred fast phase solves the regime LP through the active solve
+and maximal feasible ratio. A tied update changes all implicated labels
+simultaneously and is only a proposal for the next search. For example,
+an upper box hit admits a negative active coordinate and a lower box hit
+admits a positive active coordinate. Existing active coefficients hitting
+zero propose inactivity. Persistent boundaries can leave several valid
+representations; do not claim the tied proposal is automatically feasible.
+
+\begin{algorithm}[p]
+\caption{Advance one fixed Elastic Net anchor}
+\begin{algorithmic}[1]
+\Require Verified anchor, direction, finite cap, prior labels/blockers,
+ shared immutable geometry and worker-local workspace
+\State Freeze anchor and residual data; initialize visited and unresolved sets
+\State Validate the fast-phase proposal against the anchor
+\While{a new fast proposal is available and budgets permit}
+ \State Mark its assignment visited; solve its regime LP/ratio problem
+ \If{a feasible, representable positive endpoint passes validation}
+  \State \Return segment from the original anchor, pre-switch blockers and diagnostics
+ \EndIf
+ \State Preserve conclusive/inconclusive outcome and work counters
+ \State Propose simultaneous switches; stop fast phase on cycling or unavailable blockers
+\EndWhile
+\State Enumerate the compatible unvisited boundary assignments
+\For{each assignment, serially or in a bounded worker batch}
+ \State Verify anchor membership; use cached active factor or prepare a local update
+ \State Solve the regime LP with the requested stopping mode
+ \State Validate a positive candidate from the original anchor
+ \If{a candidate qualifies under the configured selection policy}
+  \State \Return its segment and owned evidence
+ \EndIf
+\EndFor
+\State \Return exhausted only if enumeration and all decisions were conclusive
+\end{algorithmic}
+\end{algorithm}
+
+At $\gamma_a>0$, each boundary zero coordinate has inactive/one-signed
+active alternatives. At $\gamma_a=0$, each zero coordinate may have all
+three labels. Nonzero coordinates retain their actual signs. Enumerate
+in original-index order and maintain a stable rank for deterministic
+selection. With tolerances, include ambiguous boundary choices and verify
+their equalities instead of excluding them by an unsafe strict test.
+An assignment not conclusively classified cannot contribute evidence of
+exhaustion. Worst-case enumeration is exponential; budgets are part of
+the public contract, not hidden completeness assumptions.
+
+\texttt{FirstPositive} means stop at a \emph{feasible} positive parameter
+step in the current LP; \texttt{RegimeOptimal} means optimize that LP.
+For an SPD ratio solve they can share the same maximal endpoint. Neither
+mode requires testing all assignments once an acceptable segment exists.
+If early LP exit stops inside a regime, retain that label for the next
+anchor; do not invent blockers for an interior point.
+Arbitrary positive early exits alone do not guarantee finitely many
+segments: their lengths could tend to zero inside one affine regime.
+Prefer extending a discovered direction to its verified first ratio/cap,
+as the SPD kernel does; otherwise rely on explicit progress and work budgets
+without claiming finite algorithmic termination from finite path geometry.
+
+\section{Rank-aware preprocessing and truthful failures}
+For $\beta'>0$, Cholesky/LDLT on a correctly assembled active Hessian
+should succeed in exact arithmetic. Use a pivoted/rank-revealing fallback
+and original-system residuals when the numerical rank is uncertain.
+Large disparities between $\beta'$ and column scales may require an
+augmented QR solve based on $[\widetilde A_J;\sqrt{\beta'}I]$, scaling,
+or an explicitly reported precision limitation. Never add an undocumented
+jitter ridge, drop the specified ridge, or silently use a pseudoinverse
+as a substitute for a failed SPD solve.
+
+A prescribed general LP basis may be singular because of redundant
+equations even if $H_{JJ}$ is SPD. Remove dependent equations using a
+rank-revealing factorization; test consistency and preserve row maps.
+Obtain a feasible start anchored at the original point, and translate
+free variables using paired nonnegative coordinates only where necessary.
+Reuse the existing two-phase backend when an anchor slack basis is not
+available; distinguish phase-I infeasibility from a failed factorization.
+
+For an explicitly enabled singular extension, the companion report's
+parameterization $y=x_a+t v_p+Nz$ yields a linear endpoint problem.
+The original anchor remains $(t,z)=(0,0)$ throughout the search; internal
+LP iterates are not new path anchors. At $t>0$ return the original-anchor
+chord. At $t=0$ do not accept a different minimizer. The initial positive-ridge
+API need not expose the singular Lasso extension and must reject
+$\beta'=0$ with an actionable message rather than apply positive-ridge
+uniqueness or dual-gap formulas to it.
+
+Recommended result meanings are:
+\begin{center}\small
+\begin{tabular}{p{.25\textwidth}p{.66\textwidth}}
+\texttt{Complete}&Requested target or full finite coverage reached.\\
+\texttt{ExhaustedSearch}&All compatible assignments conclusively tested with no accepted positive step; partial coverage retained.\\
+\texttt{SearchInconclusive}&Unresolved feasibility, rank or boundary classification prevents exhaustion.\\
+\texttt{NumericalFailure}&Nonfinite arithmetic, failed residual validation or unusable numerical solve.\\
+\texttt{SegmentLimit},\newline\texttt{WorkLimit}&Explicit segment, assignment or LP budget reached.\\
+\texttt{Cancelled}&Cooperative cancellation; last accepted anchor retained.
+\end{tabular}
+\end{center}
+Reuse an existing compatible status type where possible. Do not assert
+that positive escape was numerically found merely because exact SPD
+theory predicts a one-sided path. No failure status creates gap coverage.
+
+\section{Cache reuse and optional parallel enumeration}
+Within an unchanged active set, the matrix $H_{JJ}$ is fixed for the
+whole path. A sign-only change needs a new right-hand-side solve, not
+a new factorization. For single entries/exits, use guarded Cholesky/LDLT
+bordering and deletion updates. For multiple tied changes, reuse those
+updates in a stable order or rebuild when conditioning warrants it.
+Check factor and direction residuals, count updates/refactorizations,
+and provide a cold-solve policy for independent comparisons.
+
+Do not rank-one-update the full feature Hessian in product mode: update
+only active factors and selected correlation buffers. Bound cache size;
+an exhaustive search must not accumulate a dense factor for all $3^n$
+assignments. Invalidate a factor after failed updates. Numerical rank
+thresholds must be tied to precision and the original block's scale.
+
+Develop serial correctness first. Optional parallelism applies only to
+unvisited boundary assignments at one immutable anchor. Every worker
+owns mutable LP tableaux, active factors, pivot history, scratch vectors,
+status and diagnostics. Share input geometry read-only; do not share
+an Eigen solver object being updated by another worker. Keep result
+ownership independent of worker lifetime.
+
+\texttt{Fast} selects the first validated positive completed candidate.
+\texttt{Deterministic} selects the earliest qualifying enumeration rank,
+waiting for earlier ranks to complete conclusively. An earlier unresolved
+rank prevents claiming that a later candidate is the deterministic-first
+choice unless the contract explicitly defines a different policy.
+Cancel surplus work only after preserving the required selection evidence.
+Aggregate all relevant budgets and work counters. Avoid nested oversubscription
+between worker threads and Eigen/BLAS threads. Both policies approximate
+the same unique primal path within tolerance, but they can select different
+boundary representations and segment subdivisions.
+
+\section{Validation, query methods and binding handoff}
+Use the companion report's Elastic Net KKT residual, original objective
+and dual gap, not the BCR residual or BCR contact gap. Recompute product
+gradients at the start, midpoint and end of every accepted segment.
+Check the closed regime inequalities and affine-system residuals too.
+Report absolute and normalized residuals, raw gap and scaling information;
+large negative computed gaps are numerical failures, not values to hide
+by clipping. Tiny negative gaps can be separately diagnosed as roundoff.
+
+Proposed stored-path \texttt{solutionAtGamma(gamma)} returns an owned
+interpolated point, the known high-tail zero point, or the exact ridge
+point at zero. It returns no value in uncomputed interior gaps.
+Proposed \texttt{fitAt(...,gamma)} computes only as far as its target,
+including a clipped final segment. Both reject negative/nonfinite public
+query values. A canonical increasing-$\gamma$ view must agree with either
+traversal order at endpoints and interior points.
+
+Cardinality/loss analysis can reuse the existing scalar-only slice
+mathematics after a truthful parameter adapter: find zero crossings,
+count actual nonzero coefficients, use unregularized SSE and preserve
+open-end nonattainment. The raw loss on an affine segment is quadratic;
+never substitute the Elastic Net objective for that loss. Do not assume
+support size is monotone. There are no positive-length relocation records
+for the strict Elastic Net path. Generalize shared utilities only if
+the parameter semantics and existing BCR APIs remain unambiguous.
+
+Future Python bindings should follow the existing split float/double
+translation units, own nested result arrays and register shared enums once.
+Use names that expose $\beta'$ and $\gamma$ explicitly. Any new binding
+source would require both build-system lists to be updated. This document
+alone does not add or promise a Python API.
+
+\section{Incremental implementation and independent checks}
+\begin{enumerate}
+ \item Implement serial product geometry, ridge/zero endpoints, one-regime
+ direction and ratio tests. Verify the orthogonal formula below before
+ adding any warm updates.
+ \item Add event chains, simultaneous blockers, boundary enumeration,
+ true target clipping, partial-coverage lookup and explicit statuses.
+ \item Add rank-aware LP-basis fallback, cold-versus-updated comparisons,
+ intercept reconstruction and both scalar precisions.
+ \item Measure factor reuse and product/Gram equivalence; only then add
+ bounded parallel enumeration with worker-local state and selection tests.
+\end{enumerate}
+The independent orthogonal reference is
+\[
+ x_i(\gamma)=\frac{\sign(c_i)(|c_i|-\gamma/2)_+}
+                         {\|A_i\|^2+\beta'}
+ \quad\text{when columns are mutually orthogonal}.
+\]
+Use $A=I$, $\beta'=1$, $b=(3,-1)$ for breakpoints $2,6$.
+Add tied magnitudes, zero columns, duplicate columns, wide matrices,
+zero targets, ridge coefficients equal to zero, sign changes/dropouts,
+and fitted intercepts. For random small problems compare many interior
+points and exact events with the existing \texttt{ELASTICNETRegressor},
+setting its fixed \texttt{beta} to $\beta'$ and its \texttt{gamma} to
+the queried $\gamma$, with matching intercept/scaling controls.
+Compare coefficients, original objective, Elastic Net KKT residual and
+numerical dual gap rather than iteration counts alone.
+
+Enumerate all signed supports for tiny $n$ as a second independent
+coverage reference. Check increasing/decreasing traversal, exact endpoints,
+high-tail targets, incomplete gaps, simultaneous events, exhausted versus
+inconclusive searches, cancellation and budget limits. Validate every
+accepted segment by samples and closed-regime constraints. Test that
+\texttt{FirstPositive} returns feasible progress and that
+\texttt{RegimeOptimal} reaches the first actual blocker or cap.
+
+For caches, compare cold and updated directions/segments, inspect reported
+factorization counts and measure representative workloads without timing
+assertions. For parallelism, compare deterministic outputs across worker
+counts; for fast selection compare primal correctness and coverage rather
+than requiring identical representation metadata. Exercise debug assertions
+for index maps, dimensions and factor ownership, without asserting exact
+floating-point equality or guaranteed successful escape.
+
+Documentation, residual checks and ordinary floating-point dual gaps do
+not establish rigorous certificates. Any later implementation should
+report its actual tested arithmetic and completeness limits, and preserve
+unresolved coverage rather than silently filling it with CCD point samples.
+\end{document}

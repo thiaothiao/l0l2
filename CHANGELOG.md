@@ -7,6 +7,22 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- `ElasticNetPath` for fixed-positive-betaPrime Elastic Net continuation in
+  gamma: serial fixed-anchor regime solves, simultaneous events, exhaustive
+  boundary fallback, optional worker-local batch search, active-factor reuse,
+  product/Gram execution and validated KKT/dual diagnostics. Adds target-only
+  fits, stored gamma queries, float/double Python bindings and CCD comparisons.
+
+- Mathematics and implementation-design reports for fixed-beta-prime Elastic
+  Net continuation in gamma, including signed regimes, both endpoint starts,
+  fixed-anchor LP/ratio searches, degeneracy handling and validation. These
+  reports accompany the implemented `ElasticNetPath` API.
+
+- Python production example with the four fixed-curvature full paths and
+  loss-versus-cardinality plots. Bands use native minimum/maximum loss bounds,
+  preserve missing-cardinality gaps and label partial coverage. Includes
+  headless export, point-relaxation comparisons and optional plotting tests.
+
 - Inner convex-relaxation continuation results now expose sorted relocation
   delta values, owned records grouped by delta, and exact-threshold relocation
   lookup. Records retain endpoint solutions, xi provenance, residuals and
