@@ -652,10 +652,20 @@ namespace l0l2::linearmodel::leastsquares
             const Scalar eventTolerance = m_Param.eventTolerance > 0
                                               ? m_Param.eventTolerance
                                               : m_Param.tolerance;
-            auto validate = [&](const Vector<Scalar> &value, Scalar threshold) {
+            const Scalar gramNorm = Q.norm(), correlationNorm = c.norm();
+            auto rawGradient = [&](const Vector<Scalar> &value) {
                 const Vector<Scalar> gradient = a.transpose() * (a * value - b);
+                return gradient;
+            };
+            auto validateWithGradient = [&](const Vector<Scalar> &value,
+                                            Scalar threshold,
+                                            const Vector<Scalar> &gradient) {
                 return optimality(Q, c, value, threshold, coefficients,
-                                  &gradient);
+                                  gramNorm, correlationNorm, &gradient);
+            };
+            auto validate = [&](const Vector<Scalar> &value, Scalar threshold) {
+                const Vector<Scalar> gradient = rawGradient(value);
+                return validateWithGradient(value, threshold, gradient);
             };
             const Scalar zeroDelta =
                 (c.cwiseAbs().array() / coefficients.a.array()).maxCoeff();
@@ -733,7 +743,9 @@ namespace l0l2::linearmodel::leastsquares
                 return s;
             };
             result.solution = solution(x, delta);
-            if (validate(x, delta) > stationarityTolerance * Scalar(100) ||
+            Vector<Scalar> anchorGradient = rawGradient(x);
+            if (validateWithGradient(x, delta, anchorGradient) >
+                    stationarityTolerance * Scalar(100) ||
                 validate(ridgeX, Scalar(0)) >
                     stationarityTolerance * Scalar(100))
             {
@@ -906,14 +918,29 @@ namespace l0l2::linearmodel::leastsquares
                     {
                         const Vector<Scalar> next = signs.cwiseProduct(trial.u);
                         for (Scalar t : {Scalar(0), Scalar(.5), Scalar(1)})
-                            if (validate((1 - t) * x + t * next,
-                                         delta - tau * t * trial.step) >
+                        {
+                            const Vector<Scalar> value = (1 - t) * x + t * next;
+                            const Vector<Scalar> *gradient = &anchorGradient;
+                            if (t == Scalar(.5))
+                            {
+                                trial.midpointGradient = rawGradient(value);
+                                gradient = &trial.midpointGradient;
+                            }
+                            else if (t == Scalar(1))
+                            {
+                                trial.endpointGradient = rawGradient(value);
+                                gradient = &trial.endpointGradient;
+                            }
+                            if (validateWithGradient(
+                                    value, delta - tau * t * trial.step,
+                                    *gradient) >
                                 stationarityTolerance * Scalar(100))
                             {
                                 trial.step = 0;
                                 trial.numericalFailure = true;
                                 break;
                             }
+                        }
                     }
                     return trial;
                 };
@@ -1151,17 +1178,33 @@ namespace l0l2::linearmodel::leastsquares
                             m_Param.tolerance * (1 + delta))
                             newDelta = target;
                         Scalar residual = 0;
+                        const Vector<Scalar> destinationGradient =
+                            rawGradient(cell.destination);
+                        Vector<Scalar> endpointGradient =
+                            rawGradient(cell.endpoint);
                         for (Scalar t : {Scalar(0), Scalar(0.5), Scalar(1)})
                         {
+                            const Vector<Scalar> connection =
+                                (1 - t) * x + t * cell.destination;
+                            const Vector<Scalar> continuation =
+                                (1 - t) * cell.destination + t * cell.endpoint;
+                            const Vector<Scalar> connectionGradient =
+                                t == 0   ? anchorGradient
+                                : t == 1 ? destinationGradient
+                                         : rawGradient(connection);
+                            const Vector<Scalar> continuationGradient =
+                                t == 0   ? destinationGradient
+                                : t == 1 ? endpointGradient
+                                         : rawGradient(continuation);
                             residual = std::max(
                                 residual,
-                                validate((1 - t) * x + t * cell.destination,
-                                         delta));
+                                validateWithGradient(connection, delta,
+                                                     connectionGradient));
                             residual = std::max(
-                                residual,
-                                validate((1 - t) * cell.destination +
-                                             t * cell.endpoint,
-                                         (1 - t) * delta + t * newDelta));
+                                residual, validateWithGradient(
+                                              continuation,
+                                              (1 - t) * delta + t * newDelta,
+                                              continuationGradient));
                         }
                         if (residual > stationarityTolerance * Scalar(100) ||
                             !cell.endpoint.allFinite())
@@ -1190,6 +1233,7 @@ namespace l0l2::linearmodel::leastsquares
                                        endpoint, residual});
                         result.solution = endpoint;
                         x = cell.endpoint;
+                        anchorGradient = std::move(endpointGradient);
                         delta = newDelta;
                         state = State{};
                         if (m_Param.progress == PathProgress::CertifiedFullCell)
@@ -1222,10 +1266,22 @@ namespace l0l2::linearmodel::leastsquares
                                              ? target
                                              : delta - tau * accepted.step;
                 Scalar residual = 0;
+                assert(
+                    accepted.midpointGradient.size() == n &&
+                    accepted.endpointGradient.size() == n &&
+                    "accepted segments must own their raw validation products");
                 for (Scalar t : {Scalar(0), Scalar(0.5), Scalar(1)})
+                {
+                    const Vector<Scalar> &gradient =
+                        t == 0            ? anchorGradient
+                        : t == Scalar(.5) ? accepted.midpointGradient
+                                          : accepted.endpointGradient;
                     residual = std::max(
-                        residual, validate((1 - t) * x + t * next,
-                                           (1 - t) * delta + t * nextDelta));
+                        residual,
+                        validateWithGradient((1 - t) * x + t * next,
+                                             (1 - t) * delta + t * nextDelta,
+                                             gradient));
+                }
                 if (!next.allFinite() ||
                     residual > stationarityTolerance * Scalar(100))
                 {
@@ -1236,6 +1292,7 @@ namespace l0l2::linearmodel::leastsquares
                 appendSegment({result.solution, end, residual});
                 result.solution = end;
                 x = std::move(next);
+                anchorGradient = std::move(accepted.endpointGradient);
                 delta = nextDelta;
                 old = regimes;
             }
@@ -1264,6 +1321,10 @@ namespace l0l2::linearmodel::leastsquares
             /** @brief Signed-coordinate coefficient magnitudes at the endpoint.
              */
             Vector<Scalar> u;
+            /** @brief Raw-operator midpoint gradient. */
+            Vector<Scalar> midpointGradient;
+            /** @brief Raw-operator endpoint gradient. */
+            Vector<Scalar> endpointGradient;
             /** @brief Frozen identities of zero-step blocking boundary
              * variables. */
             std::vector<Index> blockers;
@@ -1298,6 +1359,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param x Coefficients to validate.
          * @param delta Nonnegative BCR threshold.
          * @param coefficients Fixed model construction coefficients.
+         * @param gramNorm Frobenius norm of the fixed Gram matrix.
+         * @param correlationNorm Norm of the fixed design-target correlations.
          * @param originalGradient Optional gradient evaluated using the
          * original operator.
          * @return Maximum stationarity violation divided by problem scale.
@@ -1306,6 +1369,7 @@ namespace l0l2::linearmodel::leastsquares
         optimality(const Matrix<Scalar> &Q, const Vector<Scalar> &c,
                    const Vector<Scalar> &x, Scalar delta,
                    const PathCoefficients<Scalar> &coefficients,
+                   Scalar gramNorm, Scalar correlationNorm,
                    const Vector<Scalar> *originalGradient = nullptr) const
         {
             const Vector<Scalar> g = originalGradient
@@ -1328,7 +1392,7 @@ namespace l0l2::linearmodel::leastsquares
                                              Utils<Scalar>::sign(x[i])));
                 residual = std::max(residual, e);
             }
-            const Scalar scale = 1 + c.norm() + Q.norm() * x.norm() +
+            const Scalar scale = 1 + correlationNorm + gramNorm * x.norm() +
                                  m_Param.beta * (delta + x.norm());
             if (!g.allFinite() || !std::isfinite(scale) ||
                 !std::isfinite(residual))
@@ -1451,9 +1515,14 @@ namespace l0l2::linearmodel::leastsquares
                     inverse -= (k * inverse.row(i) / rho).eval();
                     ++out.updates;
                 }
+                // A full inverse residual is cubic. Audit periodically; every
+                // direction actually used below receives a quadratic residual
+                // check, independently of this audit and segment validation.
                 if (reused &&
-                    (S * inverse - Matrix<Scalar>::Identity(n, n)).norm() >
-                        tol * Scalar(50) * (1 + S.norm() * inverse.norm()))
+                    (!inverse.allFinite() ||
+                     (state.updates % 8 == 7 &&
+                      (S * inverse - Matrix<Scalar>::Identity(n, n)).norm() >
+                          tol * Scalar(50) * (1 + S.norm() * inverse.norm()))))
                     reused = false;
             }
             Eigen::FullPivLU<Matrix<Scalar>> lu;
@@ -1504,6 +1573,25 @@ namespace l0l2::linearmodel::leastsquares
                 // actual dictionary before extending it over a long interval.
                 const Vector<Scalar> directionResidual = S * v + a;
                 v -= inverse * directionResidual;
+                const Scalar directionScale =
+                    1 + a.norm() + S.norm() * v.norm();
+                if (!v.allFinite() || !std::isfinite(directionScale) ||
+                    (S * v + a).norm() > tol * Scalar(50) * directionScale)
+                {
+                    state = State{};
+                    if (reused)
+                    {
+                        // Retry this same fixed-anchor assignment once with
+                        // no cached inverse. A cold failure cannot recurse.
+                        auto retry = evaluate(C, c, anchor, delta, tau, bound,
+                                              r, state, coefficients, token);
+                        retry.updates += out.updates;
+                        retry.factorizations += out.factorizations;
+                        return retry;
+                    }
+                    out.numericalFailure = true;
+                    return out;
+                }
             }
             Vector<Scalar> w = D.cwiseProduct(-tau * ell - v);
             Scalar step = bound;

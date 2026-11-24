@@ -75,8 +75,12 @@ at the original anchor, even if the endpoint LP has multiple solutions.
 single ratio-test pivot satisfies both stopping policies.
 
 Nonsingular dictionaries reuse an inverse through guarded column updates,
-with residual checks and refactorization after at most 32 assignment
-evaluations. The zero endpoint uses local diagonal solves; full-support
+with a full inverse residual audit every eight cached assignment evaluations
+and refactorization after at most 32 assignment evaluations. Every computed
+direction is checked against the current dictionary after residual correction.
+A failed cached direction is retried with a fresh factorization; failure of
+the fresh direction is reported as a numerical failure.
+The zero endpoint uses local diagonal solves; full-support
 ridge initialization reuses its LDLT factorization for the signed dictionary.
 Matrices are compared when signs, representations, or anchors
 change, so stale signed dictionaries are never reused unchanged. Exhaustive
@@ -97,6 +101,14 @@ describe the entire affine segment; these checks also detect numerical
 drift. `optimalityResidual` reports the maximum of these checks. This is a
 stationarity residual, not a Fenchel duality gap; the inherited
 `Solution::dualityGap` field is not computed by this solver.
+Raw-operator gradients at the start, midpoint and end are computed independently
+and reused when validating the accepted candidate. Each worker owns its
+candidate gradients; the accepted endpoint gradient becomes the next anchor's
+gradient. Constant Gram and correlation norms are computed once per fit.
+The [frozen regression snapshots](../../../tests/snapshots/README.md) cover
+path geometry, queries and stopping statuses in both precisions. The
+[profiling protocol](../../../tools/bcrnew_benchmark.md) compares a frozen
+pre-change header against the current implementation without production timers.
 
 `ExhaustedSearch` means all assignments were tested without a positive
 step under the configured numerical rank and feasibility tolerances.

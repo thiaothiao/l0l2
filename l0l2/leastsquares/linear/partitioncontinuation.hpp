@@ -1030,7 +1030,8 @@ namespace l0l2::linearmodel::leastsquares
                 cache.regimes.resize(p.workers);
                 const Vector<Scalar> c = localData.transpose() * localTargets;
                 const Index n = localData.cols();
-                auto lift = [&](const Vector<Scalar> &value, Scalar delta) {
+                auto lift = [&](const Vector<Scalar> &value, Scalar delta,
+                                bool computeGradient = true) {
                     Solution<Scalar> point;
                     if (reduction)
                         point = reduction->reconstruct(problem, value);
@@ -1043,16 +1044,46 @@ namespace l0l2::linearmodel::leastsquares
                         point.intercept = problem.intercept(point.x);
                     }
                     point.delta = delta;
-                    point.grad = problem.data.transpose() *
-                                 (problem.data * point.x - problem.targets);
+                    if (computeGradient)
+                        point.grad = problem.data.transpose() *
+                                     (problem.data * point.x - problem.targets);
                     return point;
                 };
+                // Validation and segment storage visit the same endpoints and
+                // midpoints. Keep a small exact-key cache inside this fit,
+                // after worker joins: model, partition and target are fixed.
+                // Never retain this evidence in a cross-node workspace.
+                struct EvaluatedPoint
+                {
+                    Vector<Scalar> value;
+                    Scalar delta;
+                    CurvatureEvaluation<Scalar> evaluation;
+                };
+                std::vector<EvaluatedPoint> evaluations;
+                evaluations.reserve(8);
+                std::size_t nextEvaluation = 0;
                 auto evidence = [&](const Vector<Scalar> &value, Scalar delta) {
-                    return evaluateCurvature(
+                    for (const auto &entry : evaluations)
+                        if (entry.delta == delta &&
+                            (entry.value.array() == value.array()).all())
+                            return entry.evaluation;
+                    // evaluateCurvature independently computes its raw loss
+                    // gradient; a gradient in the lifted point is unused.
+                    auto evaluation = evaluateCurvature(
                         data, targets, out.path.coefficients,
-                        lift(value, delta), p.beta, Scalar(0), p.withIntercept,
+                        lift(value, delta, false), p.beta, Scalar(0),
+                        p.withIntercept,
                         Scalar(64) * std::numeric_limits<Scalar>::epsilon(),
                         out.states);
+                    EvaluatedPoint entry{value, delta, evaluation};
+                    if (evaluations.size() < 8)
+                        evaluations.push_back(std::move(entry));
+                    else
+                    {
+                        evaluations[nextEvaluation] = std::move(entry);
+                        nextEvaluation = (nextEvaluation + 1) % 8;
+                    }
+                    return evaluation;
                 };
                 auto valid = [&](const Vector<Scalar> &value, Scalar delta) {
                     if (!value.allFinite() || !std::isfinite(delta) ||

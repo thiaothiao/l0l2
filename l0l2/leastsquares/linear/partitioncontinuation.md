@@ -227,3 +227,20 @@ sign changes, analytic/flat endpoints, CCD gaps, relocation, worker selection,
 resume/child identities and exhaustive support bounds. Supported arithmetic
 is float/double; rigorous certificates and sparse/matrix-free regime solvers
 are not supplied.
+
+Partition continuation shares BCRNEW curve types and controls, but uses its own
+partition-regime advance kernel. Its factorization and diagonal-update guards
+are separate from unpartitioned BCRNEW's inverse cache.
+
+Each fit keeps at most eight recently computed curvature evaluations, keyed by
+exact local coefficients and delta. Validation and segment storage can reuse
+the same endpoint or midpoint evidence. The model, partition, centering and
+target remain fixed during this fit; the evidence cache is discarded before
+another fit, child correction or resume. It is never retained in a node
+workspace or shared by search workers. All existing KKT and gap checks remain
+in place, and numerical dual estimates remain uncertified.
+Evidence evaluation computes its own raw gradient, so the temporary lifted
+point omits that unused gradient; stored/public points retain their gradients.
+See the [partition snapshots](../../../tests/snapshots/README.md) and
+[partition benchmark](../../../tools/bcrnew_benchmark.md) for regression
+coverage and measurements.

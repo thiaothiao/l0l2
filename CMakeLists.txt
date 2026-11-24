@@ -87,6 +87,14 @@ if(BUILD_TESTING)
     add_test(NAME weightedbcr COMMAND weightedbcr_tests)
     add_executable(bcrnew_tests tests/bcrnew.cpp)
     add_test(NAME bcrnew COMMAND bcrnew_tests)
+    add_executable(bcrnew_snapshot_tests tests/bcrnew_snapshots.cpp)
+    target_compile_definitions(bcrnew_snapshot_tests PRIVATE
+        L0L2_SNAPSHOT_FILE="${PROJECT_SOURCE_DIR}/tests/snapshots/bcrnew.txt")
+    add_test(NAME bcrnew_snapshots COMMAND bcrnew_snapshot_tests)
+    add_executable(bcrnew_partition_snapshot_tests tests/bcrnew_partition_snapshots.cpp)
+    target_compile_definitions(bcrnew_partition_snapshot_tests PRIVATE
+        L0L2_PARTITION_SNAPSHOT_FILE="${PROJECT_SOURCE_DIR}/tests/snapshots/bcrnew_partitions.txt")
+    add_test(NAME bcrnew_partition_snapshots COMMAND bcrnew_partition_snapshot_tests)
     add_executable(ksi_tests tests/ksi.cpp)
     add_test(NAME ksi COMMAND ksi_tests)
     add_executable(curvature_tests tests/curvature.cpp)
@@ -139,6 +147,8 @@ if(BUILD_TESTING)
     list(APPEND L0L2_TEST_TARGETS elasticnet_path_tests)
     list(APPEND L0L2_TEST_TARGETS l2regressor_tests)
     list(APPEND L0L2_TEST_TARGETS spectral_tests)
+    list(APPEND L0L2_TEST_TARGETS bcrnew_snapshot_tests)
+    list(APPEND L0L2_TEST_TARGETS bcrnew_partition_snapshot_tests)
     list(APPEND L0L2_TEST_TARGETS otrcontinuation_tests)
     list(APPEND L0L2_TEST_TARGETS curvaturegeometry_tests)
     if(L0L2_BUILD_CARDINALITY)
@@ -237,7 +247,9 @@ if(DOXYGEN_FOUND)
         technicalreports/solver-performance.md
         tools/spca_benchmark.md
         tools/regression_benchmark.md
+        tools/bcrnew_benchmark.md
         tests/radial_q.md
+        tests/snapshots/README.md
         docs/solvers.md
         CHANGELOG.md
         COMMENT "Generate library and binding API documentation with strict coverage checks")

@@ -7,6 +7,22 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Coordinate-partition continuation snapshots cover all three-coordinate
+  assignments, root-fixed and node-refined curvature, both precisions and
+  traversal/execution modes, repeated node bounds and parallel support trees.
+  Partition paths reuse exact point evidence within each fit and avoid an
+  unused gradient computation, preserving validation and certificate scope.
+  Portable curve and fresh-evidence checks supplement strict MSVC snapshots;
+  the standalone benchmark normalizes source paths for Ninja generators.
+
+- Frozen BCRNEW regression snapshots for both precisions, including path
+  geometry, queries, stopping statuses, weighted models and partition paths;
+  a standalone benchmark compares frozen and current numerical headers.
+
+- BCRNEW continuation reuses independently computed validation gradients and
+  constant normalization norms. Cached inverses receive periodic full audits
+  and every direction is checked, with fresh-factorization recovery.
+
 - C++ `cardinality_path` example computes and compares exact full global paths
   across 16 CCD/continuation configurations, covering four curvature families
   with fixed-root and node-refined geometry, plus an exact-only reference.
