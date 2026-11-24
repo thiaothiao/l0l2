@@ -232,6 +232,7 @@ if(DOXYGEN_FOUND)
         l0l2
         python
         examples/simu.hpp
+        examples/cardinality/README.md
         examples/production/python.md
         technicalreports/solver-performance.md
         tools/spca_benchmark.md

@@ -27,6 +27,10 @@ boundary assignments are documented alongside the solver headers. See also
 the [performance notes](../technicalreports/solver-performance.md) and
 [changelog](../CHANGELOG.md).
 
+The [cardinality example](../examples/cardinality/README.md) computes the full
+global rho path with all four fixed/refined curvature families and both CCD
+and continuation proposals, comparing every run with an exact-only reference.
+
 Fixed convex-relaxation continuation results support
 the [Python production plotting example](../examples/production/python.md),
 showing raw and ridge-regularized loss error segments against cardinality, including an

@@ -78,6 +78,13 @@ Cancellation is cooperative between point nodes; all in-flight quanta are joined
 before returning. `Partial`, `Cancelled`, `Failure`, and `RecordingFailure` remain
 distinct from successful value completion.
 
+## Full global path example
+
+The [full global path example](../../../examples/cardinality/README.md) compares
+16 CCD/continuation proposal configurations: baseline beta, maximal projected,
+maximal ridge and uniform-active projected curvature, each with fixed root or
+node-refined geometry. All runs are checked against an exact-only value path.
+
 ## Merged coverage view
 
 `result.mergedSegments()` returns an owned postprocessed view of consecutive

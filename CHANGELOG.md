@@ -7,6 +7,10 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- C++ `cardinality_path` example computes and compares exact full global paths
+  across 16 CCD/continuation configurations, covering four curvature families
+  with fixed-root and node-refined geometry, plus an exact-only reference.
+
 - A second Python production plot for least-squares loss plus beta*||x||^2,
   with extrema computed across affine cardinality slices, including interior
   minima, open endpoint limits and unpenalized intercepts.
