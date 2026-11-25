@@ -994,28 +994,30 @@ namespace l0l2::linearmodel::leastsquares
                     out.path.status = Native::Status::Cancelled;
                     return out;
                 }
-                Matrix<Scalar> localData;
-                Vector<Scalar> localTargets, kappa;
-                const BBReducedNode<Scalar> *reduction = nullptr;
-                if (options_.execution == PartitionExecution::EliminateSelected)
+
+                const auto executionIsEliminatedSelection =
+                    (options_.execution ==
+                     PartitionExecution::EliminateSelected);
+                const BBReducedNode<Scalar> *reduction =
+                    executionIsEliminatedSelection ? &reduce() : nullptr;
+                const Matrix<Scalar> &localData =
+                    executionIsEliminatedSelection ? reduction->data : allowed;
+                const Vector<Scalar> &localTargets =
+                    executionIsEliminatedSelection ? reduction->targets
+                                                   : problem.targets;
+                out.localToOriginal = executionIsEliminatedSelection
+                                          ? reduction->free
+                                          : partition.allowed;
+                Vector<Scalar> &kappa = allowedKappa;
+                if (executionIsEliminatedSelection)
                 {
-                    reduction = &reduce();
-                    out.localToOriginal = reduction->free;
-                    localData = reduction->data;
-                    localTargets = reduction->targets;
                     kappa.resize(localData.cols());
                     for (Index j = 0; j < kappa.size(); ++j)
                         kappa[j] =
                             out.sourceKappa[out.localToOriginal[std::size_t(
                                 j)]];
                 }
-                else
-                {
-                    out.localToOriginal = partition.allowed;
-                    localData = std::move(allowed);
-                    localTargets = problem.targets;
-                    kappa = std::move(allowedKappa);
-                }
+
                 const auto coefficients = assembleKappaCoefficients(
                     localData, localTargets, kappa, p.beta, validation);
                 const auto advanceIdentity =
