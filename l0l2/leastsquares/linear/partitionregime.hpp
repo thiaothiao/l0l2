@@ -6,6 +6,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <stdexcept>
 #include <stop_token>
@@ -36,6 +37,11 @@ namespace l0l2::linearmodel::leastsquares
      */
     template <std::floating_point Scalar> struct PartitionRegimeBuilder
     {
+        /** @brief Worker-local products for one fixed transformed design.
+         * @details Reset before changing the design. Only the latest active
+         * set is retained; overlapping columns survive active-set changes.
+         */
+        using Workspace = detail::GramColumns<Scalar>;
         /** @brief Build a closed regime without a complete feature Hessian.
          * @param data Fixed transformed or allowed design.
          * @param c Fixed design-response correlation.
@@ -49,6 +55,24 @@ namespace l0l2::linearmodel::leastsquares
         build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
               const PathCoefficients<Scalar> &coefficients, Scalar beta,
               const std::vector<int> &key) const
+        {
+            Workspace workspace;
+            return build(data, c, coefficients, beta, key, workspace);
+        }
+
+        /** @brief Assemble a regime reusing products of a fixed design.
+         * @param data Fixed transformed or allowed design.
+         * @param c Fixed design-response correlation.
+         * @param coefficients Fixed canonical coefficients.
+         * @param beta Original ridge coefficient.
+         * @param key Local five-regime labels and unrestricted coordinates.
+         * @param workspace Worker-local cache; reset when data changes.
+         * @return Closed stationarity system and regime inequalities.
+         */
+        PartitionRegimeSystem<Scalar>
+        build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
+              const PathCoefficients<Scalar> &coefficients, Scalar beta,
+              const std::vector<int> &key, Workspace &workspace) const
         {
             const Index n = data.cols();
             detail::validateRidgeBeta(beta);
@@ -73,18 +97,20 @@ namespace l0l2::linearmodel::leastsquares
                     out.active.push_back(i);
             }
             const Index k = Index(out.active.size());
-            Matrix<Scalar> columns(data.rows(), k);
             std::vector<Index> reverse(std::size_t(n), -1);
             out.correlation.resize(k);
             out.linear = Vector<Scalar>::Zero(k);
             for (Index j = 0; j < k; ++j)
             {
                 const Index i = out.active[std::size_t(j)];
-                columns.col(j) = data.col(i);
                 reverse[std::size_t(i)] = j;
                 out.correlation[j] = c[i];
             }
-            out.matrix.noalias() = columns.transpose() * columns;
+            const auto &products = workspace.update(data, out.active);
+            out.matrix.resize(k, k);
+            for (Index j = 0; j < k; ++j)
+                for (Index i = 0; i < k; ++i)
+                    out.matrix(i, j) = products(out.active[std::size_t(i)], j);
             out.matrix.diagonal().array() += beta;
             std::vector<Vector<Scalar>> rows;
             std::vector<Scalar> delta, upper;
@@ -105,7 +131,7 @@ namespace l0l2::linearmodel::leastsquares
                         "unrepresentable positive threshold");
                 if (!key[i])
                 {
-                    Vector<Scalar> row = columns.transpose() * data.col(i);
+                    Vector<Scalar> row = products.row(i).transpose();
                     add(row, -a, c[i], i);
                     add(-row, -a, -c[i], i);
                 }

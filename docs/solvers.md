@@ -3,6 +3,10 @@
 The generated API includes the supported least-squares solvers, SPCA
 relaxations, shared numerical routines, and Python registration helpers.
 Use the Classes and Files indexes for individual types, parameters, and methods.
+The BCRNEW path offers `Param::avoidGram` for raw-design gradients, cached
+active Gram columns and a blocked exact Gram Frobenius norm; partition
+continuation reuses active products within each worker. Dense regime systems and model-dependent
+curvature preparation remain; see the respective solver guides for limits.
 Python names use `f` and `d` suffixes for float and double precision.
 
 | Family | C++ entry points | Header or guide |

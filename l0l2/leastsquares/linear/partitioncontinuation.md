@@ -174,6 +174,13 @@ compatible excluded children. Regime caches include transformed data,
 curvature, maps and partition; changed geometry invalidates them.
 `avoidGram` defaults to true and uses sample-space endpoint solves, domain
 checks and selected reduction.
+Within each fit, every search worker also caches `A^T A_J` for its latest
+active set. Retained columns survive active-set changes; changing only regime
+labels reuses both active and zero-coordinate constraint products. These
+caches are scoped to the fixed transformed design of that fit, so selected
+elimination, refinement and subsequent node fits cannot reuse stale products.
+Storage is proportional to local coordinates times active coordinates per
+worker; it can still be quadratic when all coordinates are active.
 Ridge seeds with excessive stationarity residuals are refined through the
 existing CCD correction policy before anchors are fixed, including at small
 beta in float precision.

@@ -1198,6 +1198,23 @@ namespace l0l2::linearmodel::leastsquares
                 Advance advance{strategies_};
                 auto &workerStates = cache.regimes;
                 auto &workspace = workerStates.front();
+                // Fit-local caches cannot outlive the transformed node design.
+                std::vector<typename PartitionRegimeBuilder<Scalar>::Workspace>
+                    assembly(p.workers);
+                auto build = [&](const Builder &builder,
+                                 const std::vector<int> &key,
+                                 std::size_t worker) {
+                    if constexpr (requires {
+                                      builder.build(localData, c, coefficients,
+                                                    p.beta, key,
+                                                    assembly[worker]);
+                                  })
+                        return builder.build(localData, c, coefficients, p.beta,
+                                             key, assembly[worker]);
+                    else
+                        return builder.build(localData, c, coefficients, p.beta,
+                                             key);
+                };
                 auto append = [&](const Vector<Scalar> &begin, Scalar first,
                                   const Vector<Scalar> &end, Scalar last,
                                   const std::vector<int> &key,
@@ -1357,10 +1374,8 @@ namespace l0l2::linearmodel::leastsquares
                                 inconclusive = true;
                         };
                     auto test = [&](const std::vector<int> &key) {
-                        auto result = advance.advance(
-                            builder_.build(localData, c, coefficients, p.beta,
-                                           key),
-                            request, workspace);
+                        auto result = advance.advance(build(builder_, key, 0),
+                                                      request, workspace);
                         record(result);
                         if (positive(result))
                         {
@@ -1445,10 +1460,8 @@ namespace l0l2::linearmodel::leastsquares
                                 Advance workerAdvance{strategies_};
                                 Builder workerBuilder = builder_;
                                 auto result = workerAdvance.advance(
-                                    workerBuilder.build(localData, c,
-                                                        coefficients, p.beta,
-                                                        batch[i]),
-                                    request, workerStates[i]);
+                                    build(workerBuilder, batch[i], i), request,
+                                    workerStates[i]);
                                 if (positive(result))
                                 {
                                     std::size_t expected = batch.size();
@@ -1517,9 +1530,7 @@ namespace l0l2::linearmodel::leastsquares
                                     Builder workerBuilder = builder_;
                                     Search workerSearch = search_;
                                     auto result = workerSearch.cell(
-                                        workerBuilder.build(localData, c,
-                                                            coefficients,
-                                                            p.beta, batch[i]),
+                                        build(workerBuilder, batch[i], i),
                                         request, strategies_.regimeSolver);
                                     if (result.step > 0 &&
                                         delta + Scalar(direction) *

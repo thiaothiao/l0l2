@@ -7,6 +7,16 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- BCRNEW's opt-in `avoidGram` backend computes its Gram Frobenius normalization
+  in bounded blocks without
+  retaining the Gram, uses raw-design gradients and applies signs during
+  regime assembly. Ridge endpoints use the smaller sample/feature system.
+  BCRNEW and partition continuation cache overlapping active Gram columns
+  per worker. Dense regime solves, model-dependent curvature preparation and
+  exhaustive canonical relocation retain their existing dense requirements.
+  The default preserves legacy arithmetic; product curves are checked against
+  the unchanged frozen snapshots despite possible different subdivisions.
+
 - Coordinate-partition continuation snapshots cover all three-coordinate
   assignments, root-fixed and node-refined curvature, both precisions and
   traversal/execution modes, repeated node bounds and parallel support trees.

@@ -105,6 +105,23 @@ Raw-operator gradients at the start, midpoint and end are computed independently
 and reused when validating the accepted candidate. Each worker owns its
 candidate gradients; the accepted endpoint gradient becomes the next anchor's
 gradient. Constant Gram and correlation norms are computed once per fit.
+With `Param::avoidGram=true`, the Gram Frobenius norm is accumulated in blocks
+on the smaller of feature and sample space, using `||A^T A||_F = ||A A^T||_F`; this preserves the
+normalization without retaining a complete Gram. With `r=min(m,n)`, work is
+`O(m*n*r)`. Each explicit product block uses at most `32*r` scalars,
+in addition to Eigen's multiplication buffers. It is not a stochastic norm
+estimate; avoiding storage does not remove the cost of all
+pairwise inner products on the smaller side.
+In this mode, normal traversal computes gradients through the raw design and
+caches only the Gram columns needed by the current regime. Coordinate signs are applied
+while assembling the dictionary, without a complete signed Gram copy.
+Ridge endpoints factor the smaller feature- or sample-space system.
+Model-specific curvature preparation can still form a dense Gram, and
+exhaustive relocation materializes one for the existing canonical-cell backend.
+The option defaults to false to preserve legacy boundary arithmetic and its
+strict regression snapshots. The legacy backend reuses its existing Gram for
+the norm. Product arithmetic can subdivide an equivalent path differently;
+both backends are compared against the frozen curves at endpoints and midpoints.
 The [frozen regression snapshots](../../../tests/snapshots/README.md) cover
 path geometry, queries and stopping statuses in both precisions. The
 [profiling protocol](../../../tools/bcrnew_benchmark.md) compares a frozen
@@ -116,6 +133,6 @@ It does not assert that every BCR anchor admits positive escape, or certify
 exact-arithmetic impossibility. Detected simplex cycling/nonfinite
 arithmetic or failed segment validation returns `NumericalFailure`.
 `SegmentLimit` is separate from exhaustion. Exhaustive search is exponential
-in boundary size. Dense Gram storage, LU preprocessing, and the singular
-tableau target small to medium dense problems; no scalability guarantee is
+in boundary size. Dense dictionaries and inverse caches, LU preprocessing,
+and the singular tableau target small to medium dense problems; no scalability guarantee is
 claimed for large degenerate boundaries.

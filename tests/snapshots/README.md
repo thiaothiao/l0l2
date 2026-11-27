@@ -25,6 +25,12 @@ float and 1e-8 for double. These snapshot comparison tolerances do not alter
 solver tolerances or replace independent KKT, Fenchel-gap, CCD and path tests.
 Nonfinite fields, missing records and extra records fail.
 
+The default dense backend retains these strict checks. The opt-in `avoidGram`
+backend is additionally compared against the same unchanged baseline with the
+bidirectional curve comparator: every endpoint and midpoint, terminal point,
+fixed query, status and availability must agree at the existing tolerances.
+Equivalent subdivisions may differ after changing multiplication order.
+
 ```sh
 cmake --build build --config Release --target bcrnew_snapshot_tests --parallel 2
 ctest --test-dir build -C Release -R '^bcrnew_snapshots$' --output-on-failure

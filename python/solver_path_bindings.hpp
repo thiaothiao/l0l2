@@ -119,6 +119,7 @@ namespace l0l2::python
         param.def_readwrite("eventTolerance", &Param::eventTolerance);
         param.def_readwrite("progressTolerance", &Param::progressTolerance);
         param.def_readwrite("reuseDictionary", &Param::reuseDictionary);
+        param.def_readwrite("avoidGram", &Param::avoidGram);
         param
             .def_property(
                 "stopping",

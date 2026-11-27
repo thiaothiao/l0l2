@@ -4,6 +4,8 @@
 #pragma once
 #include <atomic>
 #include <cassert>
+#include <l0l2/leastsquares/gramfree.hpp>
+#include <l0l2/leastsquares/l2regressor/solver.hpp>
 #include <l0l2/leastsquares/linear/pathcardinality.hpp>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
@@ -118,6 +120,10 @@ namespace l0l2::linearmodel::leastsquares
                    ///< tolerance.
             bool reuseDictionary = true; ///< Enable guarded inverse updates;
                                          ///< false forces cold assembly/solves.
+            /** @brief Use raw products and cached active Gram columns during
+             * traversal. Dense models and exhaustive relocation may still
+             * assemble Grams; false preserves legacy boundary arithmetic. */
+            bool avoidGram = false;
         };
         /** @brief Owned endpoints defining one affine solution segment. */
         struct Segment
@@ -134,10 +140,11 @@ namespace l0l2::linearmodel::leastsquares
             Scalar xiBegin = 0; ///< Canonical ridge-to-zero xi start.
             Scalar xiEnd = 0;   ///< Canonical ridge-to-zero xi end.
             std::optional<CurvatureEvaluation<Scalar>>
-                beginEvaluation; ///< Start objectives and numerical gap
-                                 ///< estimates.
+                beginEvaluation{}; ///< Start objectives and numerical gap
+                                   ///< estimates.
             std::optional<CurvatureEvaluation<Scalar>>
-                endEvaluation; ///< End objectives and numerical gap estimates.
+                endEvaluation{}; ///< End objectives and numerical gap
+                                 ///< estimates.
             // Linear interpolation between the two owned endpoints.
         };
         /** @brief Owned accepted relocation with its source and xi provenance.
@@ -593,9 +600,16 @@ namespace l0l2::linearmodel::leastsquares
                 a.rowwise() -= data.colwise().mean();
                 b.array() -= targets.mean();
             }
-            const Matrix<Scalar> Q = a.transpose() * a;
             const Vector<Scalar> c = a.transpose() * b;
-            if (!Q.allFinite() || !c.allFinite())
+            std::optional<Matrix<Scalar>> gram;
+            if (!m_Param.avoidGram)
+            {
+                gram.emplace(a.transpose() * a);
+                if (!gram->allFinite())
+                    throw std::overflow_error(
+                        "BCRNEW normal equations overflow");
+            }
+            if (!c.allFinite())
                 throw std::overflow_error("BCRNEW normal equations overflow");
             const Index n = c.size();
             const auto coefficients = m_Model.coefficients(a, b, m_Param.beta);
@@ -619,16 +633,18 @@ namespace l0l2::linearmodel::leastsquares
                 result.dataIdentity = coefficients.dataIdentity;
                 if (m_Param.delta == 0)
                 {
-                    Matrix<Scalar> H = Q;
-                    H.diagonal().array() += m_Param.beta + m_Param.extraRidge;
-                    Vector<Scalar> x = H.ldlt().solve(c);
+                    Vector<Scalar> x =
+                        detail::fitDirectRidge<Scalar, true>(
+                            a, b, m_Param.beta + m_Param.extraRidge,
+                            a.rows() < a.cols())
+                            .x;
                     if (!x.allFinite())
                     {
                         result.status = Status::NumericalFailure;
                         return result;
                     }
-                    result.solution =
-                        Solution<Scalar>(0, x, Vector<Scalar>(Q * x - c));
+                    result.solution = Solution<Scalar>(
+                        0, x, Vector<Scalar>(a.transpose() * (a * x - b)));
                     if (m_Param.withIntercept)
                         result.solution.intercept = (targets - data * x).mean();
                     result.evaluation = evaluateCurvature(
@@ -652,16 +668,24 @@ namespace l0l2::linearmodel::leastsquares
             const Scalar eventTolerance = m_Param.eventTolerance > 0
                                               ? m_Param.eventTolerance
                                               : m_Param.tolerance;
-            const Scalar gramNorm = Q.norm(), correlationNorm = c.norm();
+            const Scalar gramNorm =
+                gram ? gram->norm() : detail::gramFrobeniusNorm(a);
+            const Scalar correlationNorm = c.norm();
             auto rawGradient = [&](const Vector<Scalar> &value) {
                 const Vector<Scalar> gradient = a.transpose() * (a * value - b);
                 return gradient;
             };
+            auto normalGradient =
+                [&](const Vector<Scalar> &value) -> Vector<Scalar> {
+                if (gram)
+                    return *gram * value - c;
+                return rawGradient(value);
+            };
             auto validateWithGradient = [&](const Vector<Scalar> &value,
                                             Scalar threshold,
                                             const Vector<Scalar> &gradient) {
-                return optimality(Q, c, value, threshold, coefficients,
-                                  gramNorm, correlationNorm, &gradient);
+                return optimality(value, threshold, coefficients, gramNorm,
+                                  correlationNorm, gradient);
             };
             auto validate = [&](const Vector<Scalar> &value, Scalar threshold) {
                 const Vector<Scalar> gradient = rawGradient(value);
@@ -698,8 +722,17 @@ namespace l0l2::linearmodel::leastsquares
             // Cache both endpoint plateaus even for target or partial paths.
             if (zeroDelta > 0)
             {
-                Matrix<Scalar> ridge = Q;
+                const bool samples = m_Param.avoidGram && a.rows() < n;
+                Matrix<Scalar> ridge;
+                if (samples)
+                    ridge.noalias() = a * a.transpose();
+                else if (gram)
+                    ridge = *gram;
+                else
+                    ridge.noalias() = a.transpose() * a;
                 ridge.diagonal().array() += m_Param.beta + m_Param.extraRidge;
+                if (!ridge.allFinite())
+                    throw std::overflow_error("BCRNEW ridge system overflow");
                 Eigen::LDLT<Matrix<Scalar>> factor(ridge);
                 ++result.factorizations;
                 if (factor.info() != Eigen::Success)
@@ -707,7 +740,10 @@ namespace l0l2::linearmodel::leastsquares
                     result.status = Status::NumericalFailure;
                     return result;
                 }
-                ridgeX = factor.solve(c);
+                if (samples)
+                    ridgeX = a.transpose() * factor.solve(b);
+                else
+                    ridgeX = factor.solve(c);
                 if (!ridgeX.allFinite())
                 {
                     result.status = Status::NumericalFailure;
@@ -715,7 +751,8 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 // A full-support ridge lift uses the same signed factorization.
                 // Proper subsets are rebuilt, never extracted from an inverse.
-                if (tau == -1 && (ridgeX.array() != Scalar(0)).all())
+                if (!samples && tau == -1 &&
+                    (ridgeX.array() != Scalar(0)).all())
                 {
                     const Vector<Scalar> signs = ridgeX.unaryExpr(
                         [](Scalar v) { return Utils<Scalar>::sign(v); });
@@ -737,7 +774,7 @@ namespace l0l2::linearmodel::leastsquares
                 delta = ridgeDelta;
             }
             auto solution = [&](const Vector<Scalar> &v, Scalar d) {
-                Solution<Scalar> s(d, v, Vector<Scalar>(Q * v - c));
+                Solution<Scalar> s(d, v, normalGradient(v));
                 if (m_Param.withIntercept)
                     s.intercept = (targets - data * v).mean();
                 return s;
@@ -856,7 +893,7 @@ namespace l0l2::linearmodel::leastsquares
                     result.status = Status::SegmentLimit;
                     break;
                 }
-                const Vector<Scalar> g = Q * x - c;
+                const Vector<Scalar> g = normalGradient(x);
                 Vector<Scalar> signs(n);
                 std::vector<int> regimes(n);
                 std::vector<Index> boundary;
@@ -888,7 +925,20 @@ namespace l0l2::linearmodel::leastsquares
                         regimes[i] =
                             std::abs(g[i]) / coefficients.a[i] <= eps ? 7 : 6;
                 }
-                Matrix<Scalar> C = signs.asDiagonal() * Q * signs.asDiagonal();
+                Vector<Scalar> signedGramAnchor = Vector<Scalar>::Zero(n);
+                std::optional<Matrix<Scalar>> signedGram;
+                if (gram)
+                    signedGram.emplace(signs.asDiagonal() * *gram *
+                                       signs.asDiagonal());
+                else
+                {
+                    // Near-zero sign selection need not agree with sign(x).
+                    // Match D*Q*D*abs(x), the unchanged regime anchor.
+                    const Vector<Scalar> signedAnchor =
+                        signs.cwiseProduct(x.cwiseAbs());
+                    signedGramAnchor = signs.cwiseProduct(
+                        Vector<Scalar>(a.transpose() * (a * signedAnchor)));
+                }
                 const Vector<Scalar> ct = signs.cwiseProduct(c);
                 const Scalar bound = tau * (delta - target);
                 std::set<std::vector<int>> visited;
@@ -911,8 +961,9 @@ namespace l0l2::linearmodel::leastsquares
                 auto test = [&](const std::vector<int> &r, State &local,
                                 std::stop_token token = {}) {
                     auto trial = evaluate(
-                        C, ct, x.cwiseAbs(), delta, tau, bound, r, local,
-                        coefficients,
+                        a, signs, signedGramAnchor,
+                        signedGram ? &*signedGram : nullptr, ct, x.cwiseAbs(),
+                        delta, tau, bound, r, local, coefficients,
                         token.stop_possible() ? token : m_Param.cancellation);
                     if (trial.step > 0)
                     {
@@ -1155,6 +1206,9 @@ namespace l0l2::linearmodel::leastsquares
                     m_Param.progress != PathProgress::Fast)
                 {
                     CanonicalPathSearch<Scalar> search;
+                    // Exhaustive relocation still uses the dense cell backend.
+                    const Matrix<Scalar> Q =
+                        gram ? *gram : Matrix<Scalar>(a.transpose() * a);
                     auto cell = search.search(
                         Q, c, coefficients, m_Param.beta, m_Param.extraRidge,
                         delta, tau, bound, m_Strategies.regimeSolver,
@@ -1311,6 +1365,8 @@ namespace l0l2::linearmodel::leastsquares
             Matrix<Scalar> inverse;
             /** @brief Evaluations since the last full factorization. */
             unsigned updates = 0;
+            /** @brief Unsigned active Gram columns for the fixed fit design. */
+            detail::GramColumns<Scalar> columns;
         };
         /** @brief One assignment's candidate endpoint and pre-pivot blockers.
          */
@@ -1354,27 +1410,21 @@ namespace l0l2::linearmodel::leastsquares
         }
 
         /** @brief Compute normalized BCR stationarity violation.
-         * @param Q Gram matrix.
-         * @param c Design-target correlations.
          * @param x Coefficients to validate.
          * @param delta Nonnegative BCR threshold.
          * @param coefficients Fixed model construction coefficients.
          * @param gramNorm Frobenius norm of the fixed Gram matrix.
          * @param correlationNorm Norm of the fixed design-target correlations.
-         * @param originalGradient Optional gradient evaluated using the
-         * original operator.
+         * @param originalGradient Gradient evaluated using the original
+         * operator.
          * @return Maximum stationarity violation divided by problem scale.
          */
-        Scalar
-        optimality(const Matrix<Scalar> &Q, const Vector<Scalar> &c,
-                   const Vector<Scalar> &x, Scalar delta,
-                   const PathCoefficients<Scalar> &coefficients,
-                   Scalar gramNorm, Scalar correlationNorm,
-                   const Vector<Scalar> *originalGradient = nullptr) const
+        Scalar optimality(const Vector<Scalar> &x, Scalar delta,
+                          const PathCoefficients<Scalar> &coefficients,
+                          Scalar gramNorm, Scalar correlationNorm,
+                          const Vector<Scalar> &originalGradient) const
         {
-            const Vector<Scalar> g = originalGradient
-                                         ? *originalGradient
-                                         : Vector<Scalar>(Q * x - c);
+            const auto &g = originalGradient;
             Scalar residual = 0;
             for (Index i = 0; i < x.size(); ++i)
             {
@@ -1401,7 +1451,11 @@ namespace l0l2::linearmodel::leastsquares
         }
 
         /** @brief Solve one regime LP while preserving the input anchor.
-         * @param C Signed Gram matrix.
+         * @param data Centered or original design.
+         * @param signs Coordinate signs at the fixed anchor.
+         * @param signedGramAnchor Signed Gram product at the fixed anchor.
+         * @param signedGram Optional legacy signed Gram for unchanged
+         * arithmetic.
          * @param c Signed target correlations.
          * @param anchor Immutable coefficient magnitudes at the anchor.
          * @param delta Anchor threshold.
@@ -1415,12 +1469,14 @@ namespace l0l2::linearmodel::leastsquares
          * @return Feasible candidate, blockers or explicit numerical failure
          * information.
          */
-        Candidate evaluate(const Matrix<Scalar> &C, const Vector<Scalar> &c,
-                           const Vector<Scalar> &anchor, Scalar delta, int tau,
-                           Scalar bound, const std::vector<int> &r,
-                           State &state,
-                           const PathCoefficients<Scalar> &coefficients,
-                           std::stop_token token) const
+        Candidate
+        evaluate(const Matrix<Scalar> &data, const Vector<Scalar> &signs,
+                 const Vector<Scalar> &signedGramAnchor,
+                 const Matrix<Scalar> *signedGram, const Vector<Scalar> &c,
+                 const Vector<Scalar> &anchor, Scalar delta, int tau,
+                 Scalar bound, const std::vector<int> &r, State &state,
+                 const PathCoefficients<Scalar> &coefficients,
+                 std::stop_token token) const
         {
             if (token.stop_requested())
             {
@@ -1430,7 +1486,8 @@ namespace l0l2::linearmodel::leastsquares
             }
             const Index n = c.size();
             Matrix<Scalar> S = Matrix<Scalar>::Zero(n, n);
-            assert(C.rows() == n && C.cols() == n && anchor.size() == n &&
+            assert(data.cols() == n && signs.size() == n &&
+                   signedGramAnchor.size() == n && anchor.size() == n &&
                    "regime solve must preserve anchor dimensions");
             assert(static_cast<Index>(r.size()) == n &&
                    coefficients.a.size() == n && coefficients.q.size() == n &&
@@ -1438,6 +1495,14 @@ namespace l0l2::linearmodel::leastsquares
                    "regime data must cover every coordinate");
             assert((tau == -1 || tau == 1) &&
                    "continuation direction must be signed unit traversal");
+            std::vector<Index> active;
+            for (Index i = 0; i < n; ++i)
+                if (r[i] <= 4)
+                    active.push_back(i);
+            if (!signedGram)
+                state.columns.update(data, active);
+            const auto &products = state.columns.products;
+            Index column = 0;
             Vector<Scalar> a = Vector<Scalar>::Zero(n), p = anchor, D(n), q(n),
                            rhs = c, ell = Vector<Scalar>::Ones(n);
             for (Index i = 0; i < n; ++i)
@@ -1446,7 +1511,11 @@ namespace l0l2::linearmodel::leastsquares
                 D[i] = r[i] <= 1 ? -1 : 1;
                 if (r[i] <= 4)
                 {
-                    S.col(i) = C.col(i);
+                    if (signedGram)
+                        S.col(i) = signedGram->col(i);
+                    else
+                        S.col(i) = signs.cwiseProduct(products.col(column++)) *
+                                   signs[i];
                     ell[i] = coefficients.h[i];
                     if (r[i] <= 1)
                         S(i, i) += m_Param.beta + m_Param.extraRidge;
@@ -1461,9 +1530,12 @@ namespace l0l2::linearmodel::leastsquares
                 {
                     S(i, i) =
                         r[i] == 7 ? -2 * coefficients.a[i] : coefficients.a[i];
-                    p[i] = r[i] == 7 ? delta / 2
-                                     : (c[i] - C.row(i).dot(anchor)) /
-                                           coefficients.a[i];
+                    p[i] = r[i] == 7
+                               ? delta / 2
+                               : (c[i] - (signedGram
+                                              ? signedGram->row(i).dot(anchor)
+                                              : signedGramAnchor[i])) /
+                                     coefficients.a[i];
                     if (r[i] == 7)
                     {
                         a[i] = -tau * coefficients.a[i];
@@ -1583,8 +1655,10 @@ namespace l0l2::linearmodel::leastsquares
                     {
                         // Retry this same fixed-anchor assignment once with
                         // no cached inverse. A cold failure cannot recurse.
-                        auto retry = evaluate(C, c, anchor, delta, tau, bound,
-                                              r, state, coefficients, token);
+                        auto retry =
+                            evaluate(data, signs, signedGramAnchor, signedGram,
+                                     c, anchor, delta, tau, bound, r, state,
+                                     coefficients, token);
                         retry.updates += out.updates;
                         retry.factorizations += out.factorizations;
                         return retry;

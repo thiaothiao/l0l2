@@ -9,10 +9,87 @@
 #include <concepts>
 #include <l0l2/leastsquares/utils.hpp>
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace l0l2::linearmodel::leastsquares::detail
 {
+    /** @brief Worker-owned Gram columns for one immutable design.
+     * @details Reset this cache before changing the design. Only the latest
+     * active set is retained, with overlapping columns reused.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar> struct GramColumns
+    {
+        std::vector<Index> active; ///< Cached original column indices.
+        Matrix<Scalar> products;   ///< Design transpose times active columns.
+
+        /** @brief Update the active set without recomputing retained columns.
+         * @param data Fixed design for this cache's lifetime.
+         * @param indices Valid distinct active column indices.
+         * @return Cached Gram columns in the requested order.
+         */
+        const Matrix<Scalar> &update(const Matrix<Scalar> &data,
+                                     const std::vector<Index> &indices)
+        {
+            const Index n = data.cols();
+            if (active != indices || products.rows() != n)
+            {
+                Matrix<Scalar> next(n, Index(indices.size()));
+                for (Index j = 0; j < Index(indices.size()); ++j)
+                {
+                    const Index i = indices[std::size_t(j)];
+                    const auto found =
+                        std::find(active.begin(), active.end(), i);
+                    if (products.rows() == n && found != active.end())
+                        next.col(j) =
+                            products.col(Index(found - active.begin()));
+                    else
+                        next.col(j).noalias() = data.transpose() * data.col(i);
+                }
+                active = indices;
+                products = std::move(next);
+            }
+            return products;
+        }
+    };
+
+    /** @brief Compute the exact Gram Frobenius norm in bounded blocks.
+     * @details Uses ||A^T A||_F = ||A A^T||_F on the smaller side.
+     * Arithmetic remains quadratic in that dimension; workspace is linear
+     * in it, with at most 32 product columns. No complete Gram is retained.
+     * @param data Finite design, including empty or rank-deficient designs.
+     * @return Frobenius norm of the feature Gram, up to roundoff.
+     * @tparam Scalar Floating-point type.
+     */
+    template <std::floating_point Scalar>
+    Scalar gramFrobeniusNorm(const Matrix<Scalar> &data)
+    {
+        const bool samples = data.rows() < data.cols();
+        const Index size = std::min(data.rows(), data.cols());
+        if (!size)
+            return Scalar(0);
+        // Rank at most one: the Gram Frobenius norm is ||A||_F squared.
+        if (size == 1)
+            return data.squaredNorm();
+        // Even small problems are split, so no complete Gram is materialized.
+        const Index width = std::min(Index(32), size / 2);
+        Scalar norm = 0;
+        Matrix<Scalar> block;
+        for (Index first = 0; first < size; first += width)
+        {
+            const Index count = std::min(width, size - first);
+            if (samples)
+                block.noalias() =
+                    data * data.middleRows(first, count).transpose();
+            else
+                block.noalias() =
+                    data.transpose() * data.middleCols(first, count);
+            norm = std::hypot(norm, block.stableNorm());
+        }
+        return norm;
+    }
+
     /** @brief Numerical sample-space PSD evidence, never an exact certificate.
      * @tparam Scalar Floating-point type.
      */

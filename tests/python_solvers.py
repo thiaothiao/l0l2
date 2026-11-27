@@ -183,6 +183,7 @@ for suffix in ("f", "d"):
     checks += 9
 
     path_options = cls("PathOptions")(beta=beta)
+    assert path_options.avoidGram is False
     path_options.tolerance = tolerance
     path_options.relocation = lm.PathRelocation.Exhaustive
     path_options.stopping = lm.PathStoppingMode.FirstPositive
@@ -218,6 +219,11 @@ for suffix in ("f", "d"):
     path_options.workers = 2
     path_options.selection = lm.PathSelection.Fast
     assert cls("BCRNEW")(path_options).fit(A, b).status == lm.PathStatus.Complete
+    path_options.avoidGram = True
+    product_path = cls("BCRNEW")(path_options).fit(A, b)
+    assert product_path.status == lm.PathStatus.Complete
+    assert np.all(np.isfinite(product_path.solutionAt(0).x))
+    path_options.avoidGram = False
     cancellation = lm.CancellationSource()
     path_options.cancellation = cancellation.token()
     assert cancellation.requestStop()
@@ -225,7 +231,7 @@ for suffix in ("f", "d"):
     path_options.cancellation = lm.CancellationToken()
     unsupported = cls("OTRKSI")(np.zeros(3, dtype=dtype), path_options).solveAt(A, b, delta)
     assert unsupported.status == lm.PathStatus.UnsupportedBoundaryPath
-    checks += 3
+    checks += 4
 
     builder = cls("DenseOTRPolytopeBuilder")()
     built = builder.build(A, beta=1)

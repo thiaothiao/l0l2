@@ -117,98 +117,110 @@ void comparePaths(const Matrix<double> &a, const Vector<double> &b,
                           Strategy::SequentialFromL2Solution})
         for (auto mode : {Solver::StoppingMode::FirstPositive,
                           Solver::StoppingMode::RegimeOptimal})
-            for (unsigned workers : {1u, 3u})
-                for (auto selection : {Solver::Selection::Deterministic,
-                                       Solver::Selection::Fast})
-                {
-                    Solver::Param p;
-                    p.beta = beta;
-                    p.withIntercept = intercept;
-                    p.strategy = strategy;
-                    p.stopping = mode;
-                    p.workers = workers;
-                    p.selection = selection;
-                    p.blockingAcceleration = false;
-                    p.tolerance = 1e-10;
-                    const auto path = Solver(p).fit(a, b);
-                    require(path.status == Solver::Status::Complete,
-                            "CCD comparison path incomplete");
-                    for (const auto &segment : path.segments)
-                        for (double t : {0.0, 0.5, 1.0})
-                        {
-                            Solution<double> s(
-                                (1 - t) * segment.begin.delta +
-                                    t * segment.end.delta,
-                                Vector<double>((1 - t) * segment.begin.x +
-                                               t * segment.end.x));
-                            s.intercept = (1 - t) * segment.begin.intercept +
-                                          t * segment.end.intercept;
-                            const auto lookup = path.solutionAt(s.delta);
-                            require(lookup.has_value(),
+            for (bool avoidGram : {false, true})
+                for (unsigned workers : {1u, 3u})
+                    for (auto selection : {Solver::Selection::Deterministic,
+                                           Solver::Selection::Fast})
+                    {
+                        Solver::Param p;
+                        p.avoidGram = avoidGram;
+                        p.beta = beta;
+                        p.withIntercept = intercept;
+                        p.strategy = strategy;
+                        p.stopping = mode;
+                        p.workers = workers;
+                        p.selection = selection;
+                        p.blockingAcceleration = false;
+                        p.tolerance = 1e-10;
+                        const auto path = Solver(p).fit(a, b);
+                        require(path.status == Solver::Status::Complete,
+                                "CCD comparison path incomplete");
+                        for (const auto &segment : path.segments)
+                            for (double t : {0.0, 0.5, 1.0})
+                            {
+                                Solution<double> s(
+                                    (1 - t) * segment.begin.delta +
+                                        t * segment.end.delta,
+                                    Vector<double>((1 - t) * segment.begin.x +
+                                                   t * segment.end.x));
+                                s.intercept =
+                                    (1 - t) * segment.begin.intercept +
+                                    t * segment.end.intercept;
+                                const auto lookup = path.solutionAt(s.delta);
+                                require(
+                                    lookup.has_value(),
                                     "path lookup missing covered threshold");
-                            require(lookup->delta == s.delta &&
-                                        (lookup->x - s.x).norm() <
-                                            1e-12 * (1 + s.x.norm()),
-                                    "path lookup interpolation");
-                            require(std::abs(lookup->intercept - s.intercept) <
+                                require(lookup->delta == s.delta &&
+                                            (lookup->x - s.x).norm() <
+                                                1e-12 * (1 + s.x.norm()),
+                                        "path lookup interpolation");
+                                require(
+                                    std::abs(lookup->intercept - s.intercept) <
                                         1e-12 * (1 + std::abs(s.intercept)),
                                     "path lookup intercept");
-                            const Vector<double> expectedGradient =
-                                a.transpose() *
-                                (a * lookup->x +
-                                 Vector<double>::Constant(b.size(),
-                                                          lookup->intercept) -
-                                 b);
-                            require((lookup->grad - expectedGradient).norm() <
+                                const Vector<double> expectedGradient =
+                                    a.transpose() *
+                                    (a * lookup->x +
+                                     Vector<double>::Constant(
+                                         b.size(), lookup->intercept) -
+                                     b);
+                                require(
+                                    (lookup->grad - expectedGradient).norm() <
                                         1e-10 * (1 + expectedGradient.norm()),
                                     "path lookup gradient");
+                                compareSolution(a, b, *lookup, beta, intercept,
+                                                unique);
+                                compareSolution(a, b, s, beta, intercept,
+                                                unique);
+                            }
+                        for (double delta :
+                             {0.0, 0.5 * path.ridgePlateau->delta,
+                              path.ridgePlateau->delta, delta0, 2 * delta0 + 1})
+                        {
+                            const auto plateau = path.solutionAt(delta);
+                            require(plateau && plateau->delta == delta,
+                                    "endpoint plateau threshold metadata");
+                            compareSolution(a, b, *plateau, beta, intercept,
+                                            unique);
+                        }
+                        // Query thresholds independently of segment locations,
+                        // then compare lookup with fresh target fits and all
+                        // three CCD initialization strategies, including both
+                        // plateaus.
+                        for (double fraction :
+                             {0.0, 0.13, 0.37, 0.61, 0.89, 1.0, 1.5})
+                        {
+                            const double delta = fraction * delta0;
+                            const auto lookup = path.solutionAt(delta);
+                            require(
+                                lookup && lookup->delta == delta,
+                                "threshold-grid lookup missing or wrong delta");
                             compareSolution(a, b, *lookup, beta, intercept,
                                             unique);
-                            compareSolution(a, b, s, beta, intercept, unique);
-                        }
-                    for (double delta :
-                         {0.0, 0.5 * path.ridgePlateau->delta,
-                          path.ridgePlateau->delta, delta0, 2 * delta0 + 1})
-                    {
-                        const auto plateau = path.solutionAt(delta);
-                        require(plateau && plateau->delta == delta,
-                                "endpoint plateau threshold metadata");
-                        compareSolution(a, b, *plateau, beta, intercept,
-                                        unique);
-                    }
-                    // Query thresholds independently of segment locations, then
-                    // compare lookup with fresh target fits and all three CCD
-                    // initialization strategies, including both plateaus.
-                    for (double fraction :
-                         {0.0, 0.13, 0.37, 0.61, 0.89, 1.0, 1.5})
-                    {
-                        const double delta = fraction * delta0;
-                        const auto lookup = path.solutionAt(delta);
-                        require(lookup && lookup->delta == delta,
-                                "threshold-grid lookup missing or wrong delta");
-                        compareSolution(a, b, *lookup, beta, intercept, unique);
-                        p.delta = delta;
-                        const auto target = Solver(p).fit(a, b);
-                        require(target.status == Solver::Status::Complete,
-                                "CCD comparison target incomplete");
-                        compareSolution(a, b, target.solution, beta, intercept,
-                                        unique);
-                        const auto [lookupObjective, lookupGap] =
-                            objectiveAndGap(a, b, *lookup, beta, intercept);
-                        const auto [targetObjective, targetGap] =
-                            objectiveAndGap(a, b, target.solution, beta,
-                                            intercept);
-                        require(std::abs(lookupObjective - targetObjective) <
+                            p.delta = delta;
+                            const auto target = Solver(p).fit(a, b);
+                            require(target.status == Solver::Status::Complete,
+                                    "CCD comparison target incomplete");
+                            compareSolution(a, b, target.solution, beta,
+                                            intercept, unique);
+                            const auto [lookupObjective, lookupGap] =
+                                objectiveAndGap(a, b, *lookup, beta, intercept);
+                            const auto [targetObjective, targetGap] =
+                                objectiveAndGap(a, b, target.solution, beta,
+                                                intercept);
+                            require(
+                                std::abs(lookupObjective - targetObjective) <
                                     1e-8 * (1 + std::abs(targetObjective)),
                                 "lookup/fresh-target objective mismatch");
-                        require(lookupGap < 1e-8 && targetGap < 1e-8,
-                                "lookup/fresh-target gap mismatch");
-                        if (unique)
-                            require((lookup->x - target.solution.x).norm() <
+                            require(lookupGap < 1e-8 && targetGap < 1e-8,
+                                    "lookup/fresh-target gap mismatch");
+                            if (unique)
+                                require(
+                                    (lookup->x - target.solution.x).norm() <
                                         1e-7 * (1 + target.solution.x.norm()),
                                     "lookup/fresh-target coefficient mismatch");
+                        }
                     }
-                }
 }
 void check(const Matrix<double> &a, const Vector<double> &b)
 {
@@ -344,6 +356,26 @@ int main()
 {
     try
     {
+        Solver::Param positional{1,
+                                 -1,
+                                 1e-10,
+                                 Strategy::SequentialFromZeroSolution,
+                                 Solver::StoppingMode::RegimeOptimal,
+                                 Solver::Selection::Deterministic,
+                                 1,
+                                 10000,
+                                 false,
+                                 false,
+                                 0,
+                                 PathRelocation::Disabled,
+                                 PathProgress::Hybrid,
+                                 1000000,
+                                 100000,
+                                 100000,
+                                 1,
+                                 {}};
+        require(!positional.blockingAcceleration && !positional.avoidGram,
+                "new controls changed legacy positional parameters");
         checkSmallBetaContinuation<float>();
         checkSmallBetaContinuation<double>();
         checkDiabetesContinuation();

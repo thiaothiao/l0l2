@@ -1,5 +1,6 @@
 #include "../examples/simu.hpp"
 #include "snapshots/bcrnew_helpers.hpp"
+#include "snapshots/partition_comparison.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -19,7 +20,7 @@ namespace
     using bcrnew_snapshot::compare;
     using bcrnew_snapshot::Records;
 
-    template <class S> void fixtures(Records &out)
+    template <class S> void fixtures(Records &out, bool avoidGram = false)
     {
         using Path = ls::BCRNEW<S>;
         using Matrix = l0l2::Matrix<S>;
@@ -32,6 +33,7 @@ namespace
         Vector b(6);
         b << 4, -1, 3, 2, 0, 1;
         typename Path::Param p;
+        p.avoidGram = avoidGram;
         p.tolerance = std::is_same_v<S, float> ? S(2e-5) : S(1e-10);
         p.relocation = ls::PathRelocation::Exhaustive;
         for (bool ridge : {false, true})
@@ -54,6 +56,7 @@ namespace
                        Path(p).fit(a, Vector::Zero(6)));
             using Weighted = ls::BCRNEW<S, ls::WBCRKSIQModel<S>>;
             typename Weighted::Param w;
+            w.avoidGram = avoidGram;
             w.beta = p.beta;
             w.strategy = p.strategy;
             w.tolerance = p.tolerance;
@@ -64,6 +67,7 @@ namespace
                     .fit(a, b));
             using Canonical = ls::BCRNEW<S, ls::OTRKappaModel<S>>;
             typename Canonical::Param k;
+            k.avoidGram = avoidGram;
             k.strategy = p.strategy;
             k.tolerance = p.tolerance;
             k.relocation = p.relocation;
@@ -85,6 +89,7 @@ namespace
         capture<S>(out, precision + "cancelled", Path(p).fit(a, b));
         using Canonical = ls::BCRNEW<S, ls::OTRKappaModel<S>>;
         typename Canonical::Param k;
+        k.avoidGram = avoidGram;
         k.tolerance = p.tolerance;
         capture<S>(
             out, precision + "unsupported",
@@ -132,6 +137,11 @@ try
             "usage: bcrnew_snapshot_tests [--write FILE]");
     std::ifstream expected(L0L2_SNAPSHOT_FILE);
     compare(records, expected);
+    Records productRecords;
+    fixtures<float>(productRecords, true);
+    fixtures<double>(productRecords, true);
+    std::ifstream productReference(L0L2_SNAPSHOT_FILE);
+    bcrnew_snapshot::comparePartitionCurves(productRecords, productReference);
     // Check that the gate catches a changed coefficient, without rewriting
     // either the captured baseline or the actual solver result.
     auto corrupted = records;
@@ -149,6 +159,21 @@ try
     }
     if (!rejected)
         throw std::runtime_error("snapshot gate ignored a changed coefficient");
+    productRecords.at(1).values.at(2) += .1;
+    std::ifstream corruptProductReference(L0L2_SNAPSHOT_FILE);
+    rejected = false;
+    try
+    {
+        bcrnew_snapshot::comparePartitionCurves(productRecords,
+                                                corruptProductReference);
+    }
+    catch (const std::runtime_error &)
+    {
+        rejected = true;
+    }
+    if (!rejected)
+        throw std::runtime_error(
+            "product curve gate ignored a changed coefficient");
     std::cout << "BCRNEW snapshot records passed: " << records.size() << '\n';
 }
 catch (const std::exception &error)

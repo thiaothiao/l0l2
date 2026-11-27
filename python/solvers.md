@@ -293,6 +293,13 @@ dictionary reuse. Cooperative cancellation uses `CancellationSource.token()`
 assigned to `options.cancellation`; `requestStop()` can be called while the
 native solve runs without the GIL.
 
+`PathOptionsf/d.avoidGram = True` enables raw-design products, active Gram-column
+caching and a blocked Frobenius norm, with smaller-space ridge endpoints.
+It defaults to `False` to preserve legacy boundary arithmetic. Model-specific
+curvature preparation, dense regime dictionaries and exhaustive relocation
+retain their documented dense requirements. Equivalent paths can have different
+segment subdivisions between the two arithmetic modes.
+
 `PathResult` retains segments, the canonical xi curve, plateau endpoints,
 coverage flags, actual coefficients/weights and work counters. `solutionAt`
 returns `None` for an uncomputed interval or ambiguous relocation; it does not
