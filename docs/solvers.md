@@ -1,5 +1,11 @@
 # Solver API and documentation
 
+BCRNEW and partition continuation offer the opt-in
+`extendFirstPositive` path control: a scalar search extends the physical ray
+under general model optimality, independently of its initial regime labels,
+without forming a Gram matrix. The control defaults to false and applies
+only to first-positive advancement.
+
 The generated API includes the supported least-squares solvers, SPCA
 relaxations, shared numerical routines, and Python registration helpers.
 Use the Classes and Files indexes for individual types, parameters, and methods.

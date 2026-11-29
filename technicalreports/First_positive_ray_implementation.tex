@@ -1,0 +1,144 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{First-positive continuation: extension using general optimality\\Implementation plan, revised}
+\author{Homotopy BCR project}
+\date{29 November 2026}
+\begin{document}
+\maketitle
+\section{Scope and correction}
+This proposal supersedes the earlier fixed-regime ray extension plan.
+Use the regime LP solely to obtain a positive witness and physical direction.
+The extension constraints come from full model optimality after substituting
+$x(t)=x_0+tv$, $\delta(t)=\delta_0+\sigma t$. Do not extrapolate native
+dictionary slack variables or keep their original regime bounds as extension
+constraints. The companion mathematical report supplies the formulas.
+The initial implementation is now available behind the default-off control
+\texttt{extendFirstPositive}, shared by native path parameters and partition
+\texttt{options.path}, and exposed for both Python scalar precisions.
+
+\section{Current integration points}
+In \texttt{bcrnew.hpp}, \texttt{BCRNEW::evaluate} has an existing
+nonsingular ratio test and a singular regime LP with
+\texttt{StoppingMode::FirstPositive}. In \texttt{partitionregime.hpp},
+\texttt{advance} on \texttt{PartitionRegimeAdvance} similarly has nonsingular
+advancement and a singular LP controlled by \texttt{firstPositive}.
+Its tiny-progress positive witness can trigger a retry without early stopping.
+\texttt{partitioncontinuation.hpp} orchestrates transformed partition models,
+recovery, acceptance and path storage.
+
+Implement the general extension where a validated physical witness and
+fixed-model information are both available. Prefer orchestration-level
+integration over making the generic partition LP backend depend on raw data
+and model adapters. The initial regime remains useful for LP diagnostics;
+it ceases to be the authority for the extended segment's constraints.
+
+\section{Algorithm and implementation notes}
+The shared kernel is \texttt{detail::extendOptimalityRay} in
+\texttt{pathray.hpp}. It resolves at most three events per coordinate and
+intersects connected coordinate prefixes. This is equivalent to a global
+event scan because full optimality is a conjunction of coordinate conditions.
+The implementation extends an already validated witness. The existing
+partition tiny-progress retry runs before this extension. Initial traversal
+labels are retained as provenance; they do not constrain the extended ray.
+
+\begin{enumerate}
+\item Preserve the immutable anchor and original witness. Require finite,
+representable positive parameter distance and a validated initial segment.
+Use $\sigma=-\tau$ in native BCRNEW and the existing request direction in
+partition continuation. Respect the target cap and $\delta\ge0$.
+\item Recover the physical coefficient displacement, applying native signs
+and regime decoding. For a partition use the fixed explicit/reduced map,
+selected recovery and excluded zeros. Do not extrapolate a dictionary
+component representing a zero-coordinate dual variable as a coefficient.
+\item Compute the full smooth half-gradient at the anchor and its directional
+slope using $A^\top(Ax_0-b)+\lambda x_0$ and
+$A^\top(Av)+\lambda v$. Reuse valid existing products. Use actual fixed
+model coefficients, including extra ridge, and consistent intercept centering.
+No Gram matrix or Gram norm is needed for this step.
+\item Build sorted events from coefficient-zero and positive/negative threshold
+roots, the parameter cap and the witness. Treat zero denominators, persistent
+ties and simultaneous roots explicitly. Keep the initial witness interval
+validated; do not infer feasibility from the witness point alone.
+\item On each successive open event interval determine the cases from the
+physical ray, not stored LP labels. Assemble scalar affine equations and
+inequalities from full optimality. Test equality constants and slopes over
+the entire interval; solve the scalar inequality bounds analytically.
+Check the shared event point with the general optimality evaluator.
+\item Continue only over the connected feasible prefix. Stop at the first
+failure or cap. A later feasible point must not bridge a failed interval.
+Keep the direction fixed: choosing a new slope would be ordinary continuation,
+not extension of this ray.
+\item Validate the candidate with existing raw endpoint and midpoint residuals,
+plus interval-wise affine checks. On extension failure retain the original
+validated witness when permitted by the existing acceptance contract; never
+hide an invalid witness. Preserve cancellation and failure diagnostics.
+\end{enumerate}
+
+\section{Numerical controls and ownership}
+Use precision- and scale-aware tests on root denominators, equality slopes,
+slack rates and parameter motion. Small positive rates can block long steps;
+do not discard them solely using an absolute tolerance. Bound error growth
+over the proposed interval, guard nonfinite ratios and use cap comparisons
+when a ratio would overflow. Near-coincident events require conservative
+validation of the intervening interval, not silent deletion of constraints.
+A sample point selects a case but is not an interval optimality proof.
+
+Keep all workspaces worker-local and caches tied to the same data, model,
+partition and anchor. Cancellation must be checked during event construction,
+sorting boundaries and interval traversal. Count actual LP pivots and retries;
+scalar processing consumes no simplex pivots. Determine tiny-progress fallback
+from the accepted extended progress, retaining the existing fallback when
+extension is unavailable or insufficient. Do not let this optimization bypass
+search budgets or fixed-anchor semantics.
+
+\section{Results and path representation}
+Keep LP status \texttt{Positive} for a first-positive seed. Maximizing the
+ray under general KKT does not make the original regime LP optimal. Report
+ray length, cap hit, crossed events and failure diagnostics separately if
+needed; any names or controls remain proposed APIs. No certificate of global
+sparse optimality follows from this procedure.
+
+Stored partition \texttt{regimes} records the initial traversal assignment
+as provenance. Queries and validation use physical endpoints and the full
+model; subsequent advancement selects compatible labels again. A zero-dual
+orientation crossing need not change the physical zero/small/large cases or
+the value polynomial, as the companion report's concrete example shows.
+No new event metadata is required for these orientation changes. A future
+model admitting genuine physical case crossings with different polynomial
+restrictions would require splitting stored value segments or retaining
+appropriate event metadata. Preserve selected/intercept recovery, relocation
+and branch-and-bound contracts. The new aggregate control is appended and
+exposed consistently for both Python scalar precisions.
+\section{Cost and regression plan}
+For dense $A\in\mathbb R^{m\times n}$, the directional gradient products
+cost $O(mn)$. Each coordinate has at most three isolated case events;
+sorting its constant-size event list and resolving its scalar conditions
+cost $O(1)$. Intersecting coordinate prefixes therefore costs $O(n)$ after
+the raw products, using $O(n)$ vectors and constant-size event scratch.
+There is no new full Gram, Gram Frobenius norm, factorization or simplex
+tableau. The caller independently validates the extended endpoint and midpoint.
+Freeze first-positive outputs before runtime changes. Test float/double,
+both orientations, native Gram/product modes, singular and nonsingular cases,
+partition explicit/reduced execution, selected zero crossings, excluded
+coordinates, zero curvature and intercepts. Include an initial valid witness,
+a threshold where full KKT forbids continuation, persistent threshold ties,
+simultaneous roots, zero-coordinate dual blockers, a later feasible endpoint
+separated by invalid points in a synthetic piecewise test, cap termination,
+near-zero denominators, large extension error and cancellation.
+
+Compare every accepted interval against independent full-model optimality
+and, for admissible small problems, coordinate descent. Compare the connected
+prefix against an independent enumerated scalar reference. Verify that an
+LP label is never used to classify the ray after its validity ends. Do not
+assume a strict extension exists: the companion report explains the slope
+restrictions on crossing. Any claimed improvement fixture must first show
+a valid original positive witness and general-KKT continuation beyond its
+original regime bounds. Measure total time, event count, raw validations,
+LP pivots and failures before making acceleration claims. Numerical builds
+and regression runs are required when runtime code is implemented; these
+reports alone require document validation.
+\end{document}

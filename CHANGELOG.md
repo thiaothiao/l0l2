@@ -7,6 +7,11 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Optional `extendFirstPositive` control for native and partition continuation,
+  exposed in float/double Python path options. It extends validated physical
+  rays using general model optimality, resolves scalar case intervals without
+  forming a Gram matrix, and preserves the default behavior and LP statuses.
+
 - BCRNEW's opt-in `avoidGram` backend computes its Gram Frobenius normalization
   in bounded blocks without
   retaining the Gram, uses raw-design gradients and applies signs during

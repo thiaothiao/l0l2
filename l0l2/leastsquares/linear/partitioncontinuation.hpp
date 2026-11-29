@@ -237,7 +237,9 @@ namespace l0l2::linearmodel::leastsquares
             ///< Chosen geometry on original-order undecided coordinates.
             std::vector<Index> localToOriginal; ///< Numerical variable map.
             std::vector<std::vector<int>>
-                regimes; ///< Traversal labels; 5 is unrestricted.
+                regimes; ///< Initial traversal labels; 5 is unrestricted.
+                         ///< Extended rays use general optimality and may
+                         ///< leave these initial labels.
             std::vector<ValuePolynomial>
                 values; ///< Traversal value polynomials.
             std::vector<Interval>
@@ -1606,7 +1608,7 @@ namespace l0l2::linearmodel::leastsquares
                         out.status = PartitionPathStatus::NumericalFailure;
                         break;
                     }
-                    const Scalar nextDelta =
+                    Scalar nextDelta =
                         chosen.step == request.bound
                             ? target
                             : delta + Scalar(direction) * chosen.step;
@@ -1619,6 +1621,38 @@ namespace l0l2::linearmodel::leastsquares
                     {
                         out.status = PartitionPathStatus::NumericalFailure;
                         break;
+                    }
+                    if (p.extendFirstPositive && request.firstPositive)
+                    {
+                        const Scalar extended = detail::extendOptimalityRay(
+                            localData, localTargets, coefficients, p.beta,
+                            destination, chosen.endpoint, delta, direction,
+                            chosen.step, request.bound, kktTol, p.cancellation);
+                        if (p.cancellation.stop_requested())
+                        {
+                            out.status = PartitionPathStatus::Cancelled;
+                            break;
+                        }
+                        if (extended > chosen.step)
+                        {
+                            const Vector<Scalar> endpoint =
+                                destination +
+                                extended * ((chosen.endpoint - destination) /
+                                            chosen.step);
+                            const Scalar threshold =
+                                extended == request.bound
+                                    ? target
+                                    : delta + Scalar(direction) * extended;
+                            if (valid(endpoint, threshold) &&
+                                valid(Vector<Scalar>((destination + endpoint) /
+                                                     2),
+                                      (delta + threshold) / 2))
+                            {
+                                chosen.endpoint = endpoint;
+                                chosen.step = extended;
+                                nextDelta = threshold;
+                            }
+                        }
                     }
                     if ((destination - x).norm() >
                         tol * Scalar(10) * (1 + x.norm()))

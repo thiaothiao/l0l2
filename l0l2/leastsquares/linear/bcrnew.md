@@ -1,5 +1,16 @@
 # BCRNEW continuation
 
+`Param::extendFirstPositive` defaults to `false`. With `FirstPositive`, set it
+to `true` to extend each validated physical witness along its fixed direction
+using the full model optimality conditions. The scalar search resolves
+zero/small/large cases along the ray and retains only its connected feasible
+prefix, rather than retaining the originating regime LP's bounds. It uses raw
+design products without a new Gram matrix. Endpoint and midpoint validation
+remain enabled; a failed extension retains the validated original witness.
+`RegimeOptimal` is unchanged. Ray extension does not promote a `Positive` LP
+status to `Optimal` or provide a global sparse optimality certificate. A longer
+step is not guaranteed, especially for transverse threshold events.
+
 Stored inner results expose [`relocationDeltas()`, `relocationsByDelta()` and
 `relocationsAt(delta)`](pathrelocations.md) for accepted fixed-delta segments,
 including owned endpoints, xi provenance and numerical diagnostics.

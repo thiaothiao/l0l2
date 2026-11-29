@@ -184,6 +184,7 @@ for suffix in ("f", "d"):
 
     path_options = cls("PathOptions")(beta=beta)
     assert path_options.avoidGram is False
+    assert path_options.extendFirstPositive is False
     path_options.tolerance = tolerance
     path_options.relocation = lm.PathRelocation.Exhaustive
     path_options.stopping = lm.PathStoppingMode.FirstPositive
@@ -220,10 +221,31 @@ for suffix in ("f", "d"):
     path_options.selection = lm.PathSelection.Fast
     assert cls("BCRNEW")(path_options).fit(A, b).status == lm.PathStatus.Complete
     path_options.avoidGram = True
+    path_options.extendFirstPositive = True
     product_path = cls("BCRNEW")(path_options).fit(A, b)
     assert product_path.status == lm.PathStatus.Complete
     assert np.all(np.isfinite(product_path.solutionAt(0).x))
     path_options.avoidGram = False
+    path_options.extendFirstPositive = False
+    # A zero coefficient's gradient changes sign at delta=1.5. Keeping the
+    # dictionary's original dual orientation stops there, but full optimality
+    # permits the same physical ray down to its ridge contact at delta=1.
+    ray_a = np.array([[1, .5], [0, np.sqrt(.75)]], dtype=dtype)
+    ray_b = np.array([.25, 15 / (4 * np.sqrt(3))], dtype=dtype)
+    ray_options = cls("PathOptions")(beta=1., delta=1.)
+    ray_options.tolerance = tolerance
+    ray_options.stopping = lm.PathStoppingMode.FirstPositive
+    ray_options.strategy = lm.SequentialFromZeroSolution
+    ray_options.maximumSegments = 1
+    ray_baseline = cls("BCRNEW")(ray_options).fit(ray_a, ray_b)
+    assert ray_baseline.status == lm.PathStatus.SegmentLimit
+    np.testing.assert_allclose(ray_baseline.segments[0].end.delta, 1.5,
+                               atol=100 * tolerance)
+    ray_options.extendFirstPositive = True
+    ray_extended = cls("BCRNEW")(ray_options).fit(ray_a, ray_b)
+    assert ray_extended.status == lm.PathStatus.Complete
+    np.testing.assert_allclose(ray_extended.solution.x, [0, 1],
+                               atol=100 * tolerance)
     cancellation = lm.CancellationSource()
     path_options.cancellation = cancellation.token()
     assert cancellation.requestStop()

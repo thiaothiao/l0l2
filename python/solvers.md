@@ -1,5 +1,11 @@
 # Python solver API
 
+`PathOptionsf/d.extendFirstPositive` defaults to `False`. Enable it with
+`PathStoppingMode.FirstPositive` to extend the physical ray using full model
+optimality conditions. Partition paths use the same control through
+`PartitionPathOptionsf/d.path.extendFirstPositive`. This uses raw design
+products, preserves fixed anchors, and leaves `RegimeOptimal` unchanged.
+
 `ElasticNetPathf/d` computes the fixed-positive-`betaPrime` Elastic Net path
 in `gamma`. Configure `ElasticNetPathOptionsf/d`; `fitAt(data, targets, gamma)`
 computes a target, whereas `result.solutionAtGamma(gamma)` queries stored

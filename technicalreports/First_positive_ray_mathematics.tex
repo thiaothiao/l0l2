@@ -1,0 +1,184 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{First-positive continuation: extension using general optimality\\Mathematical design, revised}
+\author{Homotopy BCR project}
+\date{29 November 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+A first-positive regime LP supplies a direction, not constraints for the
+subsequent extension. Substitute the resulting coefficient ray into the full
+model optimality conditions and maximize its connected feasible length.
+Regime labels may change without changing the ray. The implementation is optional through the default-off control
+\texttt{extendFirstPositive}.
+\end{abstract}
+\section{Physical ray from the fixed anchor}
+Let $(x_0,\delta_0)$ be the immutable anchor and $(x_1,\delta_1)$ the
+validated first-positive endpoint. For orientation $\sigma\in\{-1,1\}$ set
+\[
+ t_1=\sigma(\delta_1-\delta_0)>0,\quad
+ v=(x_1-x_0)/t_1,\qquad x(t)=x_0+tv,\quad
+ \delta(t)=\delta_0+\sigma t,\quad 0\le t\le T.
+\]
+Here $T$ includes the target and nonnegativity of delta. Partition advancement
+uses $\sigma=\texttt{request.direction}$; native BCRNEW uses $\sigma=-\tau$.
+Use physical coefficients, not native dictionary or split simplex variables.
+For reduced partition execution lift the local ray through the fixed affine
+selected-coordinate recovery map before assessing full optimality. Recover
+an intercept consistently, or work with the existing centered data.
+
+\section{Full optimality conditions, independent of LP labels}
+Fix the model curvature $\kappa_i$, threshold coefficients $a_i,h_i$ with
+$a_i=\kappa_i h_i$ for positive curvature, and ridge coefficient $\lambda$.
+For the canonical model $a_i=\sqrt{\beta\kappa_i}$,
+$h_i=\sqrt{\beta/\kappa_i}$. Native extra ridge gives
+$\lambda=\beta+\texttt{extraRidge}$ without changing the fixed threshold
+coefficients; use the actual adapter coefficients in implementation.
+Define the half-gradient of the smooth ridge term by
+\[
+ g(x)=A^\top(Ax-b)+\lambda x,\quad
+ g(t)=g_0+tw,\quad w=A^\top(Av)+\lambda v.
+\]
+Let $L,F,Z$ denote undecided, selected and excluded coordinates. For
+$i\in F$ or $i\in L$ with $\kappa_i=0$, require $g_i(t)=0$.
+For $i\in Z$ require $x_i(t)=0$ and impose no free gradient condition.
+For positive-curvature undecided coordinates, impose the following general
+condition, choosing the case from $x_i(t),\delta(t)$ themselves:
+\begin{equation}\label{eq:kkt}
+\begin{cases}
+ |g_i(t)|\le a_i\delta(t),&x_i(t)=0,\\
+ g_i(t)-\kappa_i x_i(t)+a_i\delta(t)\operatorname{sign}(x_i(t))=0,
+   &0<|x_i(t)|<h_i\delta(t),\\
+ g_i(t)=0,&|x_i(t)|\ge h_i\delta(t),\quad x_i(t)\ne0.
+\end{cases}
+\end{equation}
+At a nonzero threshold equality the two equations agree because
+$a_i=\kappa_i h_i$. At $\delta=0$ use ridge stationarity, including zero
+coordinates. These are sufficient for relaxation optimality when the fixed
+model is convex/admissible; otherwise they are stationarity conditions only.
+The selected paid cardinality charge affects the value, not stationarity.
+
+\section{The maximal segment problem}
+The required scalar problem is
+\begin{equation}\label{eq:prefix}
+ \max\ t_*\quad\text{such that }0\le t_*\le T,\quad
+ \text{full optimality holds at every }t\in[0,t_*].
+\end{equation}
+The universal interval requirement prevents jumping over an invalid interval
+to a later feasible endpoint. The first-positive witness already supplies a
+validated initial interval $[0,t_1]$.
+
+Substitution in the general conditions is one-dimensional, but the cases
+in \eqref{eq:kkt} make it piecewise linear, not automatically one ordinary
+LP over the full domain. On each interval where the cases are fixed it is
+a scalar LP. Equivalently, the connected feasible prefix is an interval
+$[0,t_*]$, once its boundary has been found. Calling the original disjunction
+a single LP without resolving its cases would miss constraints or retain
+unnecessary old-regime restrictions.
+
+\section{Breakpoints and scalar LPs}
+Compute the roots in $[0,T]$ of
+\[
+ x_{0i}+tv_i=0,\qquad
+ x_{0i}+tv_i=\varepsilon h_i(\delta_0+\sigma t),
+ \quad\varepsilon\in\{-1,1\}.
+\]
+For nonzero denominators these are
+\[
+ -x_{0i}/v_i,\qquad
+ \frac{\varepsilon h_i\delta_0-x_{0i}}
+      {v_i-\varepsilon h_i\sigma}.
+\]
+Identically zero expressions describe persistent boundary ties and introduce
+no isolated event. Include 0, $T$ and $t_1$; sort and merge simultaneous
+roots with precision-aware handling. Signs and small/large classification
+are constant in each open interval. An interior sample selects the formulas;
+it does not establish their validity across the interval.
+
+On an interval $[b_j,b_{j+1}]$, every selected equation has form
+$e_0+t e_1=0$ and every selected inequality has form $r_0+t r_1\le0$.
+In particular a small coordinate of sign $\varepsilon$ requires
+\[
+ (g_{0i}-\kappa_i x_{0i}+\varepsilon a_i\delta_0)
+ +t(w_i-\kappa_i v_i+\varepsilon a_i\sigma)=0;
+\]
+a large or unrestricted coordinate requires $g_{0i}+tw_i=0$.
+An identically zero coordinate requires
+\[
+ \pm g_{0i}-a_i\delta_0+t(\pm w_i-a_i\sigma)\le0.
+\]
+A nonzero affine equality can hold at most at one point. It cannot support
+a positive-length interval. For an interval supporting motion, all equality
+coefficients therefore vanish exactly in exact arithmetic.
+For inequalities with $r_1>0$, the upper bound is $-r_0/r_1$; with
+$r_1<0$ it is a lower bound; with $r_1=0$ require $r_0\le0$.
+Intersect these bounds with the current interval. Continue to the next
+interval only if the whole interval from its left endpoint is feasible and
+the shared boundary satisfies the general conditions. Stop at the first
+blocking point. This solves \eqref{eq:prefix} using scalar LPs and boundary
+checks, without imposing the original regime's labels.
+
+\section{Relation to the original regime LP}
+The original LP supplies the direction only. Its dictionary bounds and regime
+labels must not be retained as artificial upper bounds in the general test.
+A threshold event is a point at which to reassess optimality, not by itself
+a reason to stop. Continue only if the same physical ray satisfies the new
+case equations on the following interval. No change of direction is allowed.
+
+Strict improvement beyond the original regime is not guaranteed. For example,
+take $A=1$, $b=1$, $\lambda=\beta=\kappa=a=h=1$, anchor
+$(x_0,\delta_0)=(1/2,1/4)$ and constant ray
+$x(t)=1/2$, $\delta(t)=1/4+t$. It is optimal up to $\delta=1/2$.
+Beyond that threshold the small equation becomes $\delta-1/2=0$, so
+full optimality stops at the same point as the large regime. More generally,
+passing from a large equation to a small equation on two open intervals
+requires both slope identities. Their difference requires
+$\kappa_i v_i=\varepsilon a_i\sigma$, or
+$v_i=\varepsilon h_i\sigma$: this is a persistent threshold direction,
+not a transverse crossing. Such restrictions should be investigated before
+claiming that a longer segment will occur in the supported models.
+
+The requested formulation nevertheless has the general conditions as its
+authority. It does not assume equality of its answer with the fixed-regime
+ratio test, nor promise a different answer. Any strict-improvement example
+used for benchmarking must be a valid positive witness of the actual initial
+regime, not merely an anchor shared by closed regime descriptions.
+\section{A native zero-dual orientation can block too early}
+A concrete distinction arises from the native dictionary's orientation of a
+zero-coordinate dual variable, even without crossing a physical small/large
+boundary. Take $\beta=\kappa_1=\kappa_2=a_1=a_2=h_1=h_2=1$ and
+\[
+ A=\begin{pmatrix}1&1/2\\0&\sqrt3/2\end{pmatrix},\quad
+ b=\begin{pmatrix}1/4\\15/(4\sqrt3)\end{pmatrix},\quad
+ A^\top b=\begin{pmatrix}1/4\\2\end{pmatrix}.
+\]
+From anchor $(x_0,\delta_0)=(0,2)$, consider
+\[
+ x(t)=(0,t),\quad\delta(t)=2-t,\qquad
+ g(t)=(t/2-1/4,\,2t-2).
+\]
+For $0\le t\le1$, the second coordinate is small and its stationarity
+is $(2t-2)-t+(2-t)=0$. The first coordinate remains zero and satisfies
+$|t/2-1/4|\le2-t$. Thus full optimality permits the ray through $t=1$.
+Immediately beyond 1 the second coordinate is large, where $g_2=2t-2$
+is nonzero, so the maximal distance is exactly 1.
+
+Initially $g_1<0$. Retaining the native zero-dual orientation $g_1\le0$
+would stop at $t=1/2$, although zero-coordinate optimality permits either
+sign. General optimality removes that artificial orientation bound. The
+canonical partition zero case already includes both dual inequalities;
+there the benefit can instead come from extending a nonmaximal first-positive
+LP witness. No assertion of a transverse physical regime crossing is needed.
+\section{Numerics and limits}
+Use matrix-free products $Av$ and $A^\top(Av)$, not a new Gram matrix.
+Check affine equality constants and slopes with scale-aware tolerances;
+errors grow with the extension length. Validate proposed endpoints and
+interior points using the existing raw optimality evaluator. A few sampled
+residuals alone do not certify an entire interval across unresolved events.
+Zero parameter motion is relocation, not a ray seed. Maximality here is
+along a fixed ray, not over all directions or for the sparse global problem.
+\end{document}

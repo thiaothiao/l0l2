@@ -124,6 +124,7 @@ void comparePaths(const Matrix<double> &a, const Vector<double> &b,
                     {
                         Solver::Param p;
                         p.avoidGram = avoidGram;
+                        p.extendFirstPositive = avoidGram;
                         p.beta = beta;
                         p.withIntercept = intercept;
                         p.strategy = strategy;

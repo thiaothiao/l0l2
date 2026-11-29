@@ -120,6 +120,7 @@ namespace l0l2::python
         param.def_readwrite("progressTolerance", &Param::progressTolerance);
         param.def_readwrite("reuseDictionary", &Param::reuseDictionary);
         param.def_readwrite("avoidGram", &Param::avoidGram);
+        param.def_readwrite("extendFirstPositive", &Param::extendFirstPositive);
         param
             .def_property(
                 "stopping",

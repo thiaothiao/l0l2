@@ -64,65 +64,73 @@ template <class S> void partitions()
                     for (auto direction :
                          {Strategy::SequentialFromL2Solution,
                           Strategy::SequentialFromZeroSolution})
-                    {
-                        typename Path::Options options;
-                        options.path.beta = S(.7);
-                        options.path.withIntercept = intercept;
-                        options.path.strategy = direction;
-                        options.path.tolerance =
-                            std::same_as<S, float> ? S(2e-6) : S(1e-10);
-                        options.execution = execution;
-                        Path solver(options, OTRKappaModel<S>{kappa});
-                        const auto path = solver.fit(A, b, states);
-                        if (path.status != PartitionPathStatus::Complete)
+                        for (bool extend : {false, true})
                         {
-                            std::cerr << "partition " << code << " zero "
-                                      << zero << " intercept " << intercept
-                                      << " execution " << int(execution)
-                                      << " direction " << int(direction)
-                                      << " status " << int(path.status)
-                                      << " delta " << path.path.solution.delta
-                                      << '\n';
+                            typename Path::Options options;
+                            options.path.extendFirstPositive = extend;
+                            if (extend)
+                                options.path.stopping =
+                                    Path::Native::StoppingMode::FirstPositive;
+                            options.path.beta = S(.7);
+                            options.path.withIntercept = intercept;
+                            options.path.strategy = direction;
+                            options.path.tolerance =
+                                std::same_as<S, float> ? S(2e-6) : S(1e-10);
+                            options.execution = execution;
+                            Path solver(options, OTRKappaModel<S>{kappa});
+                            const auto path = solver.fit(A, b, states);
+                            if (path.status != PartitionPathStatus::Complete)
+                            {
+                                std::cerr << "partition " << code << " zero "
+                                          << zero << " intercept " << intercept
+                                          << " execution " << int(execution)
+                                          << " direction " << int(direction)
+                                          << " status " << int(path.status)
+                                          << " delta "
+                                          << path.path.solution.delta << '\n';
+                            }
+                            require(path.status ==
+                                            PartitionPathStatus::Complete &&
+                                        path.path.fullPath &&
+                                        path.unresolved.empty(),
+                                    "complete partition path missing");
+                            for (S delta :
+                                 {S(0), S(.01), S(.2), S(.7), S(1.5), S(4)})
+                            {
+                                const auto point = path.solutionAt(delta);
+                                require(bool(point),
+                                        "covered parameter missing");
+                                typename CCD::Param p;
+                                p.beta = options.path.beta;
+                                p.delta = delta;
+                                p.kappa = kappa;
+                                p.withIntercept = intercept;
+                                p.absoluteTolerance = p.relativeTolerance =
+                                    options.path.tolerance;
+                                const auto reference = CCD(p).solve(
+                                    A, b, nullptr, nullptr, states);
+                                const auto evaluation =
+                                    solver.evaluateAt(A, b, path, delta);
+                                require(bool(evaluation),
+                                        "covered evidence missing");
+                                close(evaluation->relaxationPrimal,
+                                      reference.evaluation.relaxationPrimal,
+                                      tolerance, "path/CCD value");
+                                require(
+                                    evaluation->normalizedKkt < tolerance &&
+                                        evaluation->fenchelGap <
+                                            tolerance *
+                                                (1 +
+                                                 std::abs(
+                                                     evaluation
+                                                         ->relaxationPrimal)),
+                                    "path KKT/gap");
+                                for (Index j = 0; j < 3; ++j)
+                                    if (states[j] == CoordinateState::Zero)
+                                        require(point->x[j] == 0,
+                                                "excluded coordinate changed");
+                            }
                         }
-                        require(path.status == PartitionPathStatus::Complete &&
-                                    path.path.fullPath &&
-                                    path.unresolved.empty(),
-                                "complete partition path missing");
-                        for (S delta :
-                             {S(0), S(.01), S(.2), S(.7), S(1.5), S(4)})
-                        {
-                            const auto point = path.solutionAt(delta);
-                            require(bool(point), "covered parameter missing");
-                            typename CCD::Param p;
-                            p.beta = options.path.beta;
-                            p.delta = delta;
-                            p.kappa = kappa;
-                            p.withIntercept = intercept;
-                            p.absoluteTolerance = p.relativeTolerance =
-                                options.path.tolerance;
-                            const auto reference =
-                                CCD(p).solve(A, b, nullptr, nullptr, states);
-                            const auto evaluation =
-                                solver.evaluateAt(A, b, path, delta);
-                            require(bool(evaluation),
-                                    "covered evidence missing");
-                            close(evaluation->relaxationPrimal,
-                                  reference.evaluation.relaxationPrimal,
-                                  tolerance, "path/CCD value");
-                            require(
-                                evaluation->normalizedKkt < tolerance &&
-                                    evaluation->fenchelGap <
-                                        tolerance *
-                                            (1 +
-                                             std::abs(
-                                                 evaluation->relaxationPrimal)),
-                                "path KKT/gap");
-                            for (Index j = 0; j < 3; ++j)
-                                if (states[j] == CoordinateState::Zero)
-                                    require(point->x[j] == 0,
-                                            "excluded coordinate changed");
-                        }
-                    }
             }
 }
 

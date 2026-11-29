@@ -9,6 +9,7 @@
 #include <l0l2/leastsquares/linear/pathcardinality.hpp>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
+#include <l0l2/leastsquares/linear/pathray.hpp>
 #include <l0l2/leastsquares/utils.hpp>
 #include <map>
 #include <optional>
@@ -124,6 +125,9 @@ namespace l0l2::linearmodel::leastsquares
              * traversal. Dense models and exhaustive relocation may still
              * assemble Grams; false preserves legacy boundary arithmetic. */
             bool avoidGram = false;
+            /** @brief Extend FirstPositive physical rays using general model
+             * optimality rather than the originating regime's bounds. */
+            bool extendFirstPositive = false;
         };
         /** @brief Owned endpoints defining one affine solution segment. */
         struct Segment
@@ -991,6 +995,49 @@ namespace l0l2::linearmodel::leastsquares
                                 trial.numericalFailure = true;
                                 break;
                             }
+                        }
+                    }
+                    if (trial.step > 0 && m_Param.extendFirstPositive &&
+                        m_Param.stopping == StoppingMode::FirstPositive)
+                    {
+                        const Vector<Scalar> endpoint =
+                            signs.cwiseProduct(trial.u);
+                        const Scalar extended = detail::extendOptimalityRay(
+                            a, b, coefficients,
+                            m_Param.beta + m_Param.extraRidge, x, endpoint,
+                            delta, -tau, trial.step, bound,
+                            stationarityTolerance,
+                            token.stop_possible() ? token
+                                                  : m_Param.cancellation);
+                        if (extended > trial.step)
+                        {
+                            const Vector<Scalar> next =
+                                x + extended * ((endpoint - x) / trial.step);
+                            const Vector<Scalar> midpoint = (x + next) / 2;
+                            const Vector<Scalar> endGradient =
+                                rawGradient(next);
+                            const Vector<Scalar> midGradient =
+                                rawGradient(midpoint);
+                            if (validateWithGradient(next,
+                                                     delta - tau * extended,
+                                                     endGradient) <=
+                                    stationarityTolerance * Scalar(100) &&
+                                validateWithGradient(midpoint,
+                                                     delta - tau * extended / 2,
+                                                     midGradient) <=
+                                    stationarityTolerance * Scalar(100))
+                            {
+                                trial.u = signs.cwiseProduct(next);
+                                trial.step = extended;
+                                trial.endpointGradient = endGradient;
+                                trial.midpointGradient = midGradient;
+                            }
+                        }
+                        if (m_Param.cancellation.stop_requested() ||
+                            token.stop_requested())
+                        {
+                            trial.step = 0;
+                            trial.lpStatus = PathLPStatus::Cancelled;
                         }
                     }
                     return trial;

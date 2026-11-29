@@ -1,5 +1,15 @@
 # Fixed-curvature partition continuation
 
+Set `options.path.extendFirstPositive = true` to enable the optional general
+optimality ray extension under `FirstPositive` (default `false`). It operates
+on the fixed local model, including selected coordinates with zero curvature,
+and validates the lifted endpoint and midpoint against the full node model.
+Both explicit states and selected elimination are supported. Stored `regimes`
+describe the initial traversal assignment; an extended ray is governed by
+general optimality rather than those initial labels. `CertifiedFullCell` and
+`RegimeOptimal` retain their existing behavior. Extension adds no LP pivots
+and does not promote LP or global certificate statuses.
+
 The node result exposes [`relocationDeltas()`, `relocationsByDelta()` and
 `relocationsAt(delta)`](pathrelocations.md), delegating to its inner fixed-model
 path and retaining original-coordinate endpoints and source metadata.
