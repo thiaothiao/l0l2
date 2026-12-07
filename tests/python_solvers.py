@@ -184,6 +184,7 @@ for suffix in ("f", "d"):
 
     path_options = cls("PathOptions")(beta=beta)
     assert path_options.avoidGram is False
+    assert path_options.directionFirst is False
     assert path_options.extendFirstPositive is False
     path_options.tolerance = tolerance
     path_options.relocation = lm.PathRelocation.Exhaustive
@@ -221,11 +222,13 @@ for suffix in ("f", "d"):
     path_options.selection = lm.PathSelection.Fast
     assert cls("BCRNEW")(path_options).fit(A, b).status == lm.PathStatus.Complete
     path_options.avoidGram = True
+    path_options.directionFirst = True
     path_options.extendFirstPositive = True
     product_path = cls("BCRNEW")(path_options).fit(A, b)
     assert product_path.status == lm.PathStatus.Complete
     assert np.all(np.isfinite(product_path.solutionAt(0).x))
     path_options.avoidGram = False
+    path_options.directionFirst = False
     path_options.extendFirstPositive = False
     # A zero coefficient's gradient changes sign at delta=1.5. Keeping the
     # dictionary's original dual orientation stops there, but full optimality

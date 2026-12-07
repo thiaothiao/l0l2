@@ -7,6 +7,15 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Default-off `directionFirst` control for BCRNEW and partition continuation,
+  with float/double Python exposure. It solves normalized outgoing feasibility
+  before a maximal regime ratio test, reusing active products and factors and
+  retaining singular direction freedom, bounded search and legacy selection.
+  Native direction-first traversal avoids full/signed Gram assembly and supports
+  zero-curvature coordinates through a ridge high plateau. Partition paths retry
+  a failed full-model segment check using the validated legacy regime solve,
+  preserving the fixed anchor and tolerances on long float rays.
+
 - Optional `extendFirstPositive` control for native and partition continuation,
   exposed in float/double Python path options. It extends validated physical
   rays using general model optimality, resolves scalar case intervals without

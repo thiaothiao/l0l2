@@ -47,6 +47,7 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-3), ("d", np.float64, 3e-7
                     assert error <= tolerance * scale
 
     options = cls("PartitionPathOptions")()
+    assert options.path.directionFirst is False
     assert options.path.extendFirstPositive is False
     options.path.beta = 1
     options.path.strategy = lm.Strategy.SequentialFromL2Solution
@@ -118,6 +119,7 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-3), ("d", np.float64, 3e-7
     options.path.beta = .7
     options.path.workers = 2
     options.path.stopping = lm.PathStoppingMode.FirstPositive
+    options.path.directionFirst = True
     options.path.extendFirstPositive = True
     options.path.blockingAcceleration = False
     weights = np.full(3, 1 / 3, dtype=dtype)

@@ -1,0 +1,243 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Direction-first continuation\\Detailed C++20/Eigen implementation handoff}
+\author{Homotopy BCR project}
+\date{5 December 2026}
+\begin{document}
+\maketitle
+\section{Codex task and scope}
+Implement the companion mathematical specification in the existing project,
+retaining the current regime-LP approach as a reference/selectable strategy.
+Inspect AGENTS instructions, BCRKSI/WBCRKSI and fixed-OTR adapters, basis
+updates, partition handling, certificates and tests before editing. This
+handoff does not claim that current repository APIs were inspected or changed.
+
+The new local controller finds a normalized direction first, then computes
+the maximal step in its selected regime. Use global switches as trial-order
+heuristics and exhaustive unvisited assignments as a completeness fallback.
+No outer curvature optimization, new ridge perturbation, CRTP or universal
+pivot-count guarantee is part of this change.
+
+\section{Immutable anchor and model identities}
+Store a frozen anchor with x, positive delta, node partition, positive-curvature
+boundary index lists, signs, correlations and requested parameter direction s.
+Model identity includes beta, fixed total kappa, data/preprocessing, loss
+normalization and coordinate maps. Changing any of these requires explicit
+reinitialization. Normalize legacy tau to s=-tau at the adapter boundary.
+
+Keep branch states separate from regime labels. Selected coordinates obey
+ridge stationarity, excluded coordinates have zero direction, and undecided
+zero-curvature coordinates obey ridge stationarity without threshold divisions.
+Selected sign changes are not switch events. Use ridge endpoint initialization
+for delta zero rather than classifying an ambiguous zero-threshold anchor.
+Validate the anchor before any direction trial; an approximate anchor with
+nonzero stationarity residual cannot yield an exact path by differentiation.
+
+\section{Policy interfaces and data records}
+Use concepts and composition for direction solving, assignment search, factor
+updates, step computation, relocation and certification. Schematic interfaces:
+\begin{small}\begin{verbatim}
+template<class Solver>
+concept DirectionSolver = requires(Solver& solver,
+    DirectionProblem const& problem, DirectionWorkspace& work) {
+  { solver.solve(problem, work) } -> std::same_as<DirectionResult>;
+};
+template<class Policy>
+concept AssignmentSearch = requires(Policy& policy,
+    SearchSnapshot const& snapshot, TrialFeedback const& feedback) {
+  { policy.next(snapshot, feedback) }
+      -> std::same_as<AssignmentDecision>;
+};
+\end{verbatim}\end{small}
+Adapt the sketch to existing scalar and workspace types. DirectionResult
+separates Feasible, CertifiedInfeasible, NumericallyUncertain, BudgetExceeded,
+InvalidAnchor and NumericalFailure. Feasible results include v, assignment,
+equality/inequality residuals, numerical guarantee and factorization metadata.
+Do not represent singularity as infeasibility.
+
+Per-assignment records distinguish unvisited, in-flight, feasible,
+certified-infeasible and unresolved attempts. Store blocker identities and
+why a constraint failed. An uncertain assignment may be retried with refined
+arithmetic; an attempted bit alone must not exclude it from exhaustive search.
+
+\section{Fast nonsingular backend}
+Build the reduced matrix H-sigma and right side -s*a-sigma from the mathematical
+file. Factor and solve for v only; the anchor supplies the intercept. Never
+recompute a full solution intercept unless correction is needed. Avoid explicit
+inverses and distinguish numerical rank from successful factorization return.
+Check equality residuals and every active boundary derivative inequality.
+
+For each strict violation map exactly to the opposite label:
+K1 to K2 for negative threshold derivative, K2 to K1 for positive derivative,
+K4 to K5 for a negative signed activation direction, and K5 to K4 for a
+negative zero-correlation margin derivative. Equality is admissible in both
+compatible representations and is not a strict blocker. In finite precision
+use a documented ambiguity band and return uncertainty when classification
+cannot be trusted.
+
+If the original pre-pivot dictionary already exists, extract its slope -d
+and map to x. Skip the zero-ratio simplex pivot when blockers are known before
+pivoting. Never inspect an identity gamma column after gamma has entered the
+basis as if it were the original direction column.
+
+\section{Singular backend}
+Use rank-revealing QR/SVD or existing rank-aware facilities to test consistency
+and form a particular solution and kernel basis. Solve the induced linear
+inequalities in nullspace coordinates, or call a general direction-feasibility
+LP. A chosen particular solution violating constraints does not reject the
+assignment. If an infeasibility certificate is available, retain it with scope.
+
+Optional direction objectives include minimum norm or proximity to a preceding
+slope. They are separate policies and may turn a feasibility solve into a QP.
+Do not normalize v by its norm, and accept v zero on constant plateaus. Do not
+clip offending derivatives, perturb beta, or discard nullspaces to manufacture
+progress. Lifted and reduced backends must agree on feasibility under matching
+regime inequalities.
+
+\section{Search algorithm}
+\begin{small}\begin{verbatim}
+freeze_and_validate_anchor();
+initialize_assignment_from_history();
+while (search.has_work() && budget.remaining()) {
+    assignment = search.next(snapshot, feedback);
+    result = direction_solver.solve(build(assignment), workspace);
+    if (result.is_feasible()) {
+        step = step_policy.max_step(anchor, result);
+        if (validate_segment(result, step)) return accepted_segment;
+        record_uncertainty_or_failure();
+    } else {
+        record_trial_status(result);
+        prefer_global_flip_of_strict_blockers(result);
+    }
+}
+if (all_assignments_certified_infeasible())
+    return relocation_policy.search_or_report_stall(anchor);
+return resumable_partial_search;
+\end{verbatim}\end{small}
+Global flipping changes only anchor boundary labels. On repetition, try
+individual/subset switches and then systematic enumeration of all remaining
+assignments. For inconsistent equations or singular infeasibility, blockers
+need not be uniquely available; fall back rather than inventing a blocker list.
+Use bitsets for boundary choices with stable original-coordinate mapping.
+Avoid shifts or counters overflowing when m exceeds machine-word width; stream
+enumeration rather than allocating all 2-to-the-m records in advance.
+
+Search equality-feasible assignments with no admissible direction only rejects
+that assignment. Fixed-anchor exhaustion is justified only when all assignments
+are certified infeasible, not when a heuristic sequence loops. Budget exits
+retain unresolved work and must not automatically trigger a completeness claim.
+
+\section{Step computation and endpoint acceptance}
+Compute original margins and their derivatives for all inequalities, including
+strict-at-anchor inequalities, delta nonnegativity and the requested terminal
+parameter. For each negative derivative take margin divided by its negation;
+the smallest is the maximum admissible step. Use sign-aware arithmetic for
+forward/reverse traversal. Do not drop a small negative derivative merely to
+obtain a longer step. Infinity requires a valid unbounded-tail interpretation.
+
+Distinguish full two-sided zero-correlation constraints from legacy LP auxiliary
+sign restrictions. If keeping the latter, include their events; if removing
+them, update the representation deliberately. Do not compute a step using
+one formulation and claim feasibility for a stricter one.
+
+Re-evaluate endpoint equations, inequalities, KKT conditions and objective
+constants. Gather all simultaneous event indices. For linear margins and
+stationarity, valid endpoints establish the intervening segment, subject to
+arithmetic error bounds. A positive computed step without these checks is
+not a certified segment. Return uncertainty or refine precision if the step
+cannot be separated from zero. Do not repeatedly accept negligible steps as
+proof of progress.
+
+\section{Factorization and history reuse}
+Cache fixed Gram/model blocks and square-root coefficients. Threshold switches
+are diagonal additions/downdates of size kappa; activation/deactivation changes
+the active matrix by bordering/restriction. Use stable updates if residual and
+conditioning checks pass; rebuild when unreliable. Batch switching does not
+guarantee rank preservation. Carry original index maps through every update.
+
+At accepted endpoints recenter affine representations and retain compatible
+history. Invalidate trial assignments when the anchor boundary set changes.
+Child node projection/correction must precede reuse: parent curvature can be
+feasible while its point or basis is not a valid child initialization.
+The direct-direction algorithm avoids unnecessary LP bases but does not
+eliminate the need for coupled linear algebra.
+
+\section{Relocation and path results}
+A trial must not mutate the anchor x. A basis-only degenerate pivot is not
+relocation. If an auxiliary solver returns another x at the same delta, label
+and validate that explicitly. Optional relocation requires certified same-model
+minimizers and an outgoing certificate at the new representative. Convexity
+then validates their joining segment. A heuristic failure does not certify
+that no representative can continue.
+
+Store xi and delta separately: advancing and fixed-delta relocation segments
+have different parameter maps. Retain existing partial/full coverage status,
+proof scope, paid selected offsets and original-candidate evaluation. Do not
+turn a direction-feasibility result into an original optimality certificate.
+Keep branch-and-bound lower bounds parameter/node scoped and support refits
+in the separate upper-candidate channel.
+
+\section{Parallel search and observation}
+Independent assignment feasibility solves may run in the existing thread pool,
+with worker-local factorizations and a shared immutable anchor. Deduplicate
+in-flight tasks. Stop on the first accepted direction for first-feasible mode,
+and cancel remaining tasks safely. Deterministic mode may choose the first
+feasible assignment in a fixed order after resolving earlier tasks. Independent
+parallel runs need not select the same direction or future breakpoints.
+
+Use one concurrency budget across node search, assignment trials and linear
+algebra. An in-flight or uncertain task prevents an exhaustive infeasibility
+claim. Optional events include assignment tried, global flip proposed,
+direction accepted/rejected, fallback used, maximal step and relocation.
+When observation is disabled, build no event payloads, clock readings or viewer
+state; core visited-state and certificate information remain necessary.
+
+\section{Required regression fixtures}
+\begin{enumerate}
+\item Exact two-coordinate counterexample in the mathematical file: both-large
+v zero blocks, both-small v=(-21,10) blocks, mixed direction
+(-51/11,20/11) succeeds with step 11/51. Verify all determinants and margins.
+\item The wide block extension reproduces the failure while the extra two
+coordinates remain zero. No relocation may be reported for these trials.
+\item Compare reduced and lifted normalized feasibility on every assignment
+of small boundary sets. Include both threshold and saturated-zero choices.
+\item Consistent singular system with feasible nullspace correction, singular
+infeasible system, and inconsistent equalities. A bad particular solution
+must not suppress a feasible assignment.
+\item Repeated global-flip sequence triggers enumeration without revisiting
+certified failures; unresolved numerical cases remain visible.
+\item Constant plateau accepts v zero; zero remaining parameter distance is
+endpoint exhaustion, not a failed direction search.
+\item Simultaneous events, reverse traversal, threshold tangency and both signs
+of saturated-zero correlations; exact zero curvature has no threshold division.
+\item Partition tests for selected/excluded coordinates, child correction,
+centering and selected-variable recovery.
+\item Relocation off/on, budget exits, uncertain rank, partial coverage and
+safe parallel cancellation retain their correct guarantees.
+\end{enumerate}
+Construct small exact rational reference cases where possible and use
+independent KKT/point-solver checks. Ordinary floating-point sign tests are
+numerical evidence, not automatically rigorous feasibility certificates.
+
+\section{Performance comparison and staged delivery}
+Keep a selectable legacy regime-LP strategy. Compare on identical frozen
+anchors, initial labels, trial order, arithmetic tolerance and work budgets.
+Measure factorization builds/updates, triangular solves, zero-step pivots,
+assignment count, singular feasibility cost, allocation and total time.
+If the legacy strategy already extracts pre-pivot blockers, expect less gain.
+
+Also compare complete-path time, endpoint coverage and certified objective
+values. Different feasible directions can produce different breakpoints;
+identical representative paths are not a requirement in nonunique cases.
+No speedup follows merely from eliminating a visible pivot count.
+
+Implement nonsingular direction extraction and maximal-step checking first,
+then global-switch search, singular feasibility and exhaustive fallback,
+followed by optional parallel execution. Reuse established relocation rather
+than inventing an unproved replacement. Report actual repository changes,
+tests and measured limitations; this handoff is not an executed implementation.
+\end{document}

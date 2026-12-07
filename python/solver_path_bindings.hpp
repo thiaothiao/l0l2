@@ -121,6 +121,7 @@ namespace l0l2::python
         param.def_readwrite("reuseDictionary", &Param::reuseDictionary);
         param.def_readwrite("avoidGram", &Param::avoidGram);
         param.def_readwrite("extendFirstPositive", &Param::extendFirstPositive);
+        param.def_readwrite("directionFirst", &Param::directionFirst);
         param
             .def_property(
                 "stopping",

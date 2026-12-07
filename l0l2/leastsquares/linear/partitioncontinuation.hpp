@@ -1336,6 +1336,8 @@ namespace l0l2::linearmodel::leastsquares
                     request.firstPositive =
                         p.stopping == Native::StoppingMode::FirstPositive &&
                         p.progress != PathProgress::CertifiedFullCell;
+                    request.directionFirst =
+                        p.directionFirst && request.firstPositive;
                     request.reuse = p.reuseDictionary;
                     request.cancellation = p.cancellation;
                     std::set<std::vector<int>> visited;
@@ -1595,29 +1597,82 @@ namespace l0l2::linearmodel::leastsquares
                                     : PartitionPathStatus::ExhaustedSearch;
                         break;
                     }
-                    if (std::abs(chosen.step - request.bound) <=
-                        tol * (1 + request.bound))
-                    {
-                        chosen.endpoint =
-                            destination + (request.bound / chosen.step) *
-                                              (chosen.endpoint - destination);
-                        chosen.step = request.bound;
-                    }
-                    if (chosen.step > request.bound)
+                    Scalar nextDelta = 0;
+                    auto normalizeStep = [&]() {
+                        if (std::abs(chosen.step - request.bound) <=
+                            tol * (1 + request.bound))
+                        {
+                            chosen.endpoint =
+                                destination +
+                                (request.bound / chosen.step) *
+                                    (chosen.endpoint - destination);
+                            chosen.step = request.bound;
+                        }
+                        nextDelta =
+                            chosen.step == request.bound
+                                ? target
+                                : delta + Scalar(direction) * chosen.step;
+                        return chosen.step <= request.bound;
+                    };
+                    auto validSegment = [&]() {
+                        return valid(destination, delta) &&
+                               valid(chosen.endpoint, nextDelta) &&
+                               valid(Vector<Scalar>((x + destination) / 2),
+                                     delta) &&
+                               valid(Vector<Scalar>(
+                                         (destination + chosen.endpoint) / 2),
+                                     (delta + nextDelta) / 2);
+                    };
+                    if (!normalizeStep())
                     {
                         out.status = PartitionPathStatus::NumericalFailure;
                         break;
                     }
-                    Scalar nextDelta =
-                        chosen.step == request.bound
-                            ? target
-                            : delta + Scalar(direction) * chosen.step;
-                    if (!valid(destination, delta) ||
-                        !valid(chosen.endpoint, nextDelta) ||
-                        !valid(Vector<Scalar>((x + destination) / 2), delta) ||
-                        !valid(
-                            Vector<Scalar>((destination + chosen.endpoint) / 2),
-                            (delta + nextDelta) / 2))
+                    bool segmentValid = validSegment();
+                    if (!segmentValid && request.directionFirst)
+                    {
+                        // Long float rays can amplify the anchor's stationarity
+                        // roundoff in the independent Fenchel gap. Retry this
+                        // same fixed-anchor assignment with the legacy refined
+                        // endpoint. It must pass the unchanged full-model
+                        // checks.
+                        auto reference = request;
+                        reference.directionFirst = false;
+                        reference.firstPositive = false;
+                        reference.maximumPivots -=
+                            std::min(reference.maximumPivots, chosen.pivots);
+                        auto retried =
+                            advance.advance(build(builder_, chosenKey, 0),
+                                            reference, workspace);
+                        out.path.pivots += retried.pivots;
+                        out.path.factorizations += retried.factorizations;
+                        out.path.updates += retried.updates;
+                        out.factorReuses += retried.reuses;
+                        out.path.singularAssignments +=
+                            retried.singular && !chosen.singular;
+                        if (retried.status == PathLPStatus::Cancelled ||
+                            retried.status == PathLPStatus::WorkLimit)
+                        {
+                            out.status =
+                                retried.status == PathLPStatus::Cancelled
+                                    ? PartitionPathStatus::Cancelled
+                                    : PartitionPathStatus::WorkLimit;
+                            break;
+                        }
+                        if (positive(retried))
+                        {
+                            chosen = std::move(retried);
+                            if (!normalizeStep())
+                            {
+                                out.status =
+                                    PartitionPathStatus::NumericalFailure;
+                                break;
+                            }
+                        }
+                    }
+                    if (request.directionFirst && !segmentValid)
+                        segmentValid = validSegment();
+                    if (!segmentValid)
                     {
                         out.status = PartitionPathStatus::NumericalFailure;
                         break;

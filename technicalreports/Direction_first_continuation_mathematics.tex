@@ -1,0 +1,232 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\Diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{Direction-first fixed-curvature continuation\\Mathematics and algorithms}
+\author{Homotopy BCR project}
+\date{5 December 2026}
+\begin{document}
+\maketitle
+\section{Scope and model}
+This supplements the BCRKSI/WBCRKSI and fixed-curvature OTR regime-LP
+handoffs. Replace the first zero-progress trial by a normalized outgoing
+direction search. Use global blocker switches to guide assignment search,
+with exhaustive feasibility as a fallback. No outer optimization is included.
+No bound of two eliminations or two simplex pivots is asserted.
+
+Fix beta greater than zero, total curvature kappa nonnegative, and an optional
+branch partition $(L,F,Z)$: undecided, selected, excluded. The all-undecided
+case recovers the original formulation. Let $U=L\cup F$, $Q=A^\top A$,
+$c=A^\top b$, and require
+\[
+ Q_{UU}+\beta I-\Diag_U(\kappa_L,0_F)\succeq0.
+\]
+For delta nonnegative minimize, with $x_Z=0$,
+\[
+ B(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2+\beta\delta^2|F|
+ +\sum_{i\in L}\bigl[\beta\delta^2-
+ (\sqrt\beta\delta-\sqrt{\kappa_i}|x_i|)_+^2\bigr].
+\]
+BCR has kappa equal to beta; a direct-q ridge adapter uses kappa equal to
+beta plus q. Fixed OTR can include zero curvature. All data, curvature and
+branch states remain fixed during a path. A free intercept is centered out
+consistently and is neither penalized nor counted.
+
+\section{Anchor and normalization}
+Use an exact optimal anchor $(\bar x,\bar\delta)$ with $\bar\delta>0$.
+Choose parameter direction $s\in\{-1,1\}$ and positive remaining distance.
+Seek
+\[
+ x(t)=\bar x+tv,\qquad \delta(t)=\bar\delta+st,\qquad t\ge0.
+\]
+Only delta's derivative is normalized. Do not impose $\|v\|=1$ or require
+v nonzero: a constant solution plateau is valid parameter progress.
+Set $g=Q\bar x-c$, and, for positive kappa,
+$a_i=\sqrt{\beta\kappa_i}$, $h_i=\sqrt{\beta/\kappa_i}$.
+The anchor must satisfy the fixed-model KKT conditions before classification.
+Delta zero uses ridge initialization and a separate one-sided treatment.
+
+On positive-curvature undecided coordinates, define
+\[
+\begin{array}{ll}
+K_0:&|\bar x_i|>h_i\bar\delta,\\
+K_1\mathbin{\dot\cup}K_2:&|\bar x_i|=h_i\bar\delta,\\
+K_3:&0<|\bar x_i|<h_i\bar\delta,\\
+K_4\mathbin{\dot\cup}K_5:&\bar x_i=0,\ |g_i|=a_i\bar\delta,\\
+K_6:&\bar x_i=0,\ 0<|g_i|<a_i\bar\delta,\\
+K_7:&\bar x_i=0,\ g_i=0.
+\end{array}
+\]
+Only the two boundary pairs are assigned during local search. Set theta to
+the sign of nonzero anchor coordinates, and to minus the sign of g on
+saturated zeros. Exclude zero-curvature coordinates from threshold labels.
+
+\section{Direction equations and boundary inequalities}
+Selected coordinates and undecided zero-curvature coordinates obey
+$(Qv)_i+\beta v_i=0$; excluded coordinates obey $v_i=0$.
+Strict regimes impose
+\[
+\begin{array}{ll}
+i\in K_0:&(Qv)_i+\beta v_i=0,\\
+i\in K_3:&(Qv)_i+(\beta-\kappa_i)v_i+a_i s\theta_i=0,\\
+i\in K_6\cup K_7:&v_i=0.
+\end{array}
+\]
+At a threshold define $r_i=\theta_i v_i-h_i s$. The branches are
+\[
+\begin{array}{ll}
+K_1:&r_i\ge0,\quad (Qv)_i+\beta v_i=0,\\
+K_2:&r_i\le0,\quad (Qv)_i+(\beta-\kappa_i)v_i+a_i s\theta_i=0.
+\end{array}
+\]
+At r equal to zero the equations agree. At a saturated zero the branches are
+\[
+\begin{array}{ll}
+K_4:&\theta_i v_i\ge0,\quad
+ (Qv)_i+(\beta-\kappa_i)v_i+a_i s\theta_i=0,\\
+K_5:&v_i=0,\quad \theta_i(Qv)_i+a_i s\ge0.
+\end{array}
+\]
+These conditions define a finite union of linear feasibility sets in v.
+This formulation uses branch disjunctions; it does not claim that the union
+cannot have another useful convex or complementarity representation.
+
+\section{Per-assignment system and singular feasibility}
+For an assignment sigma let $S=K_2\cup K_3\cup K_4$ and let J contain
+selected, zero-curvature undecided and all assigned nonzero-regime coordinates.
+Set the other direction entries to zero. Then
+\[
+ H_\sigma v_J=-s a_\sigma,\quad
+ H_\sigma=Q_{JJ}+\beta I-\Diag_J(\kappa_i\mathbf1_{i\in S}),\quad
+ (a_\sigma)_i=a_i\theta_i\mathbf1_{i\in S}.
+\]
+For nonsingular H the direction is uniquely determined by one solve. Test
+all boundary inequalities above. A violated inequality gives a blocker:
+K1 to K2 when r is negative, K2 to K1 when r is positive, K4 to K5 when
+theta times v is negative, K5 to K4 when its derivative inequality is negative.
+
+For singular H, first test consistency. If consistent, write
+$v_J=v_p+Ny$, where columns of N span its kernel, and solve the remaining
+linear inequalities in y. A violated inequality at one particular solution
+v-p is not an infeasibility proof for the assignment. A minimum-norm direction
+may be an optional selection objective over the feasible set, not a requirement.
+
+\begin{proposition}[Local direction correctness and completeness]
+Every feasible direction of an assignment yields an optimal straight segment
+for sufficiently small positive t. Conversely every outgoing optimal straight
+segment from the anchor has a direction feasible in at least one assignment.
+More generally, under this finite closed regime representation, if optimal
+points at advancing parameters approach the anchor, at least one assignment
+has an outgoing straight segment from it.
+\end{proposition}
+\begin{proof}
+Regime stationarity is affine in x and delta. The anchor equations and their
+differentiated equations therefore imply stationarity identically on the ray.
+Active inequalities have nonnegative derivatives by construction, while strict
+inequalities retain positive margins for sufficiently small t. Convex KKT
+conditions imply optimality. Conversely a straight segment can be restricted
+to an initial subsegment with constant signs/regimes; differentiating gives
+these conditions. For approaching points, select a subsequence in one of the
+finitely many closed regime polyhedra. That polyhedron contains the anchor
+and a point at an advancing parameter; their joining segment is feasible.
+\end{proof}
+
+\section{Maximal step for a selected direction}
+Use all validity inequalities for the selected regime, not only the active
+ones used by the direction search. Useful nonnegative margins are
+\[
+\begin{array}{ll}
+\text{large:}&\theta_i x_i-h_i\delta,\\
+\text{small:}&\theta_i x_i,\quad h_i\delta-\theta_i x_i,\\
+\text{zero:}&a_i\delta-g_i(x),\quad a_i\delta+g_i(x).
+\end{array}
+\]
+Include parameter nonnegativity and the requested end parameter. Write every
+margin as $m_j+t\dot m_j$. Then
+\[
+ t_{\max}=\min_{\dot m_j<0}\frac{m_j}{-\dot m_j},
+\]
+with infinity if no constraint limits the ray. Initially zero margins have
+nonnegative derivatives; hence t-max is positive when the requested parameter
+distance is positive. Accept all tied endpoint events. The step is maximal
+in this regime along this v, not maximal over all directions or all regimes.
+If reusing a legacy LP with extra correlation-sign restrictions, include those
+restrictions in its ratio test; alternatively explicitly change representation
+and use the full two-sided zero inequalities above.
+
+\section{Global-switch-guided enumeration}
+Freeze the anchor throughout the direction search.
+\begin{enumerate}
+\item Start with inherited boundary labels and compatible factorization.
+\item Solve the assignment direction problem, including the nullspace
+inequalities for singular systems. If feasible, compute and verify t-max.
+\item For a nonsingular infeasible direction, flip all violated boundary
+labels as the preferred next assignment. Reuse safe factorization updates.
+\item On repetition, unavailable blocker guidance, or failed heuristic trials,
+try individual/subset switches, then all remaining boundary assignments.
+\item Mark an assignment infeasible only on a valid feasibility decision.
+Numerical uncertainty or budget exits remain unresolved and cannot be skipped
+in a claimed complete search. Distinguish attempted and certified-infeasible.
+\item Stop at the first valid direction, unless an explicitly budgeted policy
+requests alternative directions. If all assignments are infeasible, invoke
+optional relocation search or return a fixed-anchor stall.
+\end{enumerate}
+With m boundary coordinates there are at most $2^m$ assignments. This bounds
+assignment enumeration, not arithmetic cost or path length. Global switching
+is a search-order heuristic, not a two-trial theorem or noncycling guarantee.
+A complete feasibility backend and exhaustive coverage find a direction if
+one exists. Budgeted search has only a partial-search guarantee.
+
+\section{Relocation and basis interpretation}
+Search infeasibility at this representative does not establish global path
+termination. Relocation seeks another certified minimizer $x'$ at the same
+delta with an outgoing certificate. Convexity validates the fixed-delta segment
+joining the two. A complete outgoing-representative search is needed to claim
+completeness; do not silently relocate during singular preprocessing.
+A zero-ratio simplex pivot changes the basis without changing the full LP
+point. Reassigning labels does not itself relocate the anchor.
+
+\section{Counterexample to two global trials}
+Take beta and both curvatures equal to one, with
+\[
+ Q=\begin{pmatrix}1&2\\2&41/10\end{pmatrix},\quad
+ c=(4,71/10)^\top,\quad \bar x=(1,1)^\top,\quad \bar\delta=1,
+ \quad s=1.
+\]
+One realization is $A=\left(\begin{smallmatrix}1&2\\0&1/\sqrt{10}\end{smallmatrix}\right)$,
+$b=(4,-9/\sqrt{10})^\top$. Starting both labels at K1 gives v zero, with
+both large margins having derivative minus one. The global switch to both
+K2 gives $v=(-21,10)^\top$ and small upper-margin derivatives $(22,-9)$.
+Both assignments block, despite nonsingular reduced matrices of determinants
+$31/5$ and $1/10$. Switching coordinate two back to K1 gives
+\[
+ v=(-51/11,20/11)^\top,\quad t_{\max}=11/51.
+\]
+The final reduced determinant is $11/10$. The positive-definite Q makes the
+BCR minimizer unique, so no relocation explains the failures. Appending a
+separate row/column block $[1\ 1]$ to A and zero to b yields a wide 3 by 4
+example with the same behavior and zero extra coordinates.
+
+\section{Relation to the existing dictionary and efficiency}
+For a nonsingular prescribed regime dictionary $z_B+d\gamma=h$, the outgoing
+lifted direction is $-d$. In full lifted notation the normalized test is
+\[
+ E\dot z=-a_\gamma,\qquad \dot z_j\ge0\text{ if }z_j^0=0.
+\]
+Thus existing elimination already provides this information. A direct reduced
+solve can avoid slack variables, zero-step pivots and basis reconstruction,
+but cannot avoid the coupled linear algebra. Skip a known zero-ratio pivot
+if the pre-pivot dictionary already identifies blockers. Retain the old method
+as a reference and fallback; speedup depends on sparsity, factorization reuse,
+singular trials and assignment counts.
+
+Use xi for the continuous path parameter. Advancing segments change delta;
+relocation segments hold delta fixed. Branch-and-bound lower bounds require
+certified optimality or a valid dual bound; candidates use the actual original
+objective separately. Neither a direction trial nor an approximate primal
+value alone supplies a pruning certificate.
+\end{document}

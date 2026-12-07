@@ -186,6 +186,8 @@ namespace l0l2::linearmodel::leastsquares
         bool firstPositive = false;         ///< LP early positive stopping.
         bool reuse = true; ///< Reuse factors and guarded diagonal updates.
         std::stop_token cancellation; ///< Cooperative cancellation.
+        bool directionFirst =
+            false; ///< Normalize direction before the ratio test.
     };
 
     /** @brief Regime outcome, distinct from node feasibility.
@@ -341,8 +343,20 @@ namespace l0l2::linearmodel::leastsquares
             if ((s.matrix * anchor + r.delta * s.linear - s.correlation)
                     .norm() > r.tolerance * scale * Scalar(10))
             {
-                out.status = PathLPStatus::Infeasible;
+                out.status = r.directionFirst ? PathLPStatus::NumericalFailure
+                                              : PathLPStatus::Infeasible;
                 return out;
+            }
+            if (r.directionFirst)
+            {
+                Vector<Scalar> inactive = r.anchor;
+                for (Index i : s.active)
+                    inactive[i] = 0;
+                if (inactive.norm() > r.tolerance * (1 + r.anchor.norm()))
+                {
+                    out.status = PathLPStatus::NumericalFailure;
+                    return out;
+                }
             }
             const Vector<Scalar> slack =
                 s.upper - s.inequalities * anchor - s.parameter * r.delta;
@@ -423,6 +437,154 @@ namespace l0l2::linearmodel::leastsquares
                     workspace.active = s.active;
                     workspace.ready = true;
                 }
+            }
+            if (r.directionFirst)
+            {
+                if (r.cancellation.stop_requested())
+                {
+                    out.status = PathLPStatus::Cancelled;
+                    return out;
+                }
+                if (r.bound == 0)
+                {
+                    out.endpoint = r.anchor;
+                    return out;
+                }
+                // Normalize only delta's derivative. A zero coefficient slope
+                // is a valid plateau. No point at the anchor is relocated.
+                Vector<Scalar> v = Scalar(r.direction) * slope;
+                std::vector<Index> boundary;
+                for (Index i = 0; i < slack.size(); ++i)
+                    if (slack[i] <=
+                        r.eventTolerance *
+                            (1 + std::abs(s.upper[i]) +
+                             std::abs(s.parameter[i] * r.delta) +
+                             s.inequalities.row(i).norm() * anchor.norm()))
+                        boundary.push_back(i);
+                if (!fullRank)
+                {
+                    out.singular = true;
+                    // General direction-feasibility LP: unrestricted v is
+                    // split, equalities are paired inequalities. The objective
+                    // is zero; strict-at-anchor margins do not constrain v.
+                    const Index rows = 2 * k + Index(boundary.size());
+                    Matrix<Scalar> A = Matrix<Scalar>::Zero(rows, 2 * k);
+                    Vector<Scalar> b = Vector<Scalar>::Zero(rows);
+                    A.block(0, 0, k, k) = s.matrix;
+                    A.block(0, k, k, k) = -s.matrix;
+                    b.head(k) = -Scalar(r.direction) * s.linear;
+                    A.middleRows(k, k) = -A.topRows(k);
+                    b.segment(k, k) = -b.head(k);
+                    for (Index j = 0; j < Index(boundary.size()); ++j)
+                    {
+                        const Index i = boundary[std::size_t(j)];
+                        A.block(2 * k + j, 0, 1, k) = s.inequalities.row(i);
+                        A.block(2 * k + j, k, 1, k) = -s.inequalities.row(i);
+                        b[2 * k + j] = -Scalar(r.direction) * s.parameter[i];
+                    }
+                    const Vector<Scalar> objective =
+                        Vector<Scalar>::Zero(2 * k);
+                    auto lp = strategies.regimeSolver.solve(
+                        A, b, objective, r.tolerance, r.maximumPivots,
+                        r.cancellation, false);
+                    out.status = lp.status;
+                    out.pivots = lp.pivots;
+                    if (lp.status != PathLPStatus::Optimal)
+                        return out;
+                    if (lp.x.size() != 2 * k || !lp.x.allFinite())
+                    {
+                        out.status = PathLPStatus::NumericalFailure;
+                        return out;
+                    }
+                    v = lp.x.head(k) - lp.x.tail(k);
+                }
+                const Vector<Scalar> equalityResidual =
+                    s.matrix * v + Scalar(r.direction) * s.linear;
+                const Scalar directionScale =
+                    1 + s.linear.norm() + s.matrix.norm() * v.norm();
+                if (!v.allFinite() || !equalityResidual.allFinite() ||
+                    !std::isfinite(directionScale) ||
+                    equalityResidual.norm() >
+                        r.tolerance * Scalar(10) * directionScale)
+                {
+                    out.status = PathLPStatus::NumericalFailure;
+                    return out;
+                }
+                const Vector<Scalar> rates =
+                    s.inequalities * v + Scalar(r.direction) * s.parameter;
+                if (!rates.allFinite())
+                {
+                    out.status = PathLPStatus::NumericalFailure;
+                    return out;
+                }
+                for (Index i : boundary)
+                    if (rates[i] > 0)
+                    {
+                        if (rates[i] >
+                            r.tolerance * Scalar(10) *
+                                (1 + std::abs(s.parameter[i]) +
+                                 s.inequalities.row(i).norm() * v.norm()))
+                            out.blockers.push_back(s.owners[std::size_t(i)]);
+                        else
+                            out.status = PathLPStatus::NumericalFailure;
+                    }
+                std::sort(out.blockers.begin(), out.blockers.end());
+                out.blockers.erase(
+                    std::unique(out.blockers.begin(), out.blockers.end()),
+                    out.blockers.end());
+                if (!out.blockers.empty() ||
+                    out.status != PathLPStatus::Optimal)
+                    return out;
+                out.step =
+                    r.direction < 0 ? std::min(r.bound, r.delta) : r.bound;
+                for (Index i = 0; i < rates.size(); ++i)
+                    if (rates[i] > 0)
+                        out.step = std::min(
+                            out.step, std::max(Scalar(0), slack[i]) / rates[i]);
+                for (Index i = 0; i < rates.size(); ++i)
+                    if (rates[i] > 0 &&
+                        std::abs(std::max(Scalar(0), slack[i]) -
+                                 rates[i] * out.step) <=
+                            r.eventTolerance * (1 + std::abs(slack[i]) +
+                                                std::abs(rates[i] * out.step)))
+                        out.blockers.push_back(s.owners[std::size_t(i)]);
+                std::sort(out.blockers.begin(), out.blockers.end());
+                out.blockers.erase(
+                    std::unique(out.blockers.begin(), out.blockers.end()),
+                    out.blockers.end());
+                // Check the physical endpoint without correcting its ray.
+                const Vector<Scalar> endpoint = anchor + out.step * v;
+                const Scalar delta = r.delta + Scalar(r.direction) * out.step;
+                const Vector<Scalar> violation =
+                    s.inequalities * endpoint + s.parameter * delta - s.upper;
+                const Vector<Scalar> endpointResidual =
+                    s.matrix * endpoint + s.linear * delta - s.correlation;
+                const Scalar endpointScale = 1 + s.correlation.norm() +
+                                             s.matrix.norm() * endpoint.norm() +
+                                             s.linear.norm() * std::abs(delta);
+                bool valid = endpoint.allFinite() && violation.allFinite() &&
+                             endpointResidual.allFinite() &&
+                             std::isfinite(out.step) &&
+                             std::isfinite(endpointScale) &&
+                             endpointResidual.norm() <=
+                                 r.tolerance * Scalar(10) * endpointScale;
+                for (Index i = 0; i < violation.size(); ++i)
+                    valid = valid && violation[i] <=
+                                         r.tolerance * Scalar(10) *
+                                             (1 + std::abs(s.upper[i]) +
+                                              std::abs(s.parameter[i] * delta) +
+                                              s.inequalities.row(i).norm() *
+                                                  endpoint.norm());
+                if (!valid)
+                {
+                    out.step = 0;
+                    out.status = PathLPStatus::NumericalFailure;
+                    return out;
+                }
+                out.endpoint = Vector<Scalar>::Zero(s.columns);
+                for (Index j = 0; j < k; ++j)
+                    out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+                return out;
             }
             if (fullRank)
             {

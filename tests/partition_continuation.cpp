@@ -68,6 +68,7 @@ template <class S> void partitions()
                         {
                             typename Path::Options options;
                             options.path.extendFirstPositive = extend;
+                            options.path.directionFirst = extend;
                             if (extend)
                                 options.path.stopping =
                                     Path::Native::StoppingMode::FirstPositive;
@@ -679,10 +680,126 @@ template <class S> void wideWeightedPreprocessing()
         "wide weighted preprocessing formed or required a dense feature Gram");
 }
 
+// A minimum-norm particular direction (1,0) violates the active constraint,
+// but the kernel correction (0,1) makes this assignment feasible.
+template <class S> void normalizedDirectionContracts()
+{
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-10);
+    PartitionRegimeSystem<S> system;
+    system.columns = 2;
+    system.active = {0, 1};
+    system.matrix = Matrix<S>::Zero(2, 2);
+    system.matrix(0, 0) = 1;
+    system.linear = (Vector<S>(2) << -1, 0).finished();
+    system.correlation = system.linear;
+    system.inequalities = Matrix<S>::Zero(1, 2);
+    system.inequalities(0, 1) = -1;
+    system.parameter = Vector<S>::Ones(1);
+    system.upper = Vector<S>::Ones(1);
+    system.owners = {1};
+    PartitionAdvanceRequest<S> r;
+    r.anchor = Vector<S>::Zero(2);
+    r.delta = 1;
+    r.bound = 1;
+    r.tolerance = r.rankTolerance = r.eventTolerance = tol;
+    r.directionFirst = true;
+    PartitionRegimeAdvance<S> advance;
+    typename PartitionRegimeAdvance<S>::Workspace work;
+    auto solved = advance.advance(system, r, work);
+    require(
+        solved.status == PathLPStatus::Optimal && solved.step == 1 &&
+            std::abs(solved.endpoint[0] - 1) < tol * 20 &&
+            solved.endpoint[1] >= 1 - tol * 20,
+        "singular particular direction suppressed feasible kernel correction");
+    r.maximumPivots = 0;
+    require(advance.advance(system, r, work).status == PathLPStatus::WorkLimit,
+            "normalized feasibility lost its pivot budget status");
+    r.maximumPivots = 100000;
+    system.inequalities.conservativeResize(2, 2);
+    system.inequalities.row(1) << 0, 1;
+    system.parameter.conservativeResize(2);
+    system.parameter[1] = 0;
+    system.upper.conservativeResize(2);
+    system.upper[1] = 0;
+    system.owners.push_back(1);
+    require(advance.advance(system, r, work).status == PathLPStatus::Infeasible,
+            "infeasible singular direction was accepted");
+    system.linear[1] = 1;
+    system.correlation[1] = 1;
+    require(advance.advance(system, r, work).status == PathLPStatus::Infeasible,
+            "inconsistent differentiated equalities were accepted");
+    system.matrix.setIdentity();
+    system.linear.setZero();
+    system.correlation.setZero();
+    system.parameter.setZero();
+    system.upper.setOnes();
+    r.direction = -1;
+    solved = advance.advance(system, r, work);
+    require(
+        solved.step == 1 && solved.endpoint.isZero(S(0)),
+        "constant coefficient plateau rejected normalized parameter progress");
+    r.bound = 0;
+    require(advance.advance(system, r, work).step == 0,
+            "zero remaining distance was treated as positive progress");
+    r.bound = 1;
+    std::stop_source stop;
+    stop.request_stop();
+    r.cancellation = stop.get_token();
+    require(advance.advance(system, r, work).status == PathLPStatus::Cancelled,
+            "normalized direction cancellation lost its status");
+}
+
+template <class S> void longDirectionSegments()
+{
+    Matrix<S> a(5, 3);
+    a << 1, S(.4), 0, 0, 1, S(.3), S(.2), 0, 1, 1, S(-.2), S(.5), S(.3), S(.7),
+        S(-.2);
+    Vector<S> b(5);
+    b << 2, -1, S(.4), S(.8), S(-.3);
+    using Path = PartitionOTRKSI<S>;
+    for (S beta : {S(.01), S(2)})
+        for (auto execution : {PartitionExecution::ExplicitStates,
+                               PartitionExecution::EliminateSelected})
+            for (auto strategy : {Strategy::SequentialFromL2Solution,
+                                  Strategy::SequentialFromZeroSolution})
+            {
+                typename Path::Options options;
+                options.path.beta = beta;
+                options.path.tolerance =
+                    std::same_as<S, float> ? S(2e-6) : S(1e-10);
+                options.path.directionFirst = true;
+                options.path.stopping =
+                    Path::Native::StoppingMode::FirstPositive;
+                options.path.strategy = strategy;
+                options.path.relocation = PathRelocation::Exhaustive;
+                options.execution = execution;
+                const Vector<S> kappa =
+                    (Vector<S>(3) << beta * S(.5), 0, beta * S(.7)).finished();
+                const auto result =
+                    Path(options, OTRKappaModel<S>{kappa}).fit(a, b);
+                require(result.status == PartitionPathStatus::Complete,
+                        "long direction ray failed independent gap validation");
+                for (const auto &segment : result.path.segments)
+                    for (const auto &point : {segment.begin, segment.end})
+                    {
+                        const auto e = evaluateCurvature(
+                            a, b, result.path.coefficients, point, beta);
+                        require(e.fenchelGap <=
+                                    S(100) * options.path.tolerance *
+                                        (1 + std::abs(e.relaxationPrimal)),
+                                "reference retry bypassed Fenchel validation");
+                    }
+            }
+}
+
 int main()
 {
     try
     {
+        longDirectionSegments<float>();
+        longDirectionSegments<double>();
+        normalizedDirectionContracts<float>();
+        normalizedDirectionContracts<double>();
         partitions<float>();
         partitions<double>();
         endpointsAndRelocation<float>();

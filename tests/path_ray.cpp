@@ -175,10 +175,180 @@ template <class S> void nativeAndPartition()
     }
 }
 
+template <class S> void directionFirst()
+{
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-10);
+    Matrix<S> a(2, 2);
+    a << 1, 2, 0, 1 / std::sqrt(S(10));
+    Vector<S> b(2);
+    b << 4, -9 / std::sqrt(S(10));
+    const auto coefficients = BCRKSIModel<S>{}.coefficients(a, b, S(1));
+    const Vector<S> c = a.transpose() * b;
+    PartitionRegimeBuilder<S> builder;
+    PartitionRegimeAdvance<S> advance;
+    typename PartitionRegimeAdvance<S>::Workspace work;
+    PartitionAdvanceRequest<S> request;
+    request.anchor = Vector<S>::Ones(2);
+    request.delta = 1;
+    request.direction = 1;
+    request.bound = 1;
+    request.tolerance = request.rankTolerance = request.eventTolerance = tol;
+    request.directionFirst = true;
+    auto trial = [&](std::vector<int> key) {
+        return advance.advance(builder.build(a, c, coefficients, S(1), key),
+                               request, work);
+    };
+    const auto large = trial({3, 3});
+    require(large.step == 0 && large.blockers.size() == 2,
+            "both-large normalized direction should have two blockers");
+    const auto small = trial({1, 1});
+    require(small.step == 0 && small.blockers == std::vector<Index>{1},
+            "both-small normalized direction should block coordinate two");
+    const auto mixed = trial({1, 3});
+    require(std::abs(mixed.step - S(11) / 51) < tol * 100 &&
+                (mixed.endpoint -
+                 (request.anchor +
+                  mixed.step *
+                      (Vector<S>(2) << -S(51) / 11, S(20) / 11).finished()))
+                        .norm() < tol * 100,
+            "mixed direction or maximal step differs from rational reference");
+    // Independently check the small equation and large ridge equation.
+    const Vector<S> g =
+        a.transpose() * (a * mixed.endpoint - b) + mixed.endpoint;
+    require(std::abs(g[0] - mixed.endpoint[0] + 1 + mixed.step) < tol * 100 &&
+                std::abs(g[1]) < tol * 100,
+            "direction endpoint fails independent KKT equations");
+    // Exercise the actual global-switch controller, including its wide lift.
+    for (bool wide : {false, true})
+    {
+        Matrix<S> design = Matrix<S>::Zero(wide ? 3 : 2, wide ? 4 : 2);
+        design.topLeftCorner(2, 2) = a;
+        Vector<S> target = Vector<S>::Zero(design.rows());
+        target.head(2) = b;
+        if (wide)
+            design(2, 2) = design(2, 3) = 1;
+        using CounterNative = BCRNEW<S>;
+        typename CounterNative::Param controls;
+        controls.directionFirst = true;
+        controls.stopping = CounterNative::StoppingMode::FirstPositive;
+        controls.strategy = Strategy::SequentialFromL2Solution;
+        controls.delta = S(1.1);
+        controls.tolerance = tol;
+        const auto path = CounterNative(controls).fit(design, target);
+        require(path.status == CounterNative::Status::Complete &&
+                    path.relocations == 0 &&
+                    std::abs(path.solution.x[0] - (1 - S(51) / 11 * S(.1))) <
+                        tol * 100 &&
+                    std::abs(path.solution.x[1] - (1 + S(20) / 11 * S(.1))) <
+                        tol * 100,
+                "global switching failed the rational counterexample");
+        if (wide)
+            require(path.solution.x.tail(2).isZero(tol * 100),
+                    "wide counterexample activated the independent zero block");
+        controls.maximumAssignments = 1;
+        const auto limited = CounterNative(controls).fit(design, target);
+        require(limited.status == CounterNative::Status::WorkLimit,
+                "direction assignment budget was presented as exhaustion");
+    }
+    // Singular feasible directions must retain the nullspace freedom.
+    a = Matrix<S>::Ones(1, 2);
+    b = Vector<S>::Constant(1, 2);
+    const auto singularCoefficients = BCRKSIModel<S>{}.coefficients(a, b, S(1));
+    request.anchor.setZero();
+    request.delta = 2;
+    request.direction = -1;
+    const Vector<S> singularC = a.transpose() * b;
+    const auto singular = advance.advance(
+        builder.build(a, singularC, singularCoefficients, S(1), {1, 1}),
+        request, work);
+    require(singular.singular && singular.status == PathLPStatus::Optimal &&
+                std::abs(singular.step - 1) < tol * 100 &&
+                std::abs(singular.endpoint.sum() - 1) < tol * 100,
+            "singular normalized feasibility lost a feasible direction");
+    using Native = BCRNEW<S>;
+    typename Native::Param p;
+    require(!p.directionFirst, "direction-first must default off");
+    p.directionFirst = true;
+    p.stopping = Native::StoppingMode::FirstPositive;
+    p.tolerance = tol;
+    p.delta = 1;
+    p.avoidGram = true;
+    const auto native = Native(p).fit(a, b);
+    require(native.status == Native::Status::Complete &&
+                std::abs(native.solution.x.sum() - 1) < tol * 100,
+            "native direction-first singular integration failed");
+    a.resize(3, 4);
+    a.setZero();
+    a(0, 0) = a(0, 1) = a(1, 2) = a(2, 3) = 1;
+    b.resize(3);
+    b << 2, 1, 3;
+    CoordinateStates states(4);
+    states << CoordinateState::Unknown, CoordinateState::Unknown,
+        CoordinateState::Nonzero, CoordinateState::Zero;
+    for (auto execution : {PartitionExecution::ExplicitStates,
+                           PartitionExecution::EliminateSelected})
+    {
+        typename PartitionContinuation<S>::Options options;
+        options.path = p;
+        options.execution = execution;
+        const auto node = PartitionContinuation<S>(options).fit(a, b, states);
+        require(node.status == PartitionPathStatus::Complete &&
+                    std::abs(node.path.solution.x[2] - S(.5)) < tol * 100 &&
+                    node.path.solution.x[3] == 0,
+                "partition direction-first recovery failed");
+    }
+}
+
+template <class S> void zeroCurvatureDirections()
+{
+    using Native = BCRNEW<S, OTRKappaModel<S>>;
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-10);
+    Matrix<S> a(2, 2);
+    a << 1, S(.3), 0, 1;
+    Vector<S> b(2);
+    b << 1, 2;
+    for (bool allZero : {false, true})
+        for (auto strategy : {Strategy::SequentialFromZeroSolution,
+                              Strategy::SequentialFromL2Solution})
+        {
+            Vector<S> kappa(2);
+            kappa << 0, allZero ? S(0) : S(1);
+            typename Native::Param p;
+            p.directionFirst = true;
+            p.stopping = Native::StoppingMode::FirstPositive;
+            p.tolerance = tol;
+            p.strategy = strategy;
+            const auto path = Native(p, OTRKappaModel<S>{kappa}).fit(a, b);
+            require(path.status == Native::Status::Complete && path.fullPath,
+                    "zero-curvature native direction path incomplete");
+            for (S delta : {S(0), S(.2), S(.8), S(2), S(10)})
+            {
+                const auto point = path.solutionAt(delta);
+                require(bool(point), "zero-curvature plateau query missing");
+                const Vector<S> g =
+                    a.transpose() * (a * point->x - b) + point->x;
+                require(std::abs(g[0]) < tol * 100,
+                        "zero-curvature coordinate was thresholded");
+                S error = std::abs(g[1]);
+                if (!allZero && std::abs(point->x[1]) <= tol * 10)
+                    error = std::max(S(0), std::abs(g[1]) - delta);
+                else if (!allZero && std::abs(point->x[1]) < delta)
+                    error = std::abs(g[1] - point->x[1] +
+                                     delta * (point->x[1] > 0 ? 1 : -1));
+                require(error < tol * 100,
+                        "mixed-curvature path violates independent KKT");
+            }
+        }
+}
+
 int main()
 {
     try
     {
+        zeroCurvatureDirections<float>();
+        zeroCurvatureDirections<double>();
+        directionFirst<float>();
+        directionFirst<double>();
         analyticRays<float>();
         analyticRays<double>();
         nativeAndPartition<float>();

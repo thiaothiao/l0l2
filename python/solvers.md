@@ -1,5 +1,27 @@
 # Python solver API
 
+The optional `directionFirst` path control defaults to `false`. Under
+`FirstPositive`, it solves the normalized outgoing direction at a frozen anchor,
+then computes the maximal step within the chosen closed regime. Set
+`param.directionFirst = true` for BCRNEW, or
+`options.path.directionFirst = true` for partition continuation (the same field
+is exposed in both Python precisions). `RegimeOptimal` and `CertifiedFullCell`
+retain their existing strategy. The legacy strategy remains selectable by
+leaving the control false.
+
+The reduced solve reuses worker-local active products and guarded factors;
+singular assignments use a direction-feasibility LP, including nullspace
+freedom. Both zero-correlation inequalities govern zero coordinates. Existing
+global blocker switching, bounded exhaustive assignment search, cancellation,
+relocation and numerical validation remain in force. Direction feasibility
+is numerical evidence, not a rigorous sparse optimality certificate; budgets
+and uncertain solves retain partial-search semantics. No speedup is promised.
+`extendFirstPositive` is independent and can additionally extend the accepted
+ray beyond its initial regime using general optimality. Active dense systems
+remain necessary. Native direction-first traversal uses raw design products
+without constructing the legacy full or signed Gram. Model preparation and
+canonical relocation can still require dense matrices.
+
 `PathOptionsf/d.extendFirstPositive` defaults to `False`. Enable it with
 `PathStoppingMode.FirstPositive` to extend the physical ray using full model
 optimality conditions. Partition paths use the same control through
@@ -455,3 +477,10 @@ Each accepted vector is evaluated against the original objective and updates
 the incumbent witness and value together. The primary lower-bound channel is
 unchanged. See the [native guide](../l0l2/leastsquares/branchandbound/branchandbound.md#optional-bcr-candidates)
 for paid-state semantics, numerical limitations and synchronous execution.
+
+When a direction-first partition segment fails independent full-model
+validation, the controller retries that same frozen-anchor assignment with
+the legacy endpoint-refined regime solve. It accounts for the remaining pivot
+budget and accepts the reference segment only if the original KKT and Fenchel
+checks pass. No tolerance is relaxed and no relocation is inferred. This
+fallback can matter for long float rays with small ridge coefficients.

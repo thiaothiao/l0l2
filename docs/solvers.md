@@ -1,5 +1,27 @@
 # Solver API and documentation
 
+The optional `directionFirst` path control defaults to `false`. Under
+`FirstPositive`, it solves the normalized outgoing direction at a frozen anchor,
+then computes the maximal step within the chosen closed regime. Set
+`param.directionFirst = true` for BCRNEW, or
+`options.path.directionFirst = true` for partition continuation (the same field
+is exposed in both Python precisions). `RegimeOptimal` and `CertifiedFullCell`
+retain their existing strategy. The legacy strategy remains selectable by
+leaving the control false.
+
+The reduced solve reuses worker-local active products and guarded factors;
+singular assignments use a direction-feasibility LP, including nullspace
+freedom. Both zero-correlation inequalities govern zero coordinates. Existing
+global blocker switching, bounded exhaustive assignment search, cancellation,
+relocation and numerical validation remain in force. Direction feasibility
+is numerical evidence, not a rigorous sparse optimality certificate; budgets
+and uncertain solves retain partial-search semantics. No speedup is promised.
+`extendFirstPositive` is independent and can additionally extend the accepted
+ray beyond its initial regime using general optimality. Active dense systems
+remain necessary. Native direction-first traversal uses raw design products
+without constructing the legacy full or signed Gram. Model preparation and
+canonical relocation can still require dense matrices.
+
 BCRNEW and partition continuation offer the opt-in
 `extendFirstPositive` path control: a scalar search extends the physical ray
 under general model optimality, independently of its initial regime labels,
