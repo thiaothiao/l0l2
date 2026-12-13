@@ -1,0 +1,225 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\Diag}{\operatorname{Diag}}
+\setlength{\emergencystretch}{3em}
+\title{BCRKSI, WBCRKSI and fixed-curvature OTR\\Virtual alternatives: mathematics and algorithms}
+\author{Homotopy BCR project}
+\date{7 December 2026}
+\begin{document}
+\maketitle
+\section{Purpose and scope}
+Maintain one active dictionary with virtual alternatives expressed in its
+coordinates. Preserve inherited assignments and a compatible nonsingular basis;
+do not reset to a canonical assignment. Exchange one coordinate at a time.
+Optimize specifically for at most one ambiguous coordinate. Use tracking and
+exhaustive assignment search when blocker-guided trials are inconclusive.
+This document supplements Direction\_first\_continuation\_mathematics.tex.
+It treats fixed curvature, not optimization of weights or OTR parameters.
+The term virtual row may denote an entire alternative equation block.
+Virtual alternatives are not simultaneous constraints.
+
+\section{Model and exact boundary directions}
+Let $Q=A^\top A$, $c=A^\top b$, $\beta>0$, and fixed $\kappa_i\ge0$.
+For clarity the unbranched model is
+\[
+ B(x;\delta)=\|Ax-b\|^2+\beta\|x\|^2+
+ \sum_i\left[\beta\delta^2-
+ (\sqrt\beta\delta-\sqrt{\kappa_i}|x_i|)_+^2\right],
+ \qquad Q+\beta I-\Diag(\kappa)\succeq0.
+\]
+BCR has $\kappa_i=\beta$; the direct-q convention has
+$\kappa_i=\beta+q_i$. Fixed OTR adapters must verify their exact normalization.
+At a branch node, retain the established selected, excluded and undecided
+coordinate semantics: selected coordinates have ridge stationarity and a
+constant paid selection penalty; excluded coordinates are fixed zero.
+Apply boundary alternatives only to positive-curvature undecided coordinates.
+
+Fix an optimal anchor $(\bar x,\bar\delta)$ with $\bar\delta>0$ and
+parameter direction $\eta\in\{-1,1\}$. Seek
+\[
+ x(t)=\bar x+tv,\quad \delta(t)=\bar\delta+\eta t,\quad t\ge0.
+\]
+Here $t$ is local path parameter, compatible with the global parameter $\xi$.
+Only the threshold derivative is normalized; $v=0$ is allowed.
+Define $g=Q\bar x-c$, $a_i=\sqrt{\beta\kappa_i}$,
+$h_i=\sqrt{\beta/\kappa_i}$ when $\kappa_i>0$.
+At a nonzero threshold set $\theta_i=\operatorname{sign}(\bar x_i)$.
+At a saturated zero set $\theta_i=-\operatorname{sign}(g_i)$.
+The alternatives are
+\[
+\begin{array}{c|l|l}
+ &\text{direction equality}&\text{boundary inequality}\\\hline
+K_1 &(Qv)_i+\beta v_i=0&\theta_i v_i-h_i\eta\ge0\\
+K_2 &(Qv)_i+(\beta-\kappa_i)v_i=-a_i\theta_i\eta
+ &\theta_i v_i-h_i\eta\le0\\
+K_4 &(Qv)_i+(\beta-\kappa_i)v_i=-a_i\theta_i\eta
+ &\theta_i v_i\ge0\\
+K_5 &v_i=0&\theta_i(Qv)_i+a_i\eta\ge0.
+\end{array}
+\]
+The first pair applies to $|\bar x_i|=h_i\bar\delta$; the second to
+$\bar x_i=0$, $|g_i|=a_i\bar\delta$.
+Strict large coordinates obey the $K_1$ equality; strict small nonzero
+coordinates obey the $K_2$ equality. Strict zero coordinates have $v_i=0$.
+Zero-curvature and selected coordinates have ridge direction equality.
+At $\bar\delta=0$, use the separate endpoint initialization, not this partition.
+
+Let $I_\partial=K_1\cup K_2\cup K_4\cup K_5$ and $m=|I_\partial|$.
+Each coordinate has one binary regime choice. Keep its inherited choice active
+and the opposite choice virtual. Enforcing both inequalities would restrict
+motion to their common boundary and is not the intended algorithm.
+
+\section{A concrete common-coordinate exchange representation}
+A convenient reference backend retains every coordinate of $v$, including
+coordinates constrained to zero. Write $M_\sigma v=d_\sigma$ for the direction
+equalities. In this backend, one exchange replaces exactly one row and its
+right-hand side, and changes the corresponding boundary inequality.
+For $K_1\to K_2$ the equality update is
+\[
+ M'=M-\kappa_i e_i e_i^\top,\qquad
+ d'=d-a_i\theta_i\eta e_i.
+\]
+The reverse update negates these changes. For $K_4\to K_5$, let
+$r_i^\top=Q_{i,:}+(\beta-\kappa_i)e_i^\top$. Then
+\[
+ M'=M+e_i(e_i^\top-r_i^\top),\qquad
+ d'=d+a_i\theta_i\eta e_i.
+\]
+For $K_5\to K_4$, reverse these changes. These formulas are exact for this
+fixed-coordinate direction backend. They are not automatically the update
+formulas for a slack-based simplex LP: that adapter must map its actual rows,
+slack columns and basic-variable changes. The reference representation provides
+an independent correctness oracle for that mapping.
+
+\section{Virtual equations in dictionary coordinates}
+Write the active equality system as
+\[
+ Bz_B+Nz_N=b,\qquad z_B+\widehat N z_N=\widehat b,
+ \quad \widehat N=B^{-1}N,\quad\widehat b=B^{-1}b.
+\]
+For a virtual block $Vz_B+Wz_N=d$, retain the raw data and, when needed,
+$P=VB^{-1}$. Its reduced equation is
+\[
+ (W-PN)z_N=d-Pb.
+\]
+The reduced residual alone loses information needed for row replacement;
+retain P or a factorization permitting its recovery. The block's inequalities,
+variable mappings and paired active identity are part of the alternative.
+Virtual rows do not restrict the active ratio test and do not supply pivots
+until activated. Every basis-coordinate change must also update or invalidate
+all dependent virtual representations, not only the selected coordinate.
+
+\section{Eliminate unaffected rows first}
+Partition the active equations into unaffected rows R and affected blocks S.
+After independent row and basic-column permutations, choose a nonsingular
+pivot block E and write
+\[
+ B=\begin{pmatrix}E&F\\G&H\end{pmatrix}.
+\]
+Eliminating R leaves $H-GE^{-1}F$. If B is nonsingular, this Schur complement
+is nonsingular, since $\det B=\det E\det(H-GE^{-1}F)$.
+The basic-column partition need not equal a feature-index partition.
+A virtual row $(V_R,V_S)$ becomes
+$V_S-V_RE^{-1}F$ on the remaining basic variables, with matching updates to
+nonbasic coefficients and right-hand side. Then eliminate the active S rows
+and transform the virtual rows. Prefer reusing an existing compatible
+factorization to performing these eliminations again.
+
+\section{Exchange rank and coupling}
+\begin{proposition}
+Replacing active row r of a nonsingular B by $a^\top$, with basic columns
+unchanged, yields a nonsingular B' exactly when
+$p_r\ne0$, where $p^\top=a^\top B^{-1}$.
+\end{proposition}
+\begin{proof}
+$B'=B+e_r(a^\top-e_r^\top B)$ and the determinant lemma gives
+$\det B'=\det B\,(a^\top B^{-1}e_r)$.
+\end{proof}
+With $d^\top=a^\top-e_r^\top B$, the corresponding inverse identity is
+\[
+ B'^{-1}=B^{-1}-\frac{B^{-1}e_r d^\top B^{-1}}{p_r}.
+\]
+This is an algebraic identity, not a recommendation to store explicit inverses.
+For several replacements at rows selected by E, with new row matrix R,
+\[
+ \det B'=\det B\det(RB^{-1}E).
+\]
+The off-diagonal entries demonstrate coupling. Individual exchanges avoid
+batch-update complexity but do not guarantee nonsingularity of every trial.
+A singular prescribed basis does not prove infeasibility of its regime.
+
+\section{Direction acceptance and maximal step}
+For each assignment solve its equality and boundary-inequality feasibility
+problem. If its equality matrix is singular and consistent, write
+$v=v_p+Ny$ and test the inequalities over y. Rejecting only the particular
+solution $v_p$ is invalid. A zero-length simplex pivot is likewise not a
+complete infeasibility test.
+For an accepted direction write each active regime margin as
+$m_j(t)=m_j(0)+t\dot m_j$. Include coordinate signs, threshold membership,
+zero-coordinate subgradient inequalities, and parameter bounds. Then
+\[
+ t_{\max}=\min_{\dot m_j<0}\frac{m_j(0)}{-\dot m_j},
+\]
+with the minimum of an empty set interpreted as infinity. Active margins must
+have nonnegative derivatives. With finitely many inequalities this gives a
+positive step, unless the prescribed parameter interval has ended.
+Virtual inequalities are excluded. Verify stationarity and feasibility at the
+accepted endpoint. Affine regime equations and inequalities then certify the
+intervening segment in exact arithmetic.
+
+\section{Tracked search and the small-boundary fast path}
+For m=0 test the inherited regime directly, without virtual storage.
+For m=1 retain one alternative and two status entries: first test the inherited
+assignment, then its alternative if necessary. No general search container or
+thread-pool dispatch is needed.
+For m greater than one, default to the eligible blocker with lowest original
+feature index. Other policies may change ordering. An eligible blocker is an
+exchange leading to a not-yet-settled assignment under the current search rules.
+If no eligible blocker exists, or an assignment would repeat, choose an
+untested assignment through the exhaustive enumerator. Enumeration is not
+restricted to assignments reachable by the blocker-only rule.
+
+Record complete assignments, with statuses untested, certified infeasible for
+advancement, unresolved, or successful. Operational states such as in-flight
+may be added. Infeasibility records apply to a fixed anchor, parameter direction,
+model, curvature and branch state. A failed factorization is unresolved.
+A budget stop is not exhaustion. Retrying unresolved numerical cases can take
+more than one attempt per assignment.
+
+\begin{proposition}[Conditional finite completeness]
+Assume the fixed-anchor optimal-solution graph is exactly covered locally by
+the stated finite closed regime polyhedra, each of the $2^m$ assignments is
+available, and every feasibility test is complete. An exhaustive search finds
+an advancing direction if one exists in this representation. It considers at
+most $2^m$ distinct assignments, and at most two when $m\le1$.
+\end{proposition}
+\begin{proof}
+A feasible assignment direction satisfies affine stationarity along a ray;
+active inequalities have nonnegative derivatives and strict inequalities remain
+valid for sufficiently small steps. Convex optimality then holds along the ray.
+Conversely an outgoing straight segment has a regime assignment on a sufficiently
+short initial subsegment, hence its direction is feasible for that assignment.
+Enumeration examines every binary assignment. The cardinality bound follows.
+\end{proof}
+This bounds assignments, not simplex pivots, numerical retries, or global path
+segments. Lowest-index selection is not by itself a noncycling theorem.
+
+\section{Relocation, implementation limits and cost}
+After certified local exhaustion, an optional relocation solver may seek another
+optimal representative at the same delta having an outgoing direction.
+Convexity makes the joining segment optimal. Basis changes that preserve x are
+not relocations; movements of x at fixed delta must be recorded explicitly.
+Failure of local search is not proof of global path termination. Completeness
+with relocation requires a complete representative search, not just a heuristic.
+
+Dense rank-one factorization updates typically cost order p squared versus
+order p cubed for rebuilding a p-dimensional basis. Explicitly updating k
+virtual rows under one elementary dictionary pivot typically costs order kp.
+Actual gains depend on fill, factorization and reuse. Maintaining alternatives
+reduces work per exchange; it does not reduce the worst-case $2^m$ count.
+No two-pivot progress theorem or universal performance improvement is claimed.
+\end{document}

@@ -6,6 +6,7 @@
 #include <cassert>
 #include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
+#include <l0l2/leastsquares/linear/partitionregime.hpp>
 #include <l0l2/leastsquares/linear/pathcardinality.hpp>
 #include <l0l2/leastsquares/linear/pathcells.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
@@ -21,10 +22,18 @@ namespace l0l2::linearmodel::leastsquares
     /** @brief Piecewise-affine BCR continuation; searches never move the
      * anchor.
      * @tparam Scalar Floating-point data type.
+     * @tparam Model Fixed-curvature model policy.
+     * @tparam Strategies Existing numerical and execution strategies.
+     * @tparam DirectionBackend Checked direction dictionary, lazy by default.
+     * @tparam BlockerSelection Eligible virtual exchange selection policy.
      */
     template <std::floating_point Scalar, class Model = BCRKSIModel<Scalar>,
-              class Strategies = PathStrategies<Scalar>>
-        requires PathModel<Model, Scalar> &&
+              class Strategies = PathStrategies<Scalar>,
+              class DirectionBackend = VirtualDirectionQR<Scalar>,
+              class BlockerSelection = LowestIndexVirtualBlocker>
+        requires DirectionBasisBackend<DirectionBackend, Scalar> &&
+                 VirtualBlockerSelection<BlockerSelection> &&
+                 PathModel<Model, Scalar> &&
                  PathStrategyBundle<Strategies, Scalar>
     class BCRNEW
     {
@@ -128,6 +137,15 @@ namespace l0l2::linearmodel::leastsquares
             /** @brief Extend FirstPositive physical rays using general model
              * optimality rather than the originating regime's bounds. */
             bool extendFirstPositive = false;
+            /** @brief Normalize outgoing directions before the maximal-step
+             * test. */
+            bool directionFirst = false;
+            /** @brief Preserve common-coordinate dictionaries and exchange one
+             * boundary alternative at a time under FirstPositive. */
+            bool virtualAlternatives = false;
+            /** @brief Maximum QR update chain before a rank-revealing rebuild.
+             */
+            unsigned maximumDirectionUpdates = 32;
         };
         /** @brief Owned endpoints defining one affine solution segment. */
         struct Segment
@@ -180,8 +198,8 @@ namespace l0l2::linearmodel::leastsquares
             /** @brief Cached ridge endpoint; delta is its upper plateau
              * threshold. */
             std::optional<Solution<Scalar>> ridgePlateau;
-            /** @brief Cached zero endpoint; delta is its lower plateau
-             * threshold. */
+            /** @brief Cached high-parameter endpoint; delta is its lower
+             * plateau threshold. Zero-curvature coordinates may be nonzero. */
             std::optional<Solution<Scalar>> zeroPlateau;
             std::vector<Segment>
                 curve; ///< Canonical increasing ridge-to-zero xi segments.
@@ -200,6 +218,12 @@ namespace l0l2::linearmodel::leastsquares
                 0; ///< Ridge and full signed dictionary decompositions.
             std::size_t updates =
                 0;           ///< Successful guarded single-column updates.
+            std::size_t directionReuses =
+                0; ///< Compatible direction dictionary solves.
+            std::size_t virtualRefreshes =
+                0; ///< Refreshed inactive equation transforms.
+            std::size_t directionRetries =
+                0;           ///< Unsuccessful updates retried by fresh QR.
             Scalar beta = 0; ///< Model construction ridge.
             Scalar extraRidge =
                 0; ///< Fixed extra ridge used throughout this solve.
@@ -606,7 +630,11 @@ namespace l0l2::linearmodel::leastsquares
             }
             const Vector<Scalar> c = a.transpose() * b;
             std::optional<Matrix<Scalar>> gram;
-            if (!m_Param.avoidGram)
+            const bool directionFirst =
+                m_Param.directionFirst &&
+                m_Param.stopping == StoppingMode::FirstPositive &&
+                m_Param.progress != PathProgress::CertifiedFullCell;
+            if (!m_Param.avoidGram && !directionFirst)
             {
                 gram.emplace(a.transpose() * a);
                 if (!gram->allFinite())
@@ -619,13 +647,20 @@ namespace l0l2::linearmodel::leastsquares
             const auto coefficients = m_Model.coefficients(a, b, m_Param.beta);
             for (const auto *vector : {&coefficients.q, &coefficients.kappa,
                                        &coefficients.a, &coefficients.h})
+            {
                 if (vector->size() != n || !vector->allFinite())
                     throw std::invalid_argument(
                         "invalid path model coefficient dimensions");
+            }
+
             if ((coefficients.kappa.array() < 0).any())
+            {
                 throw std::invalid_argument("negative canonical curvature");
-            if (!coefficients.finitePositiveThresholds ||
-                (coefficients.kappa.array() == 0).any())
+            }
+
+            if ((!coefficients.finitePositiveThresholds ||
+                 (coefficients.kappa.array() == 0).any()) &&
+                !directionFirst)
             {
                 Result result;
                 result.status = Status::UnsupportedBoundaryPath;
@@ -661,10 +696,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 return result;
             }
-            if ((coefficients.kappa.array() <= 0).any() ||
-                (coefficients.a.array() <= 0).any() ||
-                (coefficients.h.array() <= 0).any())
-                throw std::invalid_argument("invalid path model coefficients");
+
             const Scalar stationarityTolerance =
                 m_Param.stationarityTolerance > 0
                     ? m_Param.stationarityTolerance
@@ -695,10 +727,55 @@ namespace l0l2::linearmodel::leastsquares
                 const Vector<Scalar> gradient = rawGradient(value);
                 return validateWithGradient(value, threshold, gradient);
             };
-            const Scalar zeroDelta =
-                (c.cwiseAbs().array() / coefficients.a.array()).maxCoeff();
+            Vector<Scalar> highX = Vector<Scalar>::Zero(n);
+            if (directionFirst && (coefficients.kappa.array() == 0).any())
+            {
+                std::vector<Index> free;
+                for (Index i = 0; i < n; ++i)
+                {
+                    if (coefficients.kappa[i] == 0)
+                    {
+                        free.push_back(i);
+                    }
+                }
+                Matrix<Scalar> freeData(a.rows(), Index(free.size()));
+                for (Index j = 0; j < Index(free.size()); ++j)
+                {
+                    freeData.col(j) = a.col(free[std::size_t(j)]);
+                }
+                const Vector<Scalar> freeX =
+                    detail::fitDirectRidge<Scalar, true>(
+                        freeData, b, m_Param.beta + m_Param.extraRidge,
+                        freeData.rows() < freeData.cols())
+                        .x;
+                for (Index j = 0; j < Index(free.size()); ++j)
+                {
+                    highX[free[std::size_t(j)]] = freeX[j];
+                }
+            }
+            Vector<Scalar> highGradient = -c;
+            if (!highX.isZero(Scalar(0)))
+            {
+                highGradient = rawGradient(highX);
+            }
+            Scalar zeroDelta = 0;
+            for (Index i = 0; i < n; ++i)
+            {
+                if (coefficients.kappa[i] > 0)
+                {
+                    if (!(coefficients.a[i] > 0) || !(coefficients.h[i] > 0))
+                    {
+                        throw std::invalid_argument(
+                            "unrepresentable positive path threshold");
+                    }
+                    zeroDelta = std::max(zeroDelta, std::abs(highGradient[i]) /
+                                                        coefficients.a[i]);
+                }
+            }
             if (!std::isfinite(zeroDelta))
+            {
                 throw std::overflow_error("BCRNEW threshold overflow");
+            }
             const int tau =
                 m_Param.strategy == Strategy::SequentialFromZeroSolution ? 1
                                                                          : -1;
@@ -717,26 +794,37 @@ namespace l0l2::linearmodel::leastsquares
                                                     m_Param.extraRidge);
             result.dataIdentity = coefficients.dataIdentity;
             if constexpr (requires { m_Model.omega; })
+            {
                 result.omega = m_Model.omega;
+            }
             State state;
-            Vector<Scalar> x = Vector<Scalar>::Zero(n);
-            Vector<Scalar> ridgeX = x;
+            Vector<Scalar> x = highX;
+            Vector<Scalar> ridgeX = highX;
             Scalar delta = zeroDelta;
             Scalar ridgeDelta = zeroDelta;
             // Cache both endpoint plateaus even for target or partial paths.
-            if (zeroDelta > 0)
+            if (zeroDelta > 0 || directionFirst)
             {
-                const bool samples = m_Param.avoidGram && a.rows() < n;
+                const bool samples =
+                    (m_Param.avoidGram || directionFirst) && a.rows() < n;
                 Matrix<Scalar> ridge;
                 if (samples)
+                {
                     ridge.noalias() = a * a.transpose();
+                }
                 else if (gram)
+                {
                     ridge = *gram;
+                }
                 else
+                {
                     ridge.noalias() = a.transpose() * a;
+                }
                 ridge.diagonal().array() += m_Param.beta + m_Param.extraRidge;
                 if (!ridge.allFinite())
+                {
                     throw std::overflow_error("BCRNEW ridge system overflow");
+                }
                 Eigen::LDLT<Matrix<Scalar>> factor(ridge);
                 ++result.factorizations;
                 if (factor.info() != Eigen::Success)
@@ -745,9 +833,13 @@ namespace l0l2::linearmodel::leastsquares
                     return result;
                 }
                 if (samples)
+                {
                     ridgeX = a.transpose() * factor.solve(b);
+                }
                 else
+                {
                     ridgeX = factor.solve(c);
+                }
                 if (!ridgeX.allFinite())
                 {
                     result.status = Status::NumericalFailure;
@@ -755,7 +847,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 // A full-support ridge lift uses the same signed factorization.
                 // Proper subsets are rebuilt, never extracted from an inverse.
-                if (!samples && tau == -1 &&
+                if (!directionFirst && !samples && tau == -1 &&
                     (ridgeX.array() != Scalar(0)).all())
                 {
                     const Vector<Scalar> signs = ridgeX.unaryExpr(
@@ -767,10 +859,14 @@ namespace l0l2::linearmodel::leastsquares
                         signs.asDiagonal() * ridgeInverse * signs.asDiagonal();
                 }
                 for (Index i = 0; i < n; ++i)
-                    if (ridgeX[i] != 0)
+                {
+                    if (ridgeX[i] != 0 && coefficients.kappa[i] > 0)
+                    {
                         ridgeDelta =
                             std::min(ridgeDelta,
                                      std::abs(ridgeX[i]) / coefficients.h[i]);
+                    }
+                }
             }
             if (tau == -1)
             {
@@ -794,7 +890,7 @@ namespace l0l2::linearmodel::leastsquares
                 return result;
             }
             result.ridgePlateau = solution(ridgeX, ridgeDelta);
-            result.zeroPlateau = solution(Vector<Scalar>::Zero(n), zeroDelta);
+            result.zeroPlateau = solution(highX, zeroDelta);
             auto finish = [&]() {
                 if (m_Param.delta < 0 && result.status == Status::Complete)
                 {
@@ -806,17 +902,23 @@ namespace l0l2::linearmodel::leastsquares
                             (1 + terminal.x.norm()))
                     {
                         if (m_Param.relocation == PathRelocation::Disabled)
+                        {
                             result.status = Status::RelocationRequired;
+                        }
                         else if (result.segments.size() >=
                                  m_Param.maximumSegments)
+                        {
                             result.status = Status::SegmentLimit;
+                        }
                         else
                         {
                             const Scalar residual =
                                 validate((terminal.x + result.solution.x) / 2,
                                          terminal.delta);
                             if (residual > stationarityTolerance * Scalar(100))
+                            {
                                 result.status = Status::NumericalFailure;
+                            }
                             else
                             {
                                 appendSegment({result.solution, terminal,
@@ -869,7 +971,9 @@ namespace l0l2::linearmodel::leastsquares
                     xi += length;
                     segment.xiEnd = xi;
                     if (segment.relocation)
+                    {
                         duration += length;
+                    }
                 }
                 result.xiZero = zeroDelta + duration;
             };
@@ -880,8 +984,10 @@ namespace l0l2::linearmodel::leastsquares
                 return result;
             }
             if (tau == -1 && m_Param.delta < 0 && delta > 0)
+            {
                 appendSegment(
                     {solution(x, 0), result.solution, validate(x, delta)});
+            }
             std::vector<int> old(n, tau == 1 ? 5 : 0);
             std::vector<State> workerStates(m_Param.workers);
             std::set<std::vector<int>> exhaustedCells;
@@ -909,7 +1015,11 @@ namespace l0l2::linearmodel::leastsquares
                     signs[i] = u > eps ? Utils<Scalar>::sign(x[i])
                                        : (g[i] != 0 ? -Utils<Scalar>::sign(g[i])
                                                     : Scalar(1));
-                    if (u > eps)
+                    if (coefficients.kappa[i] == 0)
+                    {
+                        regimes[i] = 8; // Unrestricted ridge stationarity.
+                    }
+                    else if (u > eps)
                     {
                         if (std::abs(u - coefficients.h[i] * delta) <= eps)
                         {
@@ -917,7 +1027,9 @@ namespace l0l2::linearmodel::leastsquares
                             boundary.push_back(i);
                         }
                         else
+                        {
                             regimes[i] = u > coefficients.h[i] * delta ? 0 : 3;
+                        }
                     }
                     else if (std::abs(std::abs(g[i]) / coefficients.a[i] -
                                       delta) <= eps)
@@ -926,14 +1038,29 @@ namespace l0l2::linearmodel::leastsquares
                         boundary.push_back(i);
                     }
                     else
+                    {
                         regimes[i] =
                             std::abs(g[i]) / coefficients.a[i] <= eps ? 7 : 6;
+                    }
+                }
+                state.ambient.clear();
+                if (directionFirst && m_Param.virtualAlternatives)
+                {
+                    for (Index i = 0; i < n; ++i)
+                    {
+                        if (regimes[i] <= 5 || regimes[i] == 8)
+                        {
+                            state.ambient.push_back(i);
+                        }
+                    }
                 }
                 Vector<Scalar> signedGramAnchor = Vector<Scalar>::Zero(n);
                 std::optional<Matrix<Scalar>> signedGram;
                 if (gram)
+                {
                     signedGram.emplace(signs.asDiagonal() * *gram *
                                        signs.asDiagonal());
+                }
                 else
                 {
                     // Near-zero sign selection need not agree with sign(x).
@@ -968,7 +1095,9 @@ namespace l0l2::linearmodel::leastsquares
                         a, signs, signedGramAnchor,
                         signedGram ? &*signedGram : nullptr, ct, x.cwiseAbs(),
                         delta, tau, bound, r, local, coefficients,
-                        token.stop_possible() ? token : m_Param.cancellation);
+                        token.stop_possible() ? token : m_Param.cancellation,
+                        &x);
+
                     if (trial.step > 0)
                     {
                         const Vector<Scalar> next = signs.cwiseProduct(trial.u);
@@ -1044,27 +1173,100 @@ namespace l0l2::linearmodel::leastsquares
                 };
                 auto classify = [&](const Candidate &trial) {
                     if (trial.lpStatus == PathLPStatus::WorkLimit)
+                    {
                         result.status = Status::WorkLimit;
+                    }
                     if (trial.lpStatus == PathLPStatus::Cancelled)
+                    {
                         result.status = Status::Cancelled;
+                    }
                     if (trial.numericalFailure &&
+                        !(directionFirst && m_Param.virtualAlternatives) &&
                         m_Param.selection == Selection::Deterministic &&
                         result.status == Status::Complete)
+                    {
                         result.status = Status::SearchInconclusive;
+                    }
                 };
                 auto account = [&](const Candidate &trial,
                                    bool recordStatus = true) {
                     result.pivots += trial.pivots;
                     result.factorizations += trial.factorizations;
                     result.updates += trial.updates;
+                    result.directionReuses += trial.directionReuses;
+                    result.virtualRefreshes += trial.virtualRefreshes;
+                    result.directionRetries += trial.directionRetries;
                     if (recordStatus)
+                    {
                         classify(trial);
+                    }
                 };
                 // Fast phase: blockers refer to the old basic variables. Switch
                 // the frozen batch simultaneously, then recheck rank and
                 // feasibility.
                 const auto assignmentsBefore = result.assignments;
-                while (m_Param.progress != PathProgress::CertifiedFullCell &&
+                if (directionFirst && m_Param.virtualAlternatives)
+                {
+                    std::vector<std::vector<int>> choices(std::size_t(n),
+                                                          std::vector<int>{});
+                    for (Index i = 0; i < n; ++i)
+                    {
+                        choices[std::size_t(i)].push_back(regimes[i]);
+                        if (std::binary_search(boundary.begin(), boundary.end(),
+                                               i))
+                        {
+                            choices[std::size_t(i)].push_back(
+                                switched(regimes[i]));
+                        }
+                    }
+                    std::vector<Index> blockers;
+                    const auto search = detail::searchVirtualAssignments(
+                        choices, regimes, m_Param.maximumAssignments,
+                        m_Param.cancellation,
+                        [&](const std::vector<int> &key) {
+                            if (result.status != Status::Complete)
+                                return false;
+                            auto trial = test(key, state);
+                            account(trial);
+                            ++result.assignments;
+                            result.singularAssignments += trial.singular;
+                            numericalFailure |= trial.numericalFailure;
+                            blockers = trial.blockers;
+                            if (trial.step > 0)
+                            {
+                                accepted = std::move(trial);
+                                return true;
+                            }
+                            return false;
+                        },
+                        [&] { return blockers; }, BlockerSelection{},
+                        [&]() -> std::optional<detail::VirtualSearchStatus> {
+                            if (result.status == Status::WorkLimit)
+                            {
+                                return detail::VirtualSearchStatus::WorkLimit;
+                            }
+                            if (result.status == Status::Cancelled)
+                            {
+                                return detail::VirtualSearchStatus::Cancelled;
+                            }
+                            return std::nullopt;
+                        });
+                    if (result.status == Status::Complete && accepted.step <= 0)
+                    {
+                        result.status =
+                            search == detail::VirtualSearchStatus::Cancelled
+                                ? Status::Cancelled
+                            : search == detail::VirtualSearchStatus::WorkLimit
+                                ? Status::WorkLimit
+                                : Status::Complete;
+                    }
+                    if (search == detail::VirtualSearchStatus::Unresolved)
+                    {
+                        numericalFailure = true;
+                    }
+                }
+                while (!(directionFirst && m_Param.virtualAlternatives) &&
+                       m_Param.progress != PathProgress::CertifiedFullCell &&
                        visited.insert(regimes).second)
                 {
                     if (m_Param.cancellation.stop_requested())
@@ -1092,7 +1294,9 @@ namespace l0l2::linearmodel::leastsquares
                         break;
                     queueBranches(regimes, trial.blockers);
                     for (Index i : trial.blockers)
+                    {
                         regimes[i] = switched(regimes[i]);
+                    }
                 }
                 // Restore independent individual alternatives after a repeated
                 // simultaneous batch. Every child gets fresh current blockers.
@@ -1107,7 +1311,9 @@ namespace l0l2::linearmodel::leastsquares
                     auto child = std::move(pending.back());
                     pending.pop_back();
                     if (!visited.insert(child).second)
+                    {
                         continue;
+                    }
                     if (result.assignments - assignmentsBefore >=
                         m_Param.maximumAssignments)
                     {
@@ -1127,7 +1333,8 @@ namespace l0l2::linearmodel::leastsquares
                     }
                     queueBranches(child, trial.blockers);
                 }
-                if (accepted.step <= 0 &&
+                if (!(directionFirst && m_Param.virtualAlternatives) &&
+                    accepted.step <= 0 &&
                     m_Param.progress != PathProgress::CertifiedFullCell &&
                     result.status == Status::Complete)
                 {
@@ -1163,14 +1370,22 @@ namespace l0l2::linearmodel::leastsquares
                                                      ? (bits[j] ? 2 : 1)
                                                      : (bits[j] ? 5 : 4);
                             if (!visited.contains(r))
+                            {
                                 batch.push_back(std::move(r));
+                            }
                             std::size_t j = 0;
                             for (; j < bits.size() && bits[j]; ++j)
+                            {
                                 bits[j] = false;
+                            }
                             if (j == bits.size())
+                            {
                                 more = false;
+                            }
                             else
+                            {
                                 bits[j] = true;
+                            }
                         }
                         if (m_Param.workers == 1)
                         {
@@ -1241,13 +1456,17 @@ namespace l0l2::linearmodel::leastsquares
                                 regimes = batch[chosen];
                             }
                             else if (chosen == trials.size())
+                            {
                                 for (const auto &trial : trials)
                                     classify(trial);
+                            }
                         }
                     }
                 }
                 if (result.status != Status::Complete)
+                {
                     break;
+                }
                 if (accepted.step <= 0 &&
                     m_Param.relocation == PathRelocation::Exhaustive &&
                     m_Param.progress != PathProgress::Fast)
@@ -1355,7 +1574,9 @@ namespace l0l2::linearmodel::leastsquares
                 if (accepted.step <= 0)
                 {
                     result.status =
-                        numericalFailure
+                        directionFirst && m_Param.virtualAlternatives
+                            ? Status::SearchInconclusive
+                        : numericalFailure
                             ? Status::NumericalFailure
                             : (std::same_as<Model, BCRKSIModel<Scalar>>
                                    ? Status::ExhaustedSearch
@@ -1414,6 +1635,11 @@ namespace l0l2::linearmodel::leastsquares
             unsigned updates = 0;
             /** @brief Unsigned active Gram columns for the fixed fit design. */
             detail::GramColumns<Scalar> columns;
+            typename PartitionRegimeAdvance<Scalar, Strategies,
+                                            DirectionBackend>::Workspace
+                direction; ///< Worker-local direction dictionary.
+            std::vector<Index>
+                ambient; ///< Fixed support of the current anchor alternatives.
         };
         /** @brief One assignment's candidate endpoint and pre-pivot blockers.
          */
@@ -1444,6 +1670,9 @@ namespace l0l2::linearmodel::leastsquares
             std::size_t factorizations =
                 0;                   ///< Full rank-revealing decompositions.
             std::size_t updates = 0; ///< Successful column update attempts.
+            std::size_t directionReuses = 0;  ///< Reused direction dictionary.
+            std::size_t virtualRefreshes = 0; ///< Virtual transform refreshes.
+            std::size_t directionRetries = 0; ///< Checked-update retries.
         };
         /** @brief Exchange the two assignments at a boundary coordinate.
          * @param r Boundary regime label, one of 1, 2, 4 or 5.
@@ -1476,7 +1705,10 @@ namespace l0l2::linearmodel::leastsquares
             for (Index i = 0; i < x.size(); ++i)
             {
                 Scalar e =
-                    std::abs(x[i]) <= m_Param.tolerance
+                    coefficients.kappa[i] == 0
+                        ? std::abs(g[i] +
+                                   (m_Param.beta + m_Param.extraRidge) * x[i])
+                    : std::abs(x[i]) <= m_Param.tolerance
                         ? std::max(Scalar(0),
                                    std::abs(g[i]) - coefficients.a[i] * delta)
                         : std::abs(
@@ -1513,6 +1745,9 @@ namespace l0l2::linearmodel::leastsquares
          * @param state Worker-local factorization and update cache.
          * @param coefficients Fixed model construction coefficients.
          * @param token External or batch-local cooperative cancellation token.
+         * @param physicalAnchor Original signed coefficients; direction
+         * searches preserve this point even when near-zero sign classification
+         * differs.
          * @return Feasible candidate, blockers or explicit numerical failure
          * information.
          */
@@ -1523,7 +1758,8 @@ namespace l0l2::linearmodel::leastsquares
                  const Vector<Scalar> &anchor, Scalar delta, int tau,
                  Scalar bound, const std::vector<int> &r, State &state,
                  const PathCoefficients<Scalar> &coefficients,
-                 std::stop_token token) const
+                 std::stop_token token,
+                 const Vector<Scalar> *physicalAnchor = nullptr) const
         {
             if (token.stop_requested())
             {
@@ -1531,6 +1767,80 @@ namespace l0l2::linearmodel::leastsquares
                 out.lpStatus = PathLPStatus::Cancelled;
                 return out;
             }
+            if (m_Param.directionFirst &&
+                m_Param.stopping == StoppingMode::FirstPositive &&
+                m_Param.progress != PathProgress::CertifiedFullCell)
+            {
+                const Index n = anchor.size();
+                std::vector<int> key(std::size_t(n), 0);
+                for (Index i = 0; i < n; ++i)
+                {
+                    if (r[i] == 8)
+                        key[i] = 5;
+                    else if (r[i] <= 1)
+                        key[i] = signs[i] > 0 ? 3 : 4;
+                    else if (r[i] <= 4)
+                        key[i] = signs[i] > 0 ? 1 : 2;
+                }
+
+                auto system = PartitionRegimeBuilder<Scalar>{}.build(
+                    data, c, coefficients, m_Param.beta + m_Param.extraRidge,
+                    key, state.columns,
+                    m_Param.virtualAlternatives ? &state.ambient : nullptr,
+                    signs);
+
+                PartitionAdvanceRequest<Scalar> request;
+                request.anchor =
+                    physicalAnchor ? *physicalAnchor
+                                   : Vector<Scalar>(signs.cwiseProduct(anchor));
+                request.delta = delta;
+                request.direction = -tau;
+                request.bound = bound;
+                request.tolerance = m_Param.feasibilityTolerance > 0
+                                        ? m_Param.feasibilityTolerance
+                                        : m_Param.tolerance;
+                request.rankTolerance = m_Param.rankTolerance > 0
+                                            ? m_Param.rankTolerance
+                                            : m_Param.tolerance;
+                request.eventTolerance = m_Param.eventTolerance > 0
+                                             ? m_Param.eventTolerance
+                                             : m_Param.tolerance;
+                request.progressTolerance = m_Param.progressTolerance;
+                request.maximumPivots = m_Param.maximumPivots;
+                request.directionFirst = true;
+                request.firstPositive = true;
+                request.virtualAlternatives = m_Param.virtualAlternatives;
+                request.maximumDirectionUpdates =
+                    m_Param.maximumDirectionUpdates;
+                request.reuse = m_Param.reuseDictionary;
+                request.cancellation = token;
+
+                const auto trial =
+                    PartitionRegimeAdvance<Scalar, Strategies,
+                                           DirectionBackend>{m_Strategies}
+                        .advance(system, request, state.direction);
+
+                Candidate out;
+                out.step = trial.step;
+                out.lpStatus = trial.status;
+                out.singular = trial.singular;
+                out.pivots = trial.pivots;
+                out.factorizations = trial.factorizations;
+                out.updates = trial.updates;
+                out.directionReuses = trial.reuses;
+                out.virtualRefreshes = trial.virtualRefreshes;
+                out.directionRetries = trial.directionRetries;
+                out.numericalFailure =
+                    trial.status == PathLPStatus::NumericalFailure ||
+                    trial.status == PathLPStatus::Unbounded;
+                if (trial.step > 0)
+                    out.u = signs.cwiseProduct(trial.endpoint);
+                for (Index i : trial.blockers)
+                    if (r[i] == 1 || r[i] == 2 || r[i] == 4 || r[i] == 5)
+                        out.blockers.push_back(i);
+                return out;
+            }
+
             const Index n = c.size();
             Matrix<Scalar> S = Matrix<Scalar>::Zero(n, n);
             assert(data.cols() == n && signs.size() == n &&
@@ -1786,6 +2096,7 @@ namespace l0l2::linearmodel::leastsquares
                     if (r[i] <= 4)
                         out.u[i] = p[i];
             }
+
             return out;
         }
         /** @brief Owned validated parameters. */

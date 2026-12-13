@@ -484,3 +484,13 @@ the legacy endpoint-refined regime solve. It accounts for the remaining pivot
 budget and accepts the reference segment only if the original KKT and Fenchel
 checks pass. No tolerance is relaxed and no relocation is inferred. This
 fallback can matter for long float rays with small ridge coefficients.
+
+
+For BCRNEW and partition continuation, `virtualAlternatives = True` selects
+common-coordinate QR exchanges when `directionFirst = True` and `stopping` is
+`FirstPositive`. Set these on the native parameter object or on `options.path`.
+The flag defaults to `False` in both precisions; `maximumDirectionUpdates=32`
+bounds update chains (`0` forces fresh QR). Result counters include
+`directionReuses`, `virtualRefreshes`, and `directionRetries`. Inactive rows do
+not constrain accepted rays. Singular cases rebuild a direction-feasibility LP;
+uncertain exhaustion remains partial coverage. See the continuation guides.

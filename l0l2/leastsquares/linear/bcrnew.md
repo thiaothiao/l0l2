@@ -182,3 +182,55 @@ arithmetic or failed segment validation returns `NumericalFailure`.
 in boundary size. Dense dictionaries and inverse caches, LU preprocessing,
 and the singular tableau target small to medium dense problems; no scalability guarantee is
 claimed for large degenerate boundaries.
+
+### Virtual boundary alternatives
+
+Set `stopping = StoppingMode::FirstPositive`, `directionFirst = true`, and
+`virtualAlternatives = true` on the path parameters (`options.path` for
+partition continuation). Both controls default to false. Python exposes the
+same fields for float and double. `maximumDirectionUpdates` defaults to 32;
+zero forces a fresh pivoted QR instead of a row update. `reuseDictionary=false`
+also forces fresh solves. `RegimeOptimal` and `CertifiedFullCell` retain their
+existing strategy.
+
+This route retains a common coordinate layout over nonzero and ambiguous zero
+coordinates. An inactive zero coordinate has an explicit unit-row equality.
+Only active equalities and regime inequalities govern feasibility and the
+maximal step; inactive alternatives never restrict the ray. Raw design products
+and cached active Gram columns supply the system without a complete feature
+Gram. Dense factors on this common support remain necessary.
+
+The inherited assignment is tested first. Zero or one ambiguous coordinate
+uses a serial fast path without a registry or thread-pool submission. Larger
+searches exchange the lowest original-index eligible blocker, then enumerate
+untested complete assignments when blocker choices repeat or run out. The new
+route is serial to preserve the current dictionary; the legacy strategy keeps
+its existing optional parallel search. Assignment, pivot and cancellation
+controls still apply.
+
+Checked row replacements update an orthogonal/triangular dictionary. A failed
+update triggers a fresh rank-revealing QR, and singular equalities use the
+existing normalized direction-feasibility LP with nullspace freedom. The LP is
+rebuilt on fallback; this implementation does not reuse a lifted simplex basis.
+Virtual equations retain their raw coefficients, RHS, row identity and
+inverse-action multipliers with generation tags. Lazy refresh is the default;
+`VirtualDirectionQR<Scalar, true>` selects eager refresh statically. Native
+BCRNEW accepts it as its fourth template argument; partition continuation can
+use it through its `PartitionRegimeAdvance` policy. A constrained
+`LowestIndexVirtualBlocker` policy is independently replaceable. Compatible
+factors survive accepted anchors; virtual data is invalidated on anchor or
+orientation changes. Model/branch workspaces retain their existing identity checks.
+
+`factorizations`, `updates`, `directionReuses`, `virtualRefreshes` and
+`directionRetries` report actual numerical work. A floating-point search that
+finds no direction remains unresolved, rather than a certified local or global
+exhaustion. Optional relocation continues through the existing independently
+validated controller and is recorded at constant delta. Numerical ambiguity,
+work limits and cancellation never imply global path completion. Partition
+`resume` retains its existing path checkpoint semantics; interrupted local
+assignment searches restart at the frozen anchor rather than persisting a
+simplex dictionary or assignment registry.
+
+This option is independent of `extendFirstPositive`, which may extend an
+accepted physical ray through general optimality. No universal speedup or
+full-path completeness certificate is implied.

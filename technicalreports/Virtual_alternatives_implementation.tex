@@ -1,0 +1,282 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{3em}
+\title{Virtual alternatives for continuation\\C++20 and Eigen implementation handoff}
+\author{Homotopy BCR project}
+\date{7 December 2026}
+\begin{document}
+\maketitle
+\section{Integration contract for Codex}
+Implement in the existing project after inspecting its AGENTS.md, solver
+interfaces, regime conventions, build system and tests. Do not invent file
+locations or replace existing algorithms indiscriminately. This is a design
+handoff, not a claim that repository code has been modified or tested.
+Use Virtual\_alternatives\_mathematics.tex together with the existing
+direction-first and BCRKSI/WBCRKSI/OTR handoffs. Exclude outer weight optimization.
+Preserve inherited compatible bases; do not impose canonical boundary choices.
+Expose implementation variants through C++20 concepts and composition,
+not CRTP or virtual dispatch. Preserve existing public APIs where feasible.
+
+\section{Required behavior}
+At each validated anchor determine the number m of distinct ambiguous feature
+indices in the two boundary pairs. Dispatch once:
+\begin{verbatim}
+if (m == 0) return continue_without_alternatives(ctx);
+if (m == 1) return continue_single_alternative(ctx);
+return continue_tracked_search(ctx);
+\end{verbatim}
+These routes share model equations, feasibility validation and maximal-step
+logic. The small cases avoid general assignment hashing, search trees and
+thread-pool submissions. They do not bypass singular or uncertain fallbacks.
+Zero derivative of x is valid if delta advances. Delta-zero initialization
+requires its existing separate endpoint adapter.
+
+\section{Data and ownership}
+AnchorContext contains immutable data identity, beta, curvature identity, branch
+partition, x, delta, parameter orientation, signs, sorted original boundary
+indices and tolerance policy. Include a generation identifier: certificates
+and caches from another anchor or model are not reusable without validation.
+
+ActiveState owns assignment bits, variable layout, basic/nonbasic mappings,
+row identities, factorization or dictionary, and dictionary generation.
+Never assume a column still represents gamma after arbitrary basis changes.
+Keep original feature identifiers independent of permutations.
+
+Alternative owns its paired coordinate and current inactive regime, raw equation
+block, raw inequalities, RHS, row/column mapping, transformed coefficients,
+and transformation multipliers or the means to recover them. A cached reduced
+residual alone is insufficient. Every cached transform carries a dictionary
+generation tag. Rebuild stale transforms before use.
+
+For m=1 use one inline alternative descriptor and two inline status entries;
+reuse numerical workspaces. Larger blocks may still require reusable Eigen
+storage. Do not promise zero allocation by merely using a small descriptor.
+For general m use a dynamic bitset or packed words with equality checks; never
+compute an overflowing machine-word expression for two to the power m.
+
+\section{Static strategy interfaces}
+The following sketches illustrate contracts, not complete compilable headers.
+Use the project's concrete result and view types.
+\begin{verbatim}
+struct LowestIndexBlocker {
+    std::optional<Exchange>
+    select(const SelectionView& view) const;
+};
+
+template<class P>
+concept BlockerSelectionPolicy =
+    requires(const P& p, const SelectionView& view) {
+        { p.select(view) }
+          -> std::same_as<std::optional<Exchange>>;
+    };
+
+template<class Backend>
+concept BasisBackend = requires(Backend& b,
+                               const ExchangePlan& p) {
+    { b.try_exchange(p) } -> std::same_as<UpdateResult>;
+};
+
+template<class Model, class Backend,
+         class Selection = LowestIndexBlocker,
+         class Enumeration = LexicographicAssignments,
+         class Feasibility = RankAwareFeasibility,
+         class Step = AllMarginsStep,
+         class Relocation = NoRelocation,
+         class Observer = NullObserver>
+class ContinuationEngine;
+\end{verbatim}
+Add concepts for the remaining strategies at their actual use sites. Use
+requires clauses for readable diagnostics. SelectionView exposes eligible
+exchanges, coefficients, original indices and optional diagnostics without
+allowing policy mutation of the dictionary. Default selection returns the
+lowest original index. An empty selection means use fallback, not infeasibility.
+Possible variants prioritize violation, conditioning, estimated cost or seeded
+random choices. Random state belongs to the policy and must be reproducible.
+Enumeration, feasibility, numerical validation, relocation and observation
+also remain independently replaceable. Defaults must work without callbacks.
+
+\section{Algebra adapters and exchange plans}
+Implement first a common-coordinate direction backend as a correctness reference.
+For a positive-curvature threshold coordinate, K1 to K2 subtracts kappa from
+the diagonal equality coefficient and subtracts a times theta times eta from
+the RHS. K4 to K5 replaces the equality row by the unit row enforcing v-i zero.
+Update the boundary inequality at the same time. Reverse operations restore
+the opposite data. These are row replacements in a common n-coordinate system.
+
+For the existing lifted regime LP, inspect its exact slack layout and produce
+ExchangePlan with old/new equation blocks, RHS, inequality orientation, variable
+mapping, and proposed basic-column changes. Do not infer this mapping from the
+reference backend's rank-one update. Add a test showing that both formulations
+produce the same feasible directions. Common ambient variable layouts are
+preferred where practical; explicit mappings are required otherwise.
+
+Factorize unaffected active rows first only if a rebuild is needed. Choose
+pivot columns by rank, not coordinate labels. Transform virtual equations
+using solves; do not explicitly form matrix inverses. Then eliminate remaining
+active rows, updating every dependent virtual row. Existing compatible
+factorizations should be reused instead of recomputed.
+
+\section{Transactional updates}
+Try each exchange in a trial state or reversible update log:
+\begin{enumerate}
+\item Materialize the alternative in the current dictionary generation.
+\item Build and validate the exchange plan and proposed column mapping.
+\item Apply an appropriate stable rank-one or small-block factorization update.
+\item Check pivot quality, rank diagnostics, residuals and anchor feasibility.
+\item Swap active and virtual identities and advance the dictionary generation.
+\item Update dependent alternatives eagerly, or mark them stale for lazy refresh.
+\item Commit only a coherent state; otherwise restore and run the fallback.
+\end{enumerate}
+A rejected numerical update does not reject the assignment. Rebuild that
+assignment with pivoted rank-revealing QR, COD or SVD as appropriate, then use
+an LP feasibility solver for remaining inequalities if necessary. Do not use
+Cholesky unless symmetry and positive definiteness of the actual matrix have
+been established. Eigen is a linear algebra dependency, not by itself a general
+LP solver. Integrate the project's simplex backend or another explicitly chosen
+feasibility implementation through the strategy contract.
+
+\section{Feasibility results and certificates}
+Use distinct outcomes:
+\begin{verbatim}
+enum class TrialStatus {
+    AdvancingDirection,
+    CertifiedNoDirection,
+    NeedsRankAwareSolve,
+    NumericallyUncertain
+};
+enum class AssignmentStatus {
+    Untested, InFlight, CertifiedNoDirection,
+    Unresolved, Successful
+};
+\end{verbatim}
+Keep a trial direction and validation residuals with successful results.
+For singular consistent equalities, compute a particular solution and nullspace,
+then solve inequalities in nullspace coordinates. One invalid particular solution
+is not a certificate. An LP certificate must cover the entire assignment.
+Plain floating-point tolerance checks should be labelled numerical acceptance;
+reserve certified failure for an appropriate verified certificate, exact solve
+or specified reliable verification mechanism. A timeout is unresolved.
+Avoid adding ridge regularization to manufacture rank; that changes the problem.
+
+\section{Search algorithm}
+\begin{verbatim}
+validate_anchor_and_classify();
+reuse_or_build_inherited_state();
+if (m <= 1) {
+    test inherited assignment completely;
+    if (success) return accept_direction_and_step();
+    if (m == 1) test sole alternative completely;
+    if (success) return accept_direction_and_step();
+    return unresolved_or_local_exhaustion();
+}
+while (budget_available()) {
+    result = test_current_assignment();
+    record_result_for_complete_assignment(result);
+    if (result.success()) return accept_direction_and_step();
+    next = selection_policy.select(eligible_blocker_exchanges());
+    if (!next) next = enumerator.next_untested_assignment();
+    if (!next) break;
+    try_incremental_transition_or_rebuild(*next);
+}
+return exhaustion_only_if_all_assignments_certified();
+\end{verbatim}
+Unresolved assignments require a separate retry/escalation policy. Blocker search
+should not be trapped retrying the same unresolved candidate indefinitely.
+Enumeration must reach assignments beyond blocker-only neighbors. A direct
+rebuild is allowed when intermediate single-coordinate states are singular;
+such intermediates must not disconnect the enumeration.
+For m=0/1 complete tests may invoke the fallback and need multiple numerical
+attempts. The two-assignment bound is not a two-pivot bound.
+
+Store a successful direction immediately. If exhaustive search is disabled or
+its budget ends, return SearchIncomplete with its checkpoint, not local
+exhaustion. Exact assignment keys include all m binary choices. Cache basis
+states separately: multiple bases can represent the same assignment, and one
+failed basis is not a failed regime. Reset or revalidate tracking after an
+accepted step, relocation, changed branch state, orientation or curvature.
+
+\section{Maximal step and relocation}
+Compute every active regime margin and directional derivative, including
+threshold bounds, signs, both sides of zero subgradient conditions and parameter
+limits. Handle tied limiting events together; update classification from the
+validated endpoint. Do not impose virtual inequalities on the active ray.
+Return a step only after stationarity, feasibility and endpoint residual checks.
+Keep local step t separate from global xi. Store affine segment coefficients
+and validity intervals using existing path structures.
+
+Certified local exhaustion may invoke RelocationPolicy. A successful relocation
+must provide another optimum at the same delta and a validated outgoing witness,
+or the search must continue at that new representative. Record the constant-delta
+segment explicitly. NoRelocation returns LocalExhaustion. A heuristic failure
+returns RelocationUnresolved, never a proof of global path completion.
+
+\section{Efficiency and numerical safeguards}
+Reuse matrix storage, factorizations, raw rows and unaffected elimination.
+Avoid allocating general search structures on m=0/1 routes. Count solves,
+updates, refactorizations, transform refreshes, assignments and retries.
+Prefer lazy virtual refresh if many stored alternatives are never used; offer
+eager refresh as a static alternative. Bound update chains by a configurable
+stability policy and rebuild when residuals or conditioning deteriorate.
+
+Classify near-boundary values conservatively with scaled tolerances; resolve
+uncertain classification before using completeness claims. A tiny computed step
+is not automatically mathematical zero. Check direction feasibility and anchor
+residuals before deciding that a coordinate blocks.
+
+Optional exhaustive parallelism uses worker-local dictionaries and alternatives.
+Share only immutable anchor data and a synchronized assignment registry. Never
+mutate one factorization concurrently. Reserve assignments before dispatch and
+do not announce exhaustion while work is in flight or unresolved. Deterministic
+selection of a winner is optional and may require waiting for earlier tasks.
+Use one concurrency budget to avoid Eigen/thread-pool oversubscription.
+
+A NullObserver should compile out event construction as well as dispatch:
+\begin{verbatim}
+if constexpr (Observer::enabled) {
+    observer.on_trial(make_trial_event(context));
+}
+\end{verbatim}
+No disabled-animation string formatting, timing queries or hidden logging in
+the hot path. Benchmark disabled observation against a build without observation.
+
+\section{Required tests and benchmarks}
+\begin{enumerate}
+\item Compare each incremental exchange with fresh assembly and factorization
+for every switch direction, including RHS and inequalities.
+\item Verify raw and transformed virtual equations agree after multiple pivots,
+permutations, exchanges and reversals. Detect stale generation use.
+\item Exercise m=0, m=1 with inherited success, alternative success, both
+infeasible, singular feasible alternative, and numerical uncertainty.
+\item Exercise simultaneous boundaries, deterministic lowest-original-index
+selection, revisits, non-blocker enumeration, budget interruption and resume.
+\item Check that singular intermediate assignments do not prevent reaching
+other assignments; compare exhaustive results with fresh independent solves.
+\item Use the two-coordinate counterexample from the direction-first handoff:
+$Q=((1,2),(2,41/10))$, $c=(4,71/10)$, beta and kappa equal one,
+anchor x=(1,1), delta=1, increasing delta. Both-large and both-small fail;
+small/large succeeds with $v=(-51/11,20/11)$ and step $11/51$.
+\item Test reverse continuation, v=0 advancing plateaus, tied endpoints,
+selected/excluded coordinates, zero curvature and separate delta-zero handling.
+\item Test singular/nullspace feasibility against independently assembled LPs;
+no certificate may arise from one failed particular solution or one zero pivot.
+\item Verify basis-only changes preserve the anchor, while actual relocations
+are recorded and do not silently count as threshold advancement.
+\item Compare legacy rebuild, incremental updates, eager and lazy alternatives
+on identical anchors and policies. Report total cost, memory, residuals and
+failure rates, not just operation counts. Benchmark m=0 and m=1 separately.
+\end{enumerate}
+Do not add tests that merely repeat the implementation formula without an
+independent assembly, residual or feasibility oracle. No performance guarantee
+or completed C++ validation is claimed by this document.
+
+\section{Suggested implementation order}
+First integrate the common-coordinate reference solver and fresh-assembly tests.
+Then implement inherited-state reuse and m=0/1 routes. Add transactional lifted
+LP updates and virtual caching. Finally add general tracking, exhaustive fallback,
+optional parallelism and relocation integration. Keep the existing solver as a
+comparison strategy throughout. A full-path completeness claim remains conditional
+on complete local and relocation searches and validated endpoint handling.
+\end{document}

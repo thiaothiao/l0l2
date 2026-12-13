@@ -5,6 +5,14 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ## Unreleased
 
+- Add optional virtual boundary alternatives to BCRNEW and partition
+  continuation under direction-first FirstPositive: inherited common-coordinate
+  QR dictionaries, checked row exchanges, lazy/eager inactive equations,
+  zero/one-boundary fast paths and tracked exhaustive fallback. Expose controls
+  and work counters in both Python precisions; retain rank-aware LP fallback
+  and independent segment validation. Restore missing native direction-first
+  integration, including zero-curvature plateau handling.
+
 ### Added
 
 - Default-off `directionFirst` control for BCRNEW and partition continuation,

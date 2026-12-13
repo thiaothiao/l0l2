@@ -146,6 +146,7 @@ namespace l0l2::linearmodel::leastsquares
      * @tparam Relocation Optional representative-change capability.
      * @tparam Validation Full-model numerical segment acceptance policy.
      * @tparam Search Independent section/outgoing relocation oracle.
+     * @tparam BlockerSelection Read-only virtual exchange ordering.
      */
     template <std::floating_point Scalar, class Model = BCRKSIModel<Scalar>,
               class Strategies = PathStrategies<Scalar>,
@@ -154,8 +155,10 @@ namespace l0l2::linearmodel::leastsquares
               class Correction = PartitionPathCCDCorrection<Scalar>,
               class Relocation = ConfiguredPartitionPathRelocation,
               class Validation = PartitionPathValidation<Scalar>,
-              class Search = PartitionCellSearch<Scalar>>
-        requires PathModel<Model, Scalar> &&
+              class Search = PartitionCellSearch<Scalar>,
+              class BlockerSelection = LowestIndexVirtualBlocker>
+        requires VirtualBlockerSelection<BlockerSelection> &&
+                 PathModel<Model, Scalar> &&
                  PathStrategyBundle<Strategies, Scalar> &&
                  PartitionRegimeConstruction<Builder, Scalar> &&
                  PartitionRegimeAdvancement<Advance, Scalar> &&
@@ -591,6 +594,9 @@ namespace l0l2::linearmodel::leastsquares
             result.path.singularAssignments +=
                 previous.path.singularAssignments;
             result.path.factorizations += previous.path.factorizations;
+            result.path.directionReuses += previous.path.directionReuses;
+            result.path.virtualRefreshes += previous.path.virtualRefreshes;
+            result.path.directionRetries += previous.path.directionRetries;
             result.path.updates += previous.path.updates;
             result.path.pivots += previous.path.pivots;
             result.path.cells += previous.path.cells;
@@ -1203,14 +1209,31 @@ namespace l0l2::linearmodel::leastsquares
                 // Fit-local caches cannot outlive the transformed node design.
                 std::vector<typename PartitionRegimeBuilder<Scalar>::Workspace>
                     assembly(p.workers);
+                std::vector<Index> directionCoordinates;
                 auto build = [&](const Builder &builder,
                                  const std::vector<int> &key,
                                  std::size_t worker) {
                     if constexpr (requires {
                                       builder.build(localData, c, coefficients,
                                                     p.beta, key,
-                                                    assembly[worker]);
+                                                    assembly[worker],
+                                                    &directionCoordinates);
                                   })
+                        return builder.build(
+                            localData, c, coefficients, p.beta, key,
+                            assembly[worker],
+                            p.virtualAlternatives && p.directionFirst &&
+                                    p.stopping ==
+                                        Native::StoppingMode::FirstPositive &&
+                                    p.progress !=
+                                        PathProgress::CertifiedFullCell
+                                ? &directionCoordinates
+                                : nullptr);
+                    else if constexpr (requires {
+                                           builder.build(localData, c,
+                                                         coefficients, p.beta,
+                                                         key, assembly[worker]);
+                                       })
                         return builder.build(localData, c, coefficients, p.beta,
                                              key, assembly[worker]);
                     else
@@ -1338,6 +1361,19 @@ namespace l0l2::linearmodel::leastsquares
                         p.progress != PathProgress::CertifiedFullCell;
                     request.directionFirst =
                         p.directionFirst && request.firstPositive;
+                    request.virtualAlternatives =
+                        request.directionFirst && p.virtualAlternatives;
+                    request.maximumDirectionUpdates = p.maximumDirectionUpdates;
+                    if (request.virtualAlternatives)
+                    {
+                        directionCoordinates.clear();
+                        for (Index i = 0; i < n; ++i)
+                            if (std::any_of(
+                                    choices[std::size_t(i)].begin(),
+                                    choices[std::size_t(i)].end(),
+                                    [](int label) { return label != 0; }))
+                                directionCoordinates.push_back(i);
+                    }
                     request.reuse = p.reuseDictionary;
                     request.cancellation = p.cancellation;
                     std::set<std::vector<int>> visited;
@@ -1368,6 +1404,11 @@ namespace l0l2::linearmodel::leastsquares
                             out.path.factorizations += result.factorizations;
                             out.path.updates += result.updates;
                             out.factorReuses += result.reuses;
+                            out.path.directionReuses += result.reuses;
+                            out.path.virtualRefreshes +=
+                                result.virtualRefreshes;
+                            out.path.directionRetries +=
+                                result.directionRetries;
                             if (result.status == PathLPStatus::WorkLimit)
                                 out.status = PartitionPathStatus::WorkLimit;
                             else if (result.status == PathLPStatus::Cancelled)
@@ -1404,7 +1445,43 @@ namespace l0l2::linearmodel::leastsquares
                                 ? previous[std::size_t(i)]
                                 : list.front();
                     }
-                    if (p.blockingAcceleration &&
+                    if (request.virtualAlternatives)
+                    {
+                        const auto search = detail::searchVirtualAssignments(
+                            choices, key, p.maximumAssignments, p.cancellation,
+                            [&](const std::vector<int> &assignment) {
+                                return out.status ==
+                                           PartitionPathStatus::Complete &&
+                                       test(assignment);
+                            },
+                            [&] { return chosen.blockers; }, BlockerSelection{},
+                            [&]()
+                                -> std::optional<detail::VirtualSearchStatus> {
+                                if (out.status ==
+                                    PartitionPathStatus::WorkLimit)
+                                    return detail::VirtualSearchStatus::
+                                        WorkLimit;
+                                if (out.status ==
+                                    PartitionPathStatus::Cancelled)
+                                    return detail::VirtualSearchStatus::
+                                        Cancelled;
+                                return std::nullopt;
+                            });
+                        if (out.status == PartitionPathStatus::Complete &&
+                            !(chosen.step > 0))
+                        {
+                            if (search ==
+                                detail::VirtualSearchStatus::WorkLimit)
+                                out.status = PartitionPathStatus::WorkLimit;
+                            else if (search ==
+                                     detail::VirtualSearchStatus::Cancelled)
+                                out.status = PartitionPathStatus::Cancelled;
+                            else
+                                inconclusive = true;
+                        }
+                    }
+                    if (!request.virtualAlternatives &&
+                        p.blockingAcceleration &&
                         p.progress != PathProgress::CertifiedFullCell)
                         while (tested < p.maximumAssignments &&
                                visited.insert(key).second)
@@ -1433,7 +1510,8 @@ namespace l0l2::linearmodel::leastsquares
                         }
                     std::vector<std::size_t> digits(std::size_t(n), 0);
                     bool more = true;
-                    while (!(chosen.step > 0) && more &&
+                    while (!request.virtualAlternatives && !(chosen.step > 0) &&
+                           more &&
                            out.status == PartitionPathStatus::Complete &&
                            p.progress != PathProgress::CertifiedFullCell)
                     {
@@ -1638,12 +1716,14 @@ namespace l0l2::linearmodel::leastsquares
                         // checks.
                         auto reference = request;
                         reference.directionFirst = false;
+                        reference.virtualAlternatives = false;
                         reference.firstPositive = false;
                         reference.maximumPivots -=
                             std::min(reference.maximumPivots, chosen.pivots);
-                        auto retried =
-                            advance.advance(build(builder_, chosenKey, 0),
-                                            reference, workspace);
+                        auto retried = advance.advance(
+                            builder_.build(localData, c, coefficients, p.beta,
+                                           chosenKey),
+                            reference, workspace);
                         out.path.pivots += retried.pivots;
                         out.path.factorizations += retried.factorizations;
                         out.path.updates += retried.updates;

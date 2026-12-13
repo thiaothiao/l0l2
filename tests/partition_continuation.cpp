@@ -69,6 +69,7 @@ template <class S> void partitions()
                             typename Path::Options options;
                             options.path.extendFirstPositive = extend;
                             options.path.directionFirst = extend;
+                            options.path.virtualAlternatives = extend;
                             if (extend)
                                 options.path.stopping =
                                     Path::Native::StoppingMode::FirstPositive;
@@ -768,6 +769,7 @@ template <class S> void longDirectionSegments()
                 options.path.tolerance =
                     std::same_as<S, float> ? S(2e-6) : S(1e-10);
                 options.path.directionFirst = true;
+                options.path.virtualAlternatives = true;
                 options.path.stopping =
                     Path::Native::StoppingMode::FirstPositive;
                 options.path.strategy = strategy;

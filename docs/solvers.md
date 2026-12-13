@@ -1,5 +1,10 @@
 # Solver API and documentation
 
+BCRNEW and partition continuation add opt-in `virtualAlternatives` under
+`FirstPositive` with `directionFirst`: inherited assignments, checked QR row
+exchanges, lazy/eager virtual equations and small-boundary serial search.
+See the solver guides for controls, numerical limits and fallback behavior.
+
 The optional `directionFirst` path control defaults to `false`. Under
 `FirstPositive`, it solves the normalized outgoing direction at a frozen anchor,
 then computes the maximal step within the chosen closed regime. Set

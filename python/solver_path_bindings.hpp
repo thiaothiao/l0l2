@@ -122,6 +122,9 @@ namespace l0l2::python
         param.def_readwrite("avoidGram", &Param::avoidGram);
         param.def_readwrite("extendFirstPositive", &Param::extendFirstPositive);
         param.def_readwrite("directionFirst", &Param::directionFirst);
+        param.def_readwrite("virtualAlternatives", &Param::virtualAlternatives);
+        param.def_readwrite("maximumDirectionUpdates",
+                            &Param::maximumDirectionUpdates);
         param
             .def_property(
                 "stopping",
@@ -188,7 +191,10 @@ namespace l0l2::python
         result.def_readonly("pivots", &Result::pivots);
         result.def_readonly("relocations", &Result::relocations);
         result.def_readonly("factorizations", &Result::factorizations);
-        result.def_readonly("updates", &Result::updates);
+        result.def_readonly("updates", &Result::updates)
+            .def_readonly("directionReuses", &Result::directionReuses)
+            .def_readonly("virtualRefreshes", &Result::virtualRefreshes)
+            .def_readonly("directionRetries", &Result::directionRetries);
         result.def_readonly("beta", &Result::beta);
         result.def_readonly("extraRidge", &Result::extraRidge);
         result.def_readonly("modelVersion", &Result::modelVersion);

@@ -1,0 +1,283 @@
+#include <cmath>
+#include <iostream>
+#include <l0l2/leastsquares/linear/partitioncontinuation.hpp>
+#include <stdexcept>
+#include <type_traits>
+
+using namespace l0l2;
+using namespace l0l2::linearmodel::leastsquares;
+
+void require(bool value, const char *message)
+{
+    if (!value)
+        throw std::runtime_error(message);
+}
+
+template <class S, bool Eager> void exchanges()
+{
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-11);
+    VirtualDirectionQR<S, Eager> backend;
+    typename VirtualDirectionQR<S, Eager>::Workspace workspace;
+    Matrix<S> m(3, 3);
+    m << S(.01), 2, 1, 3, 1, S(.3), 1, S(.2), 4;
+    Vector<S> rhs(3);
+    rhs << 1, -2, 3;
+    PartitionAdvanceResult<S> out;
+    Vector<S> x;
+    const Matrix<S> original = m;
+    for (int step = 0; step < 15; ++step)
+    {
+        if (step % 3 == 1)
+        {
+            m.row(1) << 0, 1, 0;
+            rhs[1] = 0;
+        }
+        if (step % 3 == 2)
+        {
+            m.row(1) = original.row(1);
+            rhs[1] = -2;
+        }
+        require(backend.solve(m, rhs, tol, tol, 4, workspace, out, x),
+                "QR exchange failed");
+        const Vector<S> reference = m.fullPivLu().solve(rhs);
+        require((x - reference).norm() < tol * S(100) * (1 + reference.norm()),
+                "updated direction differs from independent fresh LU");
+        require((workspace.orthogonal * workspace.triangular -
+                 m * workspace.permutation)
+                        .norm() < tol * S(100),
+                "row exchange corrupted the QR dictionary");
+        if (workspace.singleAlternative &&
+            workspace.singleAlternative->generation == workspace.generation)
+            require((m.transpose() * workspace.singleAlternative->transformed -
+                     workspace.singleAlternative->raw)
+                            .norm() < tol * S(100),
+                    "inline virtual multipliers disagree with raw equation");
+        for (const auto &alternative : workspace.alternatives)
+            if (alternative.generation == workspace.generation &&
+                alternative.row >= 0)
+                require(
+                    (m.transpose() * alternative.transformed - alternative.raw)
+                            .norm() < tol * S(100),
+                    "virtual multipliers disagree with raw equation");
+    }
+    require(out.updates > 0 && out.factorizations > 1 && out.reuses > 0,
+            "exchange/rebuild/reuse routes were not exercised");
+    require(out.virtualRefreshes > 0,
+            "virtual transforms were never refreshed");
+    // A singular intermediate assignment must not poison subsequent rebuilds.
+    m.row(0) = m.row(2);
+    require(!backend.solve(m, rhs, tol, tol, 4, workspace, out, x),
+            "singular dictionary accepted");
+    m = original;
+    require(backend.solve(m, rhs, tol, tol, 4, workspace, out, x),
+            "singular trial disconnected later assignment");
+}
+
+void searchContracts()
+{
+    using detail::VirtualSearchStatus;
+    for (int boundaries : {0, 1, 3})
+    {
+        std::vector<std::vector<int>> choices(std::size_t(boundaries), {0, 1});
+        std::vector<int> key(std::size_t(boundaries), 1);
+        std::size_t count = 0;
+        auto status = detail::searchVirtualAssignments(
+            choices, key, 100, {},
+            [&](const auto &) {
+                ++count;
+                return true;
+            },
+            [] { return std::vector<Index>{}; });
+        require(status == VirtualSearchStatus::Success && count == 1,
+                "inherited assignment was not first");
+        count = 0;
+        status = detail::searchVirtualAssignments(
+            choices, key, 100, {},
+            [&](const auto &) {
+                ++count;
+                return false;
+            },
+            [] { return std::vector<Index>{}; });
+        require(status == VirtualSearchStatus::Unresolved &&
+                    count == (std::size_t(1) << boundaries),
+                "exhaustive fallback skipped non-blocker assignments or "
+                "certified numerical exhaustion");
+    }
+    std::vector<std::vector<int>> choices{{0, 1}, {0, 1}};
+    std::vector<int> key{0, 0};
+    std::vector<std::vector<int>> trials;
+    auto status = detail::searchVirtualAssignments(
+        choices, key, 4, {},
+        [&](const auto &assignment) {
+            trials.push_back(assignment);
+            return assignment == std::vector<int>{1, 0};
+        },
+        [] { return std::vector<Index>{1, 0}; });
+    require(status == VirtualSearchStatus::Success && trials.size() == 2 &&
+                trials[1] == std::vector<int>{1, 0},
+            "blocker selection did not choose the lowest original index");
+    key = {0, 0};
+    status = detail::searchVirtualAssignments(
+        choices, key, 1, {}, [](const auto &) { return false; },
+        [] { return std::vector<Index>{}; });
+    require(status == VirtualSearchStatus::WorkLimit,
+            "budget was reported as exhaustion");
+    std::stop_source stop;
+    stop.request_stop();
+    status = detail::searchVirtualAssignments(
+        choices, key, 10, stop.get_token(),
+        [](const auto &) {
+            throw std::runtime_error("cancelled trial dispatched");
+            return false;
+        },
+        [] { return std::vector<Index>{}; });
+    require(status == VirtualSearchStatus::Cancelled, "cancellation lost");
+}
+
+template <class S> void commonCoordinates()
+{
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-11);
+    Matrix<S> a(2, 2);
+    a << 1, 2, 0, 1 / std::sqrt(S(10));
+    Vector<S> b(2);
+    b << 4, -9 / std::sqrt(S(10));
+    const auto coefficients = BCRKSIModel<S>{}.coefficients(a, b, S(1));
+    const Vector<S> c = a.transpose() * b;
+    const Matrix<S> gram = a.transpose() * a;
+    PartitionRegimeBuilder<S> builder;
+    typename PartitionRegimeBuilder<S>::Workspace assembly;
+    PartitionRegimeAdvance<S> advance;
+    typename PartitionRegimeAdvance<S>::Workspace workspace;
+    std::vector<Index> ambient{0, 1};
+    PartitionAdvanceRequest<S> request;
+    request.anchor = Vector<S>::Ones(2);
+    request.delta = 1;
+    request.bound = 1;
+    request.tolerance = request.rankTolerance = request.eventTolerance = tol;
+    request.directionFirst = request.virtualAlternatives = true;
+    for (const auto &key : std::vector<std::vector<int>>{
+             {3, 3}, {1, 3}, {1, 1}, {3, 1}, {3, 3}, {1, 3}})
+    {
+        const auto system =
+            builder.build(a, c, coefficients, S(1), key, assembly, &ambient);
+        Matrix<S> reference = gram;
+        for (Index i = 0; i < 2; ++i)
+            reference(i, i) += key[i] == 3 ? 1 : 0;
+        require((system.matrix - reference).norm() < tol * 10,
+                "common-coordinate matrix differs from direct assembly");
+        const auto trial = advance.advance(system, request, workspace);
+        if (key == std::vector<int>{1, 3})
+        {
+            require(std::abs(trial.step - S(11) / 51) < tol * 100,
+                    "counterexample maximal step changed");
+            Vector<S> v(2);
+            v << -S(51) / 11, S(20) / 11;
+            require((trial.endpoint - request.anchor - trial.step * v).norm() <
+                        tol * 100,
+                    "counterexample direction changed");
+        }
+        else
+            require(trial.step == 0, "infeasible boundary direction advanced");
+    }
+    // Saturated zero alternatives keep common columns and replace only a row.
+    request.anchor.setZero();
+    request.delta = 4;
+    request.direction = -1;
+    const auto zero =
+        builder.build(a, c, coefficients, S(1), {0, 0}, assembly, &ambient);
+    const auto released =
+        builder.build(a, c, coefficients, S(1), {1, 0}, assembly, &ambient);
+    require(zero.matrix.isIdentity(tol) &&
+                (released.matrix.row(1) - zero.matrix.row(1)).norm() == 0,
+            "zero-to-small exchange changed unaffected rows");
+    // Singular normalized feasibility is compared to the known sum direction.
+    a = Matrix<S>::Ones(1, 2);
+    b = Vector<S>::Constant(1, 2);
+    const auto singular = BCRKSIModel<S>{}.coefficients(a, b, S(1));
+    assembly = {};
+    workspace = {};
+    request.delta = 2;
+    const auto result =
+        advance.advance(builder.build(a, Vector<S>(a.transpose() * b), singular,
+                                      S(1), {1, 1}, assembly, &ambient),
+                        request, workspace);
+    require(result.singular && result.step > 0 &&
+                std::abs(result.endpoint.sum() - 1) < tol * 100,
+            "singular fallback lost nullspace feasibility");
+}
+
+template <class S> void integration()
+{
+    using Native = BCRNEW<S>;
+    const S tol = std::same_as<S, float> ? S(2e-6) : S(1e-10);
+    Matrix<S> a = Matrix<S>::Identity(4, 4);
+    Vector<S> b(4);
+    b << 2, 2, 1, 3;
+    for (auto direction : {Strategy::SequentialFromZeroSolution,
+                           Strategy::SequentialFromL2Solution})
+    {
+        typename Native::Param p;
+        p.stopping = Native::StoppingMode::FirstPositive;
+        p.directionFirst = p.virtualAlternatives = true;
+        p.strategy = direction;
+        p.tolerance = tol;
+        const auto path = Native(p).fit(a, b);
+        require(path.status == Native::Status::Complete && path.fullPath,
+                "native virtual path incomplete");
+        for (S delta : {S(0), S(.6), S(1.2), S(3), S(8)})
+        {
+            const auto point = path.solutionAt(delta);
+            require(bool(point), "native query missing");
+            for (Index i = 0; i < 4; ++i)
+            {
+                const S expected = delta >= b[i]       ? S(0)
+                                   : delta <= b[i] / 2 ? b[i] / 2
+                                                       : b[i] - delta;
+                require(
+                    std::abs(point->x[i] - expected) < tol * 100,
+                    "native query differs from independent scalar solution");
+            }
+        }
+        CoordinateStates states(4);
+        states << CoordinateState::Unknown, CoordinateState::Unknown,
+            CoordinateState::Nonzero, CoordinateState::Zero;
+        for (auto execution : {PartitionExecution::ExplicitStates,
+                               PartitionExecution::EliminateSelected})
+        {
+            typename PartitionContinuation<S>::Options options;
+            options.path = p;
+            options.execution = execution;
+            const auto node =
+                PartitionContinuation<S>(options).fit(a, b, states);
+            require(node.status == PartitionPathStatus::Complete,
+                    "partition virtual path incomplete");
+            const auto point = node.path.solutionAt(S(1.5));
+            require(point && std::abs(point->x[0] - S(.5)) < tol * 100 &&
+                        std::abs(point->x[2] - S(.5)) < tol * 100 &&
+                        point->x[3] == 0,
+                    "partition paid/excluded semantics changed");
+        }
+    }
+}
+
+int main()
+{
+    try
+    {
+        searchContracts();
+        exchanges<float, false>();
+        exchanges<double, false>();
+        exchanges<float, true>();
+        exchanges<double, true>();
+        commonCoordinates<float>();
+        commonCoordinates<double>();
+        integration<float>();
+        integration<double>();
+        std::cout << "virtual alternatives passed\n";
+    }
+    catch (const std::exception &error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

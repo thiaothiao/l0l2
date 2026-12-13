@@ -6,8 +6,12 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
+#include <optional>
+#include <set>
+#include <span>
 #include <stdexcept>
 #include <stop_token>
 #include <utility>
@@ -54,10 +58,11 @@ namespace l0l2::linearmodel::leastsquares
         PartitionRegimeSystem<Scalar>
         build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
               const PathCoefficients<Scalar> &coefficients, Scalar beta,
-              const std::vector<int> &key) const
+              const std::vector<int> &key, const Vector<Scalar> &sgn = {}) const
         {
             Workspace workspace;
-            return build(data, c, coefficients, beta, key, workspace);
+            return build(data, c, coefficients, beta, key, workspace, nullptr,
+                         sgn);
         }
 
         /** @brief Assemble a regime reusing products of a fixed design.
@@ -67,12 +72,16 @@ namespace l0l2::linearmodel::leastsquares
          * @param beta Original ridge coefficient.
          * @param key Local five-regime labels and unrestricted coordinates.
          * @param workspace Worker-local cache; reset when data changes.
+         * @param ambient Optional fixed support across boundary exchanges. Zero
+         * coordinates in this support retain explicit unit-row equalities.
          * @return Closed stationarity system and regime inequalities.
          */
         PartitionRegimeSystem<Scalar>
         build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
               const PathCoefficients<Scalar> &coefficients, Scalar beta,
-              const std::vector<int> &key, Workspace &workspace) const
+              const std::vector<int> &key, Workspace &workspace,
+              const std::vector<Index> *ambient = nullptr,
+              const Vector<Scalar> &sgn = {}) const
         {
             const Index n = data.cols();
             detail::validateRidgeBeta(beta);
@@ -85,6 +94,17 @@ namespace l0l2::linearmodel::leastsquares
                 (coefficients.kappa.array() < 0).any())
                 throw std::invalid_argument(
                     "invalid partition regime dimensions");
+            if (ambient)
+            {
+                Index previous = -1;
+                for (Index i : *ambient)
+                {
+                    if (i <= previous || i >= n)
+                        throw std::invalid_argument(
+                            "ambient coordinates must be ascending and unique");
+                    previous = i;
+                }
+            }
             PartitionRegimeSystem<Scalar> out;
             out.columns = n;
             for (Index i = 0; i < n; ++i)
@@ -93,7 +113,9 @@ namespace l0l2::linearmodel::leastsquares
                     ((key[i] == 5) != (coefficients.kappa[i] == 0)))
                     throw std::invalid_argument(
                         "invalid partition regime label");
-                if (key[i])
+                if (key[i] ||
+                    (ambient &&
+                     std::binary_search(ambient->begin(), ambient->end(), i)))
                     out.active.push_back(i);
             }
             const Index k = Index(out.active.size());
@@ -131,6 +153,13 @@ namespace l0l2::linearmodel::leastsquares
                         "unrepresentable positive threshold");
                 if (!key[i])
                 {
+                    if (reverse[std::size_t(i)] >= 0)
+                    {
+                        const Index j = reverse[std::size_t(i)];
+                        out.matrix.row(j).setZero();
+                        out.matrix(j, j) = 1;
+                        out.correlation[j] = 0;
+                    }
                     Vector<Scalar> row = products.row(i).transpose();
                     add(row, -a, c[i], i);
                     add(-row, -a, -c[i], i);
@@ -188,6 +217,10 @@ namespace l0l2::linearmodel::leastsquares
         std::stop_token cancellation; ///< Cooperative cancellation.
         bool directionFirst =
             false; ///< Normalize direction before the ratio test.
+        bool virtualAlternatives =
+            false; ///< Use common-coordinate QR exchanges.
+        unsigned maximumDirectionUpdates =
+            32; ///< Rebuild after this many exchanges.
     };
 
     /** @brief Regime outcome, distinct from node feasibility.
@@ -204,6 +237,10 @@ namespace l0l2::linearmodel::leastsquares
         std::size_t factorizations = 0; ///< Fresh factorizations.
         std::size_t updates = 0;        ///< Checked diagonal factor updates.
         std::size_t reuses = 0;         ///< Unchanged factor reuse count.
+        std::size_t virtualRefreshes =
+            0; ///< Refreshed inactive equation transforms.
+        std::size_t directionRetries =
+            0; ///< Failed updates retried by fresh assembly.
     };
 
     namespace detail
@@ -291,13 +328,503 @@ namespace l0l2::linearmodel::leastsquares
             } -> std::same_as<PartitionAdvanceResult<Scalar>>;
         };
 
+    /** @brief Checked common-coordinate QR dictionary with inactive row caches.
+     * @details Stores orthogonal/triangular factors, never an inverse. Row
+     * replacements are transactional; failed updates rebuild with pivoted QR.
+     * Singular assignments remain available to the rank-aware LP fallback.
+     * @tparam Scalar Floating-point type.
+     * @tparam Eager Refresh every stored alternative after an exchange.
+     */
+    template <std::floating_point Scalar, bool Eager = false>
+    struct VirtualDirectionQR
+    {
+        /** @brief One inactive equality, including its original row identity.
+         */
+        struct Alternative
+        {
+            Index row = -1;     ///< Common-coordinate row identity.
+            Vector<Scalar> raw; ///< Untransformed equation coefficients.
+            Scalar rhs = 0;     ///< Untransformed right-hand side.
+            Vector<Scalar> transformed;   ///< Raw row times the inverse active
+                                          ///< equation, stored transposed.
+            std::uint64_t generation = 0; ///< Generation of transformed data.
+        };
+        /** @brief Dictionary storage private to one worker and anchor. */
+        struct Workspace
+        {
+            Matrix<Scalar>
+                matrix; ///< Active common-coordinate equality matrix.
+            Matrix<Scalar> orthogonal; ///< Orthogonal dictionary factor.
+            Matrix<Scalar> triangular; ///< Upper-triangular dictionary factor.
+            Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic>
+                permutation;    ///< Rank-revealing column permutation.
+            Vector<Scalar> rhs; ///< Last active right-hand side.
+            std::optional<Alternative>
+                singleAlternative; ///< Inline first alternative; absent for
+                                   ///< m=0.
+            std::vector<Alternative>
+                alternatives; ///< Additional alternatives, allocated only when
+                              ///< needed.
+            std::uint64_t generation =
+                0; ///< Incremented after every factor change.
+            unsigned chain =
+                0; ///< Committed updates since a fresh factorization.
+            bool ready = false; ///< Nonsingular checked dictionary available.
+        };
+        /** @brief Invalidate anchor-scoped alternatives while preserving usable
+         * factors.
+         * @param workspace Worker-local dictionary at an accepted new anchor.
+         */
+        void beginAnchor(Workspace &workspace) const
+        {
+            workspace.singleAlternative.reset();
+            workspace.alternatives.clear();
+            ++workspace.generation;
+        }
+        /** @brief Solve a direction with checked row replacements or fresh QR.
+         * @param matrix Common-coordinate direction equalities.
+         * @param rhs Direction right-hand side.
+         * @param rankTolerance Relative rank/pivot tolerance.
+         * @param tolerance Scaled residual tolerance.
+         * @param maximumUpdates Maximum update chain; zero forces rebuilds.
+         * @param workspace Worker-local dictionary and virtual equations.
+         * @param out Work counters for this trial.
+         * @param solution Solved direction on successful return.
+         * @return True only for a finite validated full-rank direction.
+         */
+        bool solve(const Matrix<Scalar> &matrix, const Vector<Scalar> &rhs,
+                   Scalar rankTolerance, Scalar tolerance,
+                   unsigned maximumUpdates, Workspace &workspace,
+                   PartitionAdvanceResult<Scalar> &out,
+                   Vector<Scalar> &solution) const
+        {
+            const Index n = matrix.rows();
+            if (matrix.cols() != n || rhs.size() != n ||
+                !std::isfinite(rankTolerance) || rankTolerance <= 0 ||
+                !std::isfinite(tolerance) || tolerance <= 0)
+                throw std::invalid_argument(
+                    "invalid direction dictionary dimensions or tolerances");
+            if (!matrix.allFinite() || !rhs.allFinite())
+                return false;
+            if (!n)
+            {
+                solution.resize(0);
+                return true;
+            }
+            auto &w = workspace;
+            const auto checkedSolve = [&](const Matrix<Scalar> &q,
+                                          const Matrix<Scalar> &r,
+                                          const auto &permutation) {
+                const Scalar maximum = r.diagonal().cwiseAbs().maxCoeff();
+                if (!r.allFinite() || !(maximum > 0) ||
+                    r.diagonal().cwiseAbs().minCoeff() <=
+                        rankTolerance * maximum)
+                    return false;
+                const Vector<Scalar> transformed = q.transpose() * rhs;
+                solution = permutation *
+                           r.template triangularView<Eigen::Upper>().solve(
+                               transformed);
+                const Scalar scale =
+                    1 + rhs.norm() + matrix.norm() * solution.norm();
+                const Vector<Scalar> residual = matrix * solution - rhs;
+                return solution.allFinite() && residual.allFinite() &&
+                       std::isfinite(scale) &&
+                       residual.norm() <= tolerance * Scalar(10) * scale;
+            };
+            bool compatible = w.ready && w.matrix.rows() == n;
+            Index changed = -1;
+            if (compatible)
+                for (Index i = 0; i < n; ++i)
+                    if (!(matrix.row(i).array() == w.matrix.row(i).array())
+                             .all())
+                    {
+                        if (changed >= 0)
+                        {
+                            compatible = false;
+                            break;
+                        }
+                        changed = i;
+                    }
+            if (compatible && changed < 0 &&
+                checkedSolve(w.orthogonal, w.triangular, w.permutation))
+            {
+                w.rhs = rhs;
+                ++out.reuses;
+                return true;
+            }
+            if (compatible && changed >= 0 && w.chain < maximumUpdates)
+            {
+                Alternative *stored = nullptr;
+                if (!w.singleAlternative)
+                    w.singleAlternative.emplace();
+                if (w.singleAlternative->row < 0 ||
+                    w.singleAlternative->row == changed)
+                    stored = &*w.singleAlternative;
+                else
+                {
+                    const auto found = std::find_if(
+                        w.alternatives.begin(), w.alternatives.end(),
+                        [&](const auto &a) { return a.row == changed; });
+                    if (found != w.alternatives.end())
+                        stored = &*found;
+                    else
+                    {
+                        w.alternatives.emplace_back();
+                        stored = &w.alternatives.back();
+                    }
+                }
+                auto &alternative = *stored;
+                const Vector<Scalar> newRow = matrix.row(changed).transpose();
+                if (alternative.row != changed || alternative.raw.size() != n ||
+                    !(alternative.raw.array() == newRow.array()).all())
+                {
+                    alternative.row = changed;
+                    alternative.raw = newRow;
+                    alternative.rhs = rhs[changed];
+                    alternative.generation = 0;
+                }
+                alternative.rhs = rhs[changed];
+                if (alternative.generation != w.generation)
+                {
+                    const Vector<Scalar> permuted =
+                        w.permutation.transpose() * alternative.raw;
+                    alternative.transformed =
+                        w.orthogonal *
+                        w.triangular.transpose()
+                            .template triangularView<Eigen::Lower>()
+                            .solve(permuted);
+                    alternative.generation = w.generation;
+                    ++out.virtualRefreshes;
+                }
+                // The replacement determinant ratio is exactly this multiplier.
+                // A doubtful value requests a fresh rank-revealing solve; it
+                // never declares the assignment infeasible.
+                const bool safeTransform =
+                    alternative.transformed.allFinite() &&
+                    std::abs(alternative.transformed[changed]) >
+                        rankTolerance * (1 + alternative.transformed.norm()) &&
+                    (w.matrix.transpose() * alternative.transformed -
+                     alternative.raw)
+                            .norm() <=
+                        tolerance * Scalar(10) * (1 + alternative.raw.norm());
+                if (safeTransform)
+                {
+                    Matrix<Scalar> q = w.orthogonal, r = w.triangular;
+                    Vector<Scalar> u = q.row(changed).transpose();
+                    auto rotate = [&](Index first, Scalar c, Scalar s) {
+                        const auto row = r.row(first).eval();
+                        r.row(first) = c * row + s * r.row(first + 1);
+                        r.row(first + 1) = -s * row + c * r.row(first + 1);
+                        const auto column = q.col(first).eval();
+                        q.col(first) = c * column + s * q.col(first + 1);
+                        q.col(first + 1) = -s * column + c * q.col(first + 1);
+                    };
+                    for (Index j = n - 1; j > 0; --j)
+                    {
+                        const Scalar norm = std::hypot(u[j - 1], u[j]);
+                        if (norm > 0)
+                        {
+                            rotate(j - 1, u[j - 1] / norm, u[j] / norm);
+                            u[j - 1] = norm;
+                            u[j] = 0;
+                        }
+                    }
+                    r.row(0) +=
+                        u[0] * ((newRow.transpose() - w.matrix.row(changed)) *
+                                w.permutation);
+                    for (Index j = 0; j + 1 < n; ++j)
+                    {
+                        const Scalar norm = std::hypot(r(j, j), r(j + 1, j));
+                        if (norm > 0)
+                        {
+                            rotate(j, r(j, j) / norm, r(j + 1, j) / norm);
+                            r(j + 1, j) = 0;
+                        }
+                    }
+                    if (checkedSolve(q, r, w.permutation))
+                    {
+                        alternative.row = changed;
+                        alternative.raw = w.matrix.row(changed).transpose();
+                        alternative.rhs = w.rhs[changed];
+                        alternative.generation = 0;
+                        w.matrix = matrix;
+                        w.rhs = rhs;
+                        w.orthogonal.swap(q);
+                        w.triangular.swap(r);
+                        ++w.generation;
+                        ++w.chain;
+                        ++out.updates;
+                        if constexpr (Eager)
+                        {
+                            auto refresh = [&](Alternative &a) {
+                                const Vector<Scalar> permuted =
+                                    w.permutation.transpose() * a.raw;
+                                a.transformed =
+                                    w.orthogonal *
+                                    w.triangular.transpose()
+                                        .template triangularView<Eigen::Lower>()
+                                        .solve(permuted);
+                                a.generation = w.generation;
+                                ++out.virtualRefreshes;
+                            };
+                            if (w.singleAlternative &&
+                                w.singleAlternative->row >= 0)
+                                refresh(*w.singleAlternative);
+                            for (auto &a : w.alternatives)
+                                if (a.row >= 0)
+                                    refresh(a);
+                        }
+                        return true;
+                    }
+                }
+                ++out.directionRetries;
+            }
+            Eigen::ColPivHouseholderQR<Matrix<Scalar>> qr(matrix);
+            qr.setThreshold(rankTolerance);
+            ++out.factorizations;
+            w.ready = false;
+            if (qr.rank() != n)
+                return false;
+            Matrix<Scalar> q =
+                qr.householderQ() * Matrix<Scalar>::Identity(n, n);
+            Matrix<Scalar> r =
+                qr.matrixR().template triangularView<Eigen::Upper>();
+            if (!checkedSolve(q, r, qr.colsPermutation()))
+                return false;
+            w.matrix = matrix;
+            w.rhs = rhs;
+            w.orthogonal.swap(q);
+            w.triangular.swap(r);
+            w.permutation = qr.colsPermutation();
+            // A changed layout invalidates every cached raw alternative.
+            if (w.singleAlternative && w.singleAlternative->raw.size() != n)
+            {
+                w.singleAlternative.reset();
+                w.alternatives.clear();
+            }
+            // A rebuild can change the column permutation of every virtual row.
+            if (w.singleAlternative)
+                w.singleAlternative->generation = 0;
+            for (auto &a : w.alternatives)
+                a.generation = 0;
+            ++w.generation;
+            w.chain = 0;
+            w.ready = true;
+            return true;
+        }
+    };
+
+    /** @brief Static direction dictionary contract.
+     * @tparam Backend Checked common-coordinate factor backend.
+     * @tparam Scalar Floating-point type.
+     */
+    template <class Backend, class Scalar>
+    concept DirectionBasisBackend =
+        requires(const Backend &backend, const Matrix<Scalar> &matrix,
+                 const Vector<Scalar> &rhs, Scalar tolerance,
+                 typename Backend::Workspace &workspace,
+                 PartitionAdvanceResult<Scalar> &out,
+                 Vector<Scalar> &solution) {
+            {
+                backend.solve(matrix, rhs, tolerance, tolerance, 32u, workspace,
+                              out, solution)
+            } -> std::same_as<bool>;
+            { backend.beginAnchor(workspace) } -> std::same_as<void>;
+        };
+
+    /** @brief Read-only eligible exchanges in original feature coordinates. */
+    struct VirtualSelectionView
+    {
+        std::span<const Index>
+            eligible; ///< Exchanges leading to untested assignments.
+        std::span<const Index> blockers; ///< Frozen trial blockers.
+    };
+    /** @brief Deterministically choose the lowest original eligible index. */
+    struct LowestIndexVirtualBlocker
+    {
+        /** @brief Select one exchange or request exhaustive fallback.
+         * @param view Immutable eligible indices and trial blockers.
+         * @return Lowest eligible original index, or no selection.
+         */
+        std::optional<Index> select(const VirtualSelectionView &view) const
+        {
+            if (view.eligible.empty())
+                return std::nullopt;
+            return *std::min_element(view.eligible.begin(),
+                                     view.eligible.end());
+        }
+    };
+    /** @brief Static blocker-selection contract.
+     * @tparam Policy Read-only exchange-selection strategy.
+     */
+    template <class Policy>
+    concept VirtualBlockerSelection =
+        requires(const Policy &policy, const VirtualSelectionView &view) {
+            { policy.select(view) } -> std::same_as<std::optional<Index>>;
+        };
+
+    namespace detail
+    {
+        /** @brief Fixed-anchor search result; exhaustion remains numerical. */
+        enum class VirtualSearchStatus
+        {
+            Success,
+            Unresolved,
+            WorkLimit,
+            Cancelled
+        };
+        /** @brief Default search control with no additional interruption. */
+        struct ContinueVirtualSearch
+        {
+            /** @brief Inspect additional stop conditions.
+             * @return No additional stop request.
+             */
+            std::optional<VirtualSearchStatus> operator()() const
+            {
+                return std::nullopt;
+            }
+        };
+
+        /** @brief Search inherited choices with one-coordinate blocker
+         * exchanges.
+         * @details Zero/one-boundary routes use inline status entries. Larger
+         * searches track complete keys and enumerate beyond blocker neighbors.
+         * An exhausted floating-point search is unresolved, never certified.
+         * @param choices Compatible labels in original coordinate order.
+         * @param key Inherited assignment; updated to the successful
+         * assignment.
+         * @param budget Per-anchor distinct-assignment budget.
+         * @param cancellation Cooperative cancellation.
+         * @param trial Complete assignment test, returning success.
+         * @param blockers Frozen original-coordinate blockers of the last test.
+         * @return Success, incomplete work, cancellation, or unresolved search.
+         * @tparam Trial Complete feasibility/step callback.
+         * @tparam Blockers Read-only blocker callback.
+         * @tparam Selection Static eligible-blocker selection policy.
+         * @tparam Stop Additional trial termination control.
+         * @param selection Read-only exchange ordering; empty selects
+         * enumeration.
+         * @param stop Inspect numerical work-limit/cancellation after a trial.
+         */
+        template <class Trial, class Blockers,
+                  class Selection = LowestIndexVirtualBlocker,
+                  class Stop = ContinueVirtualSearch>
+            requires VirtualBlockerSelection<Selection>
+        VirtualSearchStatus searchVirtualAssignments(
+            const std::vector<std::vector<int>> &choices, std::vector<int> &key,
+            std::size_t budget, std::stop_token cancellation, Trial trial,
+            Blockers blockers, const Selection &selection = {}, Stop stop = {})
+        {
+            std::size_t m = 0;
+            Index sole = -1;
+            for (Index i = 0; i < Index(choices.size()); ++i)
+                if (choices[std::size_t(i)].size() > 1)
+                {
+                    m += choices[std::size_t(i)].size() - 1;
+                    sole = i;
+                }
+            std::size_t tested = 0;
+            auto test = [&]() -> std::optional<VirtualSearchStatus> {
+                if (cancellation.stop_requested())
+                    return VirtualSearchStatus::Cancelled;
+                if (tested == budget)
+                    return VirtualSearchStatus::WorkLimit;
+                ++tested;
+                if (trial(key))
+                    return VirtualSearchStatus::Success;
+                return stop();
+            };
+            if (m <= 1)
+            {
+                // No registry, enumeration tree, or executor on these routes.
+                if (const auto status = test())
+                    return *status;
+                if (m == 1)
+                {
+                    const auto &pair = choices[std::size_t(sole)];
+                    key[std::size_t(sole)] =
+                        pair[0] == key[std::size_t(sole)] ? pair[1] : pair[0];
+                    if (const auto status = test())
+                        return *status;
+                }
+                return VirtualSearchStatus::Unresolved;
+            }
+            std::set<std::vector<int>> visited;
+            std::vector<std::size_t> digits(choices.size(), 0);
+            bool more = true;
+            while (true)
+            {
+                visited.insert(key);
+                if (const auto status = test())
+                    return *status;
+                bool selected = false;
+                // Selection is deterministic by original index, independently
+                // of the ordering returned by a numerical backend.
+                const auto frozen = blockers();
+                std::vector<Index> eligible;
+                for (Index i = 0; i < Index(choices.size()); ++i)
+                    if (std::find(frozen.begin(), frozen.end(), i) !=
+                        frozen.end())
+                        for (int label : choices[std::size_t(i)])
+                        {
+                            auto child = key;
+                            child[std::size_t(i)] = label;
+                            if (!visited.contains(child))
+                            {
+                                eligible.push_back(i);
+                                break;
+                            }
+                        }
+                const auto exchange =
+                    selection.select(VirtualSelectionView{eligible, frozen});
+                if (exchange && std::find(eligible.begin(), eligible.end(),
+                                          *exchange) != eligible.end())
+                    for (int label : choices[std::size_t(*exchange)])
+                    {
+                        auto child = key;
+                        child[std::size_t(*exchange)] = label;
+                        if (!visited.contains(child))
+                        {
+                            key = std::move(child);
+                            selected = true;
+                            break;
+                        }
+                    }
+                if (selected)
+                    continue;
+                while (more && !selected)
+                {
+                    auto candidate = key;
+                    for (std::size_t i = 0; i < choices.size(); ++i)
+                        candidate[i] = choices[i][digits[i]];
+                    std::size_t i = 0;
+                    for (; i < digits.size(); ++i)
+                        if (++digits[i] < choices[i].size())
+                            break;
+                        else
+                            digits[i] = 0;
+                    more = i < digits.size();
+                    if (!visited.contains(candidate))
+                    {
+                        key = std::move(candidate);
+                        selected = true;
+                    }
+                }
+                if (!selected)
+                    return VirtualSearchStatus::Unresolved;
+            }
+        }
+    } // namespace detail
+
     /** @brief Affine solves with checked LDLT updates and singular regime LPs.
      * @tparam Scalar Floating-point type.
      * @tparam Strategies Existing factorization/LP/executor policy bundle.
      */
     template <std::floating_point Scalar,
-              class Strategies = PathStrategies<Scalar>>
-        requires PathStrategyBundle<Strategies, Scalar>
+              class Strategies = PathStrategies<Scalar>,
+              class DirectionBackend = VirtualDirectionQR<Scalar>>
+        requires PathStrategyBundle<Strategies, Scalar> &&
+                 DirectionBasisBackend<DirectionBackend, Scalar>
     struct PartitionRegimeAdvance
     {
         Strategies strategies; ///< Existing numerical backend composition.
@@ -308,6 +835,12 @@ namespace l0l2::linearmodel::leastsquares
             Matrix<Scalar> matrix;     ///< Last successfully checked system.
             Eigen::LDLT<Matrix<Scalar>> factor; ///< Cached positive factor.
             bool ready = false; ///< Factor has passed the last solve checks.
+            typename DirectionBackend::Workspace
+                direction; ///< Common-coordinate virtual dictionary.
+            Vector<Scalar>
+                directionAnchor; ///< Exact anchor identity for virtual caches.
+            Scalar directionDelta = -1;   ///< Last anchor threshold.
+            int directionOrientation = 0; ///< Last parameter orientation.
         };
         /** @brief Advance in a regime while preserving the supplied anchor.
          * @param system Complete closed regime.
@@ -377,7 +910,27 @@ namespace l0l2::linearmodel::leastsquares
                 }
             Vector<Scalar> slope = Vector<Scalar>::Zero(k);
             bool fullRank = true;
-            if (k)
+            if (k && r.directionFirst && r.virtualAlternatives)
+            {
+                if (workspace.directionAnchor.size() != r.anchor.size() ||
+                    !(workspace.directionAnchor.array() == r.anchor.array())
+                         .all() ||
+                    workspace.directionDelta != r.delta ||
+                    workspace.directionOrientation != r.direction)
+                {
+                    DirectionBackend{}.beginAnchor(workspace.direction);
+                    workspace.directionAnchor = r.anchor;
+                    workspace.directionDelta = r.delta;
+                    workspace.directionOrientation = r.direction;
+                }
+                if (!r.reuse)
+                    workspace.direction = {};
+                fullRank = DirectionBackend{}.solve(
+                    s.matrix, Vector<Scalar>(-s.linear), r.rankTolerance,
+                    r.tolerance, r.reuse ? r.maximumDirectionUpdates : 0,
+                    workspace.direction, out, slope);
+            }
+            else if (k)
             {
                 bool cached =
                     r.reuse && workspace.ready && workspace.active == s.active;
