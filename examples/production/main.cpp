@@ -390,6 +390,7 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
     bCRPathParam.stopping = BCRPath::StoppingMode::FirstPositive;
     // bCRPathParam.extendFirstPositive = true;
     bCRPathParam.directionFirst = true;
+    bCRPathParam.virtualAlternatives = true;
 
     const auto bCRPathResult =
         BCRPath{bCRPathParam, bCRPathModel}.fit(mat, vect);
