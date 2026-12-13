@@ -107,6 +107,7 @@ namespace l0l2::linearmodel::leastsquares
             }
             PartitionRegimeSystem<Scalar> out;
             out.columns = n;
+            Index k = 0;
             for (Index i = 0; i < n; ++i)
             {
                 if (key[i] < 0 || key[i] > 5 ||
@@ -116,9 +117,18 @@ namespace l0l2::linearmodel::leastsquares
                 if (key[i] ||
                     (ambient &&
                      std::binary_search(ambient->begin(), ambient->end(), i)))
+                    ++k;
+            }
+            out.active.reserve(k);
+            // TODO how to avoid double binary search
+            for (Index i = 0; i < n; ++i)
+            {
+                if (key[i] ||
+                    (ambient &&
+                     std::binary_search(ambient->begin(), ambient->end(), i)))
                     out.active.push_back(i);
             }
-            const Index k = Index(out.active.size());
+            // const Index k = Index(out.active.size());
             std::vector<Index> reverse(std::size_t(n), -1);
             out.correlation.resize(k);
             out.linear = Vector<Scalar>::Zero(k);
@@ -126,23 +136,59 @@ namespace l0l2::linearmodel::leastsquares
             {
                 const Index i = out.active[std::size_t(j)];
                 reverse[std::size_t(i)] = j;
-                out.correlation[j] = c[i];
+                out.correlation[j] =
+                    (sgn.size() == 0) ? c[i] : (sgn[i] * c[i]); // c[i];
             }
             const auto &products = workspace.update(data, out.active);
             out.matrix.resize(k, k);
+            // TODO try using subset of indices
             for (Index j = 0; j < k; ++j)
                 for (Index i = 0; i < k; ++i)
                     out.matrix(i, j) = products(out.active[std::size_t(i)], j);
             out.matrix.diagonal().array() += beta;
-            std::vector<Vector<Scalar>> rows;
-            std::vector<Scalar> delta, upper;
+            // std::vector<Vector<Scalar>> rows;
+            /*std::vector<Scalar> delta, upper;
             auto add = [&](Vector<Scalar> row, Scalar parameter, Scalar bound,
                            Index owner) {
                 rows.push_back(std::move(row));
                 delta.push_back(parameter);
                 upper.push_back(bound);
                 out.owners.push_back(owner);
-            };
+            };*/
+            /*********************/
+            Index size = 0;
+            for (Index i = 0; i < n; ++i)
+            {
+                if (key[i] == 5)
+                    continue;
+                if (!key[i])
+                {
+                    size += 2;
+                }
+                else
+                {
+                    if (key[i] <= 2)
+                    {
+                        size += 2;
+                    }
+                    else
+                    {
+                        ++size;
+                    }
+                }
+            }
+            // std::vector<Vector<Scalar>> rows;
+            // rows.reserve(size);
+            //  delta.reserve(size);
+            //  upper.reserve(size);
+            // out.owners.reserve(size);
+            // out.inequalities.resize(size, k);
+            out.inequalities = Matrix<Scalar>::Zero(size, k);
+            out.parameter.resize(size);
+            out.upper.resize(size);
+            out.owners.resize(size);
+            /**************************/
+            Index idx = 0;
             for (Index i = 0; i < n; ++i)
             {
                 if (key[i] == 5)
@@ -160,40 +206,107 @@ namespace l0l2::linearmodel::leastsquares
                         out.matrix(j, j) = 1;
                         out.correlation[j] = 0;
                     }
-                    Vector<Scalar> row = products.row(i).transpose();
-                    add(row, -a, c[i], i);
-                    add(-row, -a, -c[i], i);
+                    // const Vector<Scalar> row = products.row(i).transpose();
+                    //  add(row, -a, c[i], i);
+                    const auto ci = (sgn.size() == 0) ? c[i] : (sgn[i] * c[i]);
+                    {
+                        // rows.push_back(products.row(i).transpose());
+                        out.inequalities.row(idx) = products.row(i);
+                        // for (Index j = 0; j < k; ++j)
+                        //     out.inequalities.coeffRef(idx, j) =
+                        //         products.coeff(i, j);
+                        //  delta.push_back(-a);
+                        //  upper.push_back(c[i]);
+                        out.parameter[idx] = -a;
+                        out.upper[idx] = ci;
+                        out.owners[idx] = i;
+                        ++idx;
+                    }
+                    // add(-row, -a, -c[i], i);
+                    {
+                        // rows.push_back(-products.row(i).transpose());
+                        out.inequalities.row(idx) = -products.row(i);
+                        // for (Index j = 0; j < k; ++j)
+                        //     out.inequalities.coeffRef(idx, j) =
+                        //         -products.coeff(i, j);
+                        //  delta.push_back(-a);
+                        //  upper.push_back(-c[i]);
+                        out.parameter[idx] = -a;
+                        out.upper[idx] = -ci;
+                        out.owners[idx] = i;
+                        ++idx;
+                    }
                 }
                 else
                 {
                     const Index j = reverse[std::size_t(i)];
                     const Scalar sign = key[i] == 2 || key[i] == 4 ? -1 : 1;
-                    Vector<Scalar> row = Vector<Scalar>::Zero(k);
-                    row[j] = -sign;
+                    // Vector<Scalar> row = Vector<Scalar>::Zero(k);
+                    // row[j] = -sign;
                     if (key[i] <= 2)
                     {
+                        // Vector<Scalar> row = Vector<Scalar>::Zero(k);
+                        // row[j] = -sign;
                         out.matrix(j, j) -= coefficients.kappa[i];
                         out.linear[j] = a * sign;
-                        add(row, 0, 0, i);
-                        add(-row, -h, 0, i);
+                        // add(row, 0, 0, i);
+                        {
+                            // rows.push_back(Vector<Scalar>::Zero(k));
+                            // rows.back()[j] = -sign;
+                            out.inequalities.coeffRef(idx, j) = -sign;
+                            // delta.push_back(0);
+                            // upper.push_back(0);
+                            out.parameter[idx] = 0;
+                            out.upper[idx] = 0;
+                            out.owners[idx] = i;
+                            ++idx;
+                        }
+                        // add(-row, -h, 0, i);
+                        {
+                            // rows.push_back(-Vector<Scalar>::Zero(k));
+                            // rows.back()[j] = sign;
+                            out.inequalities.coeffRef(idx, j) = sign;
+                            // delta.push_back(-h);
+                            // upper.push_back(0);
+                            out.parameter[idx] = -h;
+                            out.upper[idx] = 0;
+                            out.owners[idx] = i;
+                            ++idx;
+                        }
                     }
                     else
-                        add(row, h, 0, i);
+                    // add(row, h, 0, i);
+                    {
+                        // Vector<Scalar> row = Vector<Scalar>::Zero(k);
+                        // row[j] = -sign;
+                        // rows.push_back(std::move(row));
+                        // rows.push_back(Vector<Scalar>::Zero(k));
+                        // rows.back()[j] = -sign;
+                        out.inequalities.coeffRef(idx, j) = -sign;
+                        // delta.push_back(h);
+                        // upper.push_back(0);
+                        out.parameter[idx] = h;
+                        out.upper[idx] = 0;
+                        out.owners[idx] = i;
+                        ++idx;
+                    }
                 }
             }
-            out.inequalities.resize(Index(rows.size()), k);
-            out.parameter.resize(Index(rows.size()));
-            out.upper.resize(Index(rows.size()));
-            for (Index j = 0; j < Index(rows.size()); ++j)
+
+            // out.inequalities.resize(size, k);
+            //  out.parameter.resize(Index(rows.size()));
+            //  out.upper.resize(Index(rows.size()));
+            /*for (Index j = 0; j < size; ++j)
             {
                 out.inequalities.row(j) = rows[std::size_t(j)].transpose();
-                out.parameter[j] = delta[std::size_t(j)];
-                out.upper[j] = upper[std::size_t(j)];
-            }
+                // out.parameter[j] = delta[std::size_t(j)];
+                // out.upper[j] = upper[std::size_t(j)];
+            }*/
             if (!out.matrix.allFinite() || !out.inequalities.allFinite() ||
                 !out.parameter.allFinite() || !out.linear.allFinite())
                 throw std::overflow_error(
                     "nonfinite partition regime assembly");
+
             return out;
         }
     };
@@ -404,8 +517,8 @@ namespace l0l2::linearmodel::leastsquares
                 !std::isfinite(tolerance) || tolerance <= 0)
                 throw std::invalid_argument(
                     "invalid direction dictionary dimensions or tolerances");
-            if (!matrix.allFinite() || !rhs.allFinite())
-                return false;
+            // if (!matrix.allFinite() || !rhs.allFinite())
+            //     return false;
             if (!n)
             {
                 solution.resize(0);
@@ -434,7 +547,9 @@ namespace l0l2::linearmodel::leastsquares
             bool compatible = w.ready && w.matrix.rows() == n;
             Index changed = -1;
             if (compatible)
+            {
                 for (Index i = 0; i < n; ++i)
+                {
                     if (!(matrix.row(i).array() == w.matrix.row(i).array())
                              .all())
                     {
@@ -445,6 +560,8 @@ namespace l0l2::linearmodel::leastsquares
                         }
                         changed = i;
                     }
+                }
+            }
             if (compatible && changed < 0 &&
                 checkedSolve(w.orthogonal, w.triangular, w.permutation))
             {
@@ -452,6 +569,7 @@ namespace l0l2::linearmodel::leastsquares
                 ++out.reuses;
                 return true;
             }
+
             if (compatible && changed >= 0 && w.chain < maximumUpdates)
             {
                 Alternative *stored = nullptr;
@@ -569,33 +687,62 @@ namespace l0l2::linearmodel::leastsquares
                             };
                             if (w.singleAlternative &&
                                 w.singleAlternative->row >= 0)
+                            {
                                 refresh(*w.singleAlternative);
+                            }
                             for (auto &a : w.alternatives)
+                            {
                                 if (a.row >= 0)
+                                {
                                     refresh(a);
+                                }
+                            }
                         }
+
+                        /*const auto stop =
+                            std::chrono::high_resolution_clock::now();
+
+                        const auto durationUs = std::chrono::duration_cast<
+                            std::chrono::microseconds>(stop - start);
+                        std::cout << "\n" << durationUs.count() << " Us!\n";*/
+
                         return true;
                     }
                 }
                 ++out.directionRetries;
             }
+
+            // const auto start = std::chrono::high_resolution_clock::now();
+
             Eigen::ColPivHouseholderQR<Matrix<Scalar>> qr(matrix);
             qr.setThreshold(rankTolerance);
             ++out.factorizations;
             w.ready = false;
             if (qr.rank() != n)
+            {
                 return false;
+            }
             Matrix<Scalar> q =
                 qr.householderQ() * Matrix<Scalar>::Identity(n, n);
             Matrix<Scalar> r =
                 qr.matrixR().template triangularView<Eigen::Upper>();
             if (!checkedSolve(q, r, qr.colsPermutation()))
+            {
                 return false;
+            }
             w.matrix = matrix;
             w.rhs = rhs;
             w.orthogonal.swap(q);
             w.triangular.swap(r);
             w.permutation = qr.colsPermutation();
+
+            // const auto stop = std::chrono::high_resolution_clock::now();
+
+            // const auto durationUs =
+            //     std::chrono::duration_cast<std::chrono::microseconds>(stop -
+            //                                                           start);
+            // std::cout << "\n" << durationUs.count() << " Us\n";
+
             // A changed layout invalidates every cached raw alternative.
             if (w.singleAlternative && w.singleAlternative->raw.size() != n)
             {
@@ -604,12 +751,17 @@ namespace l0l2::linearmodel::leastsquares
             }
             // A rebuild can change the column permutation of every virtual row.
             if (w.singleAlternative)
+            {
                 w.singleAlternative->generation = 0;
+            }
             for (auto &a : w.alternatives)
+            {
                 a.generation = 0;
+            }
             ++w.generation;
             w.chain = 0;
             w.ready = true;
+
             return true;
         }
     };
@@ -861,54 +1013,105 @@ namespace l0l2::linearmodel::leastsquares
                 out.status = PathLPStatus::NumericalFailure;
                 return out;
             }
+
             const Index k = s.matrix.rows();
-            Vector<Scalar> anchor(k);
-            for (Index j = 0; j < k; ++j)
-                anchor[j] = r.anchor[s.active[std::size_t(j)]];
-            const Scalar scale = 1 + s.correlation.norm() +
-                                 s.matrix.norm() * anchor.norm() +
-                                 r.delta * s.linear.norm();
-            if (!std::isfinite(scale))
+            const auto matrixNorm = s.matrix.norm();
+            const auto linearNorm = s.linear.norm();
+            const auto correlationNorm = s.correlation.norm();
+            // Vector<Scalar> anchor(k);
+            // for (Index j = 0; j < k; ++j)
+            //     anchor[j] = r.anchor[s.active[std::size_t(j)]];
+            const auto anchor = r.anchor(s.active);
+            const Scalar scale = 1 + correlationNorm +
+                                 matrixNorm * anchor.norm() +
+                                 r.delta * linearNorm;
+            const auto tolerance10 = r.tolerance * Scalar(10);
+            // if (!std::isfinite(scale))
+            //{
+            //     out.status = PathLPStatus::NumericalFailure;
+            //     return out;
+            // }
             {
-                out.status = PathLPStatus::NumericalFailure;
-                return out;
+                Scalar aNorm = 0;
+                for (Index i = 0; i < s.matrix.rows(); ++i)
+                {
+                    const auto value = s.matrix.row(i).dot(anchor) +
+                                       r.delta * s.linear[i] - s.correlation[i];
+                    aNorm += value * value;
+                }
+
+                if (std::sqrt(aNorm) > tolerance10 * scale)
+                {
+                    out.status = r.directionFirst
+                                     ? PathLPStatus::NumericalFailure
+                                     : PathLPStatus::Infeasible;
+                    return out;
+                }
             }
-            if ((s.matrix * anchor + r.delta * s.linear - s.correlation)
-                    .norm() > r.tolerance * scale * Scalar(10))
-            {
-                out.status = r.directionFirst ? PathLPStatus::NumericalFailure
-                                              : PathLPStatus::Infeasible;
-                return out;
-            }
+            const auto anchorSquaredNorm = r.anchor.squaredNorm();
+            const auto anchorNorm = std::sqrt(anchorSquaredNorm);
             if (r.directionFirst)
             {
-                Vector<Scalar> inactive = r.anchor;
+                // Vector<Scalar> inactive = r.anchor;
+                auto inactiveSquaredNorm = anchorSquaredNorm;
                 for (Index i : s.active)
-                    inactive[i] = 0;
-                if (inactive.norm() > r.tolerance * (1 + r.anchor.norm()))
+                {
+                    inactiveSquaredNorm -=
+                        r.anchor[i] * r.anchor[i]; // std::pow(r.anchor[i],
+                                                   // 2);// inactive[i] = 0;
+                }
+                if (std::sqrt(std::max(inactiveSquaredNorm, Scalar(0))) >
+                    r.tolerance * (1 + anchorNorm))
                 {
                     out.status = PathLPStatus::NumericalFailure;
                     return out;
                 }
             }
-            const Vector<Scalar> slack =
-                s.upper - s.inequalities * anchor - s.parameter * r.delta;
-            if (!slack.allFinite())
+
+            const auto inequalitiesRowwiseNorm =
+                s.inequalities.rowwise().norm();
+            Vector<Scalar> slack(s.upper.size()); // =
+            //    s.upper - s.inequalities * anchor - s.parameter * r.delta;
+            for (Index i = 0; i < s.upper.size(); ++i)
             {
-                out.status = PathLPStatus::NumericalFailure;
-                return out;
-            }
-            for (Index i = 0; i < slack.size(); ++i)
+                slack[i] = s.upper[i] - s.inequalities.row(i).dot(anchor) -
+                           s.parameter[i] * r.delta;
+
                 if (slack[i] <
-                    -r.tolerance * Scalar(10) *
-                        (1 + std::abs(s.upper[i]) +
-                         std::abs(s.parameter[i] * r.delta) +
-                         s.inequalities.row(i).norm() * anchor.norm()))
+                    -tolerance10 * (1 + std::abs(s.upper[i]) +
+                                    std::abs(s.parameter[i] * r.delta) +
+                                    inequalitiesRowwiseNorm[i] * anchorNorm))
                 {
                     out.status = PathLPStatus::Infeasible;
                     return out;
                 }
+            }
+            // const auto inequalitiesRowwiseNorm =
+            //     s.inequalities.rowwise().norm();
+            //  for (Index i = 0; i < slack.size(); ++i)
+            //{
+            //      s.inequalities.row(i).norm();
+            //  }
+            //  if (!slack.allFinite())
+            //{
+            //     out.status = PathLPStatus::NumericalFailure;
+            //     return out;
+            // }
+
+            /*for (Index i = 0; i < slack.size(); ++i)
+            {
+                if (slack[i] <
+                    -tolerance10 * (1 + std::abs(s.upper[i]) +
+                                    std::abs(s.parameter[i] * r.delta) +
+                                    inequalitiesRowwiseNorm[i] * anchorNorm))
+                {
+                    out.status = PathLPStatus::Infeasible;
+                    return out;
+                }
+            }*/
+
             Vector<Scalar> slope = Vector<Scalar>::Zero(k);
+
             bool fullRank = true;
             if (k && r.directionFirst && r.virtualAlternatives)
             {
@@ -924,7 +1127,10 @@ namespace l0l2::linearmodel::leastsquares
                     workspace.directionOrientation = r.direction;
                 }
                 if (!r.reuse)
+                {
                     workspace.direction = {};
+                }
+
                 fullRank = DirectionBackend{}.solve(
                     s.matrix, Vector<Scalar>(-s.linear), r.rankTolerance,
                     r.tolerance, r.reuse ? r.maximumDirectionUpdates : 0,
@@ -932,6 +1138,7 @@ namespace l0l2::linearmodel::leastsquares
             }
             else if (k)
             {
+                std::cout << "\n .... else if (k)....\n";
                 bool cached =
                     r.reuse && workspace.ready && workspace.active == s.active;
                 if (cached)
@@ -973,9 +1180,8 @@ namespace l0l2::linearmodel::leastsquares
                     slope = workspace.factor.solve(-s.linear);
                 if (!positive() || !slope.allFinite() ||
                     (s.matrix * slope + s.linear).norm() >
-                        r.tolerance * Scalar(10) *
-                            (1 + s.linear.norm() +
-                             s.matrix.norm() * slope.norm()))
+                        tolerance10 *
+                            (1 + linearNorm + matrixNorm * slope.norm()))
                 {
                     auto rank = strategies.linearAlgebra.factor(
                         s.matrix, r.rankTolerance);
@@ -991,6 +1197,7 @@ namespace l0l2::linearmodel::leastsquares
                     workspace.ready = true;
                 }
             }
+
             if (r.directionFirst)
             {
                 if (r.cancellation.stop_requested())
@@ -1003,19 +1210,26 @@ namespace l0l2::linearmodel::leastsquares
                     out.endpoint = r.anchor;
                     return out;
                 }
+
                 // Normalize only delta's derivative. A zero coefficient slope
                 // is a valid plateau. No point at the anchor is relocated.
                 Vector<Scalar> v = Scalar(r.direction) * slope;
                 std::vector<Index> boundary;
+                boundary.reserve(slack.size());
                 for (Index i = 0; i < slack.size(); ++i)
+                {
                     if (slack[i] <=
                         r.eventTolerance *
                             (1 + std::abs(s.upper[i]) +
                              std::abs(s.parameter[i] * r.delta) +
-                             s.inequalities.row(i).norm() * anchor.norm()))
+                             inequalitiesRowwiseNorm[i] * anchorNorm))
+                    {
                         boundary.push_back(i);
+                    }
+                }
                 if (!fullRank)
                 {
+                    std::cout << "\n MOT FULL RANK\n";
                     out.singular = true;
                     // General direction-feasibility LP: unrestricted v is
                     // split, equalities are paired inequalities. The objective
@@ -1043,7 +1257,9 @@ namespace l0l2::linearmodel::leastsquares
                     out.status = lp.status;
                     out.pivots = lp.pivots;
                     if (lp.status != PathLPStatus::Optimal)
+                    {
                         return out;
+                    }
                     if (lp.x.size() != 2 * k || !lp.x.allFinite())
                     {
                         out.status = PathLPStatus::NumericalFailure;
@@ -1051,36 +1267,51 @@ namespace l0l2::linearmodel::leastsquares
                     }
                     v = lp.x.head(k) - lp.x.tail(k);
                 }
-                const Vector<Scalar> equalityResidual =
-                    s.matrix * v + Scalar(r.direction) * s.linear;
+
+                // const Vector<Scalar> equalityResidual =
+                //     s.matrix * v + Scalar(r.direction) * s.linear;
+                const auto vNorm = v.norm();
                 const Scalar directionScale =
-                    1 + s.linear.norm() + s.matrix.norm() * v.norm();
-                if (!v.allFinite() || !equalityResidual.allFinite() ||
-                    !std::isfinite(directionScale) ||
-                    equalityResidual.norm() >
-                        r.tolerance * Scalar(10) * directionScale)
+                    1 + linearNorm + matrixNorm * vNorm;
+
+                Scalar tmp = 0;
+                for (Index i = 0; i < s.matrix.rows(); ++i)
+                {
+                    const auto val = s.matrix.row(i).dot(v) +
+                                     Scalar(r.direction) * s.linear[i];
+                    tmp += val * val;
+                }
+
+                if (std::sqrt(tmp) > tolerance10 * directionScale)
                 {
                     out.status = PathLPStatus::NumericalFailure;
                     return out;
                 }
-                const Vector<Scalar> rates =
-                    s.inequalities * v + Scalar(r.direction) * s.parameter;
-                if (!rates.allFinite())
+                Vector<Scalar> rates(s.inequalities.rows());
+                // s.inequalities * v + Scalar(r.direction) * s.parameter;
+                for (Index i = 0; i < s.inequalities.rows(); ++i)
                 {
-                    out.status = PathLPStatus::NumericalFailure;
-                    return out;
+                    rates.coeffRef(i) = s.inequalities.row(i).dot(v) +
+                                        Scalar(r.direction) * s.parameter[i];
                 }
+
                 for (Index i : boundary)
+                {
                     if (rates[i] > 0)
                     {
                         if (rates[i] >
-                            r.tolerance * Scalar(10) *
-                                (1 + std::abs(s.parameter[i]) +
-                                 s.inequalities.row(i).norm() * v.norm()))
+                            tolerance10 * (1 + std::abs(s.parameter[i]) +
+                                           inequalitiesRowwiseNorm[i] * vNorm))
+                        {
                             out.blockers.push_back(s.owners[std::size_t(i)]);
+                        }
                         else
+                        {
                             out.status = PathLPStatus::NumericalFailure;
+                        }
                     }
+                }
+
                 std::sort(out.blockers.begin(), out.blockers.end());
                 out.blockers.erase(
                     std::unique(out.blockers.begin(), out.blockers.end()),
@@ -1090,62 +1321,108 @@ namespace l0l2::linearmodel::leastsquares
                     return out;
                 out.step =
                     r.direction < 0 ? std::min(r.bound, r.delta) : r.bound;
+
                 for (Index i = 0; i < rates.size(); ++i)
+                {
                     if (rates[i] > 0)
+                    {
                         out.step = std::min(
                             out.step, std::max(Scalar(0), slack[i]) / rates[i]);
+                    }
+                }
                 for (Index i = 0; i < rates.size(); ++i)
+                {
                     if (rates[i] > 0 &&
                         std::abs(std::max(Scalar(0), slack[i]) -
                                  rates[i] * out.step) <=
                             r.eventTolerance * (1 + std::abs(slack[i]) +
                                                 std::abs(rates[i] * out.step)))
+                    {
                         out.blockers.push_back(s.owners[std::size_t(i)]);
+                    }
+                }
                 std::sort(out.blockers.begin(), out.blockers.end());
                 out.blockers.erase(
                     std::unique(out.blockers.begin(), out.blockers.end()),
                     out.blockers.end());
                 // Check the physical endpoint without correcting its ray.
-                const Vector<Scalar> endpoint = anchor + out.step * v;
+                out.endpoint = Vector<Scalar>::Zero(s.columns);
+                auto endpoint = out.endpoint(s.active);
+                // for (Index j = 0; j < k; ++j)
+                //     out.endpoint[s.active[std::size_t(j)]] =
+                //         anchor[j] + out.step * v[j];
+
+                endpoint = anchor + out.step * v;
+                const auto endpointNorm = endpoint.norm();
+
                 const Scalar delta = r.delta + Scalar(r.direction) * out.step;
-                const Vector<Scalar> violation =
-                    s.inequalities * endpoint + s.parameter * delta - s.upper;
-                const Vector<Scalar> endpointResidual =
-                    s.matrix * endpoint + s.linear * delta - s.correlation;
-                const Scalar endpointScale = 1 + s.correlation.norm() +
-                                             s.matrix.norm() * endpoint.norm() +
-                                             s.linear.norm() * std::abs(delta);
-                bool valid = endpoint.allFinite() && violation.allFinite() &&
-                             endpointResidual.allFinite() &&
-                             std::isfinite(out.step) &&
-                             std::isfinite(endpointScale) &&
-                             endpointResidual.norm() <=
-                                 r.tolerance * Scalar(10) * endpointScale;
-                for (Index i = 0; i < violation.size(); ++i)
-                    valid = valid && violation[i] <=
-                                         r.tolerance * Scalar(10) *
-                                             (1 + std::abs(s.upper[i]) +
-                                              std::abs(s.parameter[i] * delta) +
-                                              s.inequalities.row(i).norm() *
-                                                  endpoint.norm());
-                if (!valid)
+
+                // const Vector<Scalar> violation =
+                //     s.inequalities * endpoint + s.parameter * delta -
+                //     s.upper;
+                //  const Vector<Scalar> endpointResidual =
+                //  s.matrix * endpoint + s.linear * delta - s.correlation;
+                const Scalar endpointScale = 1 + correlationNorm +
+                                             matrixNorm * endpointNorm +
+                                             linearNorm * std::abs(delta);
+
+                // bool valid =
+                //  endpoint.allFinite() && violation.allFinite() &&
+                //   endpointResidual.allFinite() &&
+                //  std::isfinite(out.step) && std::isfinite(endpointScale)
+                //  &&
+                //    (s.matrix * endpoint + delta * s.linear - s.correlation)
+                //        .norm() <= tolerance10 * endpointScale;
+                Scalar aNorm = 0;
+                for (Index i = 0; i < s.matrix.rows(); ++i)
+                {
+                    const auto val = s.matrix.row(i).dot(endpoint) +
+                                     delta * s.linear[i] - s.correlation[i];
+                    aNorm += val * val;
+                }
+
+                bool valid = std::sqrt(aNorm) <= tolerance10 * endpointScale;
+
+                // const Vector<Scalar> violation =
+                //     s.inequalities * endpoint + delta * s.parameter -
+                //     s.upper;
+
+                for (Index i = 0; i < s.inequalities.rows(); ++i)
+                {
+                    if (!valid)
+                    {
+                        out.step = 0;
+                        out.status = PathLPStatus::NumericalFailure;
+                        return out;
+                    }
+                    valid = // violation[i] <=
+                        s.inequalities.row(i).dot(endpoint) +
+                            delta * s.parameter[i] - s.upper[i] <=
+                        tolerance10 *
+                            (1 + std::abs(s.upper[i]) +
+                             std::abs(s.parameter[i] * delta) +
+                             inequalitiesRowwiseNorm[i] * endpointNorm);
+                }
+
+                /*if (!valid)
                 {
                     out.step = 0;
                     out.status = PathLPStatus::NumericalFailure;
                     return out;
-                }
-                out.endpoint = Vector<Scalar>::Zero(s.columns);
-                for (Index j = 0; j < k; ++j)
-                    out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+                }*/
+                // out.endpoint = Vector<Scalar>::Zero(s.columns);
+                // for (Index j = 0; j < k; ++j)
+                //     out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+
                 return out;
             }
+
             if (fullRank)
             {
                 if (!slope.allFinite() ||
                     (s.matrix * slope + s.linear).norm() >
-                        r.tolerance * Scalar(10) *
-                            (1 + s.linear.norm() +
-                             s.matrix.norm() * slope.norm()))
+                        tolerance10 *
+                            (1 + linearNorm + matrixNorm * slope.norm()))
                 {
                     out.status = PathLPStatus::NumericalFailure;
                     return out;
@@ -1165,8 +1442,14 @@ namespace l0l2::linearmodel::leastsquares
                             r.eventTolerance * (1 + std::abs(slack[i]) +
                                                 std::abs(rates[i] * out.step)))
                         out.blockers.push_back(s.owners[std::size_t(i)]);
-                Vector<Scalar> endpoint =
-                    anchor + Scalar(r.direction) * out.step * slope;
+                // Vector<Scalar> endpoint =
+                //     anchor + Scalar(r.direction) * out.step * slope;
+                out.endpoint = Vector<Scalar>::Zero(s.columns);
+                auto endpoint = out.endpoint(s.active);
+                // for (Index j = 0; j < k; ++j)
+                //     out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+                endpoint = anchor + (Scalar(r.direction) * out.step) * slope;
+
                 if (k && out.step > 0)
                 {
                     // Remove accumulated stationarity roundoff at the new
@@ -1185,11 +1468,11 @@ namespace l0l2::linearmodel::leastsquares
                         ++out.factorizations;
                         endpoint += rank.solve(residual);
                     }
+                    const auto endpointNorm = endpoint.norm();
                     if (!endpoint.allFinite() ||
                         (s.matrix * endpoint - rhs).norm() >
-                            r.tolerance * Scalar(10) *
-                                (1 + rhs.norm() +
-                                 s.matrix.norm() * endpoint.norm()))
+                            tolerance10 *
+                                (1 + rhs.norm() + matrixNorm * endpointNorm))
                     {
                         out.status = PathLPStatus::NumericalFailure;
                         return out;
@@ -1201,21 +1484,22 @@ namespace l0l2::linearmodel::leastsquares
                                                      s.upper;
                     for (Index i = 0; i < violation.size(); ++i)
                         if (violation[i] >
-                            r.tolerance * Scalar(10) *
+                            tolerance10 *
                                 (1 + std::abs(s.upper[i]) +
                                  std::abs(s.parameter[i] * delta) +
-                                 s.inequalities.row(i).norm() *
-                                     endpoint.norm()))
+                                 inequalitiesRowwiseNorm[i] * endpointNorm))
                         {
                             out.status = PathLPStatus::NumericalFailure;
                             return out;
                         }
                 }
-                out.endpoint = Vector<Scalar>::Zero(s.columns);
-                for (Index j = 0; j < k; ++j)
-                    out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+                // out.endpoint = Vector<Scalar>::Zero(s.columns);
+                // for (Index j = 0; j < k; ++j)
+                //     out.endpoint[s.active[std::size_t(j)]] = endpoint[j];
+
                 return out;
             }
+
             out.singular = true;
             // Split unrestricted displacements, not the frozen anchor. Both
             // endpoints then lie in the same convex regime polyhedron.
@@ -1250,6 +1534,7 @@ namespace l0l2::linearmodel::leastsquares
                 out.status = PathLPStatus::NumericalFailure;
                 return out;
             }
+
             const Scalar progress =
                 r.progressTolerance > 0 ? r.progressTolerance : r.tolerance;
             if (lp.status == PathLPStatus::Positive &&
@@ -1281,6 +1566,7 @@ namespace l0l2::linearmodel::leastsquares
                     out.endpoint[s.active[std::size_t(j)]] =
                         anchor[j] + lp.x[j] - lp.x[k + j];
             }
+
             return out;
         }
     };
