@@ -155,3 +155,7 @@ to a legacy `L0L2Regressor`. It is excluded from the supported API and Doxygen
 inventory. Current SPCA relaxation policies are provided by
 `l0l2/pca/relaxations.hpp`. Restoring the archival adapter would require its
 missing implementation and a separate compatibility review.
+
+The [Python production example](../examples/production/python.md) compares
+BCRPath and ElasticNetPath in separate raw-loss and ridge-regularized-loss
+figures, both with log10 vertical axes.

@@ -5,6 +5,13 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ## Unreleased
 
+- Limit the Python production comparison to BCRPath and ElasticNetPath.
+  Plot raw and ridge-regularized native loss bounds in separate figures with
+  base-10 logarithmic vertical axes; save the latter with `_regularized` added
+  to the output filename. Each figure has four scatter series: dashes/pluses for minimum/maximum,
+  blue for BCR and orange for Elastic Net,
+  without error bars.
+
 - Add optional virtual boundary alternatives to BCRNEW and partition
   continuation under direction-first FirstPositive: inherited common-coordinate
   QR dictionaries, checked row exchanges, lazy/eager inactive equations,
