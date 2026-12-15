@@ -74,43 +74,6 @@ def _options(lm, suffix, beta, delta, strategy, with_intercept):
     return options
 
 
-def _regularized_loss_bounds(groups, mat, vect, beta):
-    """Optimize SSE + beta*||x||^2 on each owned affine cardinality slice.
-
-    Endpoint limits contribute bounds even when open. The intercept is never
-    penalized. Products use the original design, without forming a Gram matrix.
-    """
-    mat, vect = np.asarray(mat, dtype=np.float64), np.asarray(vect, dtype=np.float64)
-    bounds = {}
-    for k, group in groups.items():
-        minimum, maximum = np.inf, -np.inf
-        for piece in group.segments:
-            x0 = np.asarray(piece.begin.x, dtype=np.float64)
-            x1 = np.asarray(piece.end.x, dtype=np.float64)
-            r0 = mat @ x0 + piece.begin.intercept - vect
-            r1 = mat @ x1 + piece.end.intercept - vect
-            dx, dr = x1 - x0, r1 - r0
-            first = r0 @ r0 + beta * (x0 @ x0)
-            last = r1 @ r1 + beta * (x1 @ x1)
-            quadratic = dr @ dr + beta * (dx @ dx)
-            slope = r0 @ dr + beta * (x0 @ dx)
-            if not np.isfinite([first, last, quadratic, slope]).all():
-                raise ValueError("Nonfinite ridge-regularized path loss")
-            minimum, maximum = min(minimum, first, last), max(maximum, first, last)
-            if quadratic > 0:
-                fraction = -slope / quadratic
-                if 0 < fraction < 1:
-                    residual, x = r0 + fraction * dr, x0 + fraction * dx
-                    value = residual @ residual + beta * (x @ x)
-                    if not np.isfinite(value):
-                        raise ValueError("Nonfinite ridge-regularized path loss")
-                    minimum = min(minimum, value)
-        if not np.isfinite([minimum, maximum]).all():
-            raise ValueError("No finite ridge-regularized cardinality bounds")
-        bounds[k] = (float(minimum), float(maximum))
-    return bounds
-
-
 def plot_fullpaths(runs, beta, *, ax=None, regularized=False):
     """Plot unconnected minimum-loss markers and maximum-loss error segments.
 
@@ -203,7 +166,9 @@ def fullpaths(mat, vect, beta=.001, shrink=.01, strategy=None,
     groups = result.solutionsByCardinality(mat, vect, tolerance)
     runs["ElasticNetPath"] = PathRun(result, groups, None, seconds)
     for name, run in runs.items():
-        run.regularized_bounds = _regularized_loss_bounds(run.groups, mat, vect, beta)
+        run.regularized_bounds = {
+            k: (group.minimumRegularized.loss, group.maximumRegularized.loss)
+            for k, group in run.groups.items()}
         print(f"\n{name}: {run.seconds * 1e6:.0f} microseconds; "
               f"status={run.result.status}; fullPath={run.result.fullPath}")
         for k, group in sorted(run.groups.items()):

@@ -333,6 +333,15 @@ template <class S> void cardinalityTests()
         auto groups = path.solutionsByCardinality(a, b);
         require(groups.size() == 3, "cardinality groups missing");
         close(groups.at(2).minimum.loss, S(2.5));
+        close(groups.at(2).beta, S(1));
+        close(groups.at(2).minimumRegularized.loss, S(5));
+        close(groups.at(2).maximumRegularized.loss, S(6));
+        close(groups.at(1).minimumRegularized.loss, S(6));
+        close(groups.at(1).maximumRegularized.loss, S(10));
+        require(groups.at(2).minimumRegularized.attained() &&
+                    !groups.at(2).maximumRegularized.attained() &&
+                    !groups.at(1).maximumRegularized.attained(),
+                "Elastic Net regularized attainment mismatch");
         close(groups.at(2).maximum.loss, S(5));
         close(groups.at(1).minimum.loss, S(5));
         close(groups.at(1).maximum.loss, S(10));

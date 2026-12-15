@@ -68,6 +68,9 @@ for dtype in (np.float32, np.float64):
         regularized = regularized_ax.containers[index]
         assert regularized.lines[0].get_linestyle() == "None"
         combined = np.array([run.regularized_bounds[k] for k in range(4)])
+        np.testing.assert_array_equal(combined, [
+            [direct[k].minimumRegularized.loss, direct[k].maximumRegularized.loss]
+            for k in range(4)])
         np.testing.assert_array_equal(regularized.lines[0].get_ydata(), combined[:, 0])
         combined_segments = np.asarray(regularized.lines[2][0].get_segments())
         np.testing.assert_allclose(combined_segments[:, :, 1], combined, rtol=1e-12)
@@ -93,19 +96,6 @@ np.testing.assert_array_equal(ax.containers[0].lines[0].get_xdata(), [1, 3])
 assert ax.get_legend_handles_labels()[1] == ["partial (partial)"]
 np.testing.assert_array_equal(ax.containers[0].lines[2][0].get_segments()[1], [[3, 1], [3, 1]])
 plt.close(figure)
-
-# Along x in [1,3], with intercept=2 and target=5, SSE is minimized at
-# x=3. SSE+x^2 instead has its minimum 4.5 at x=1.5 and maximum 9 at x=3.
-# This also checks that the intercept is not included in the ridge penalty.
-piece = SimpleNamespace(begin=SimpleNamespace(x=np.array([1.]), intercept=2.),
-                        end=SimpleNamespace(x=np.array([3.]), intercept=2.))
-synthetic = {1: SimpleNamespace(segments=[piece])}
-np.testing.assert_allclose(example._regularized_loss_bounds(
-    synthetic, np.ones((1, 1)), np.array([5.]), 1.)[1], [4.5, 9.])
-constant_piece = SimpleNamespace(begin=piece.begin, end=piece.begin)
-np.testing.assert_allclose(example._regularized_loss_bounds(
-    {1: SimpleNamespace(segments=[constant_piece])},
-    np.ones((1, 1)), np.array([5.]), 1.)[1], [5., 5.])
 
 for beta, shrink in ((0, .01), (float("nan"), .01), (.7, 1), (.7, -1)):
     try:

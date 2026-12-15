@@ -212,7 +212,7 @@ namespace l0l2::python
                  py::arg("data"), py::arg("targets"),
                  py::arg("zeroTolerance") = Scalar(0),
                  "Analyze stored inner-path coverage by coefficient "
-                 "cardinality and raw squared-residual loss.")
+                 "cardinality and raw/ridge-regularized loss.")
             .def("solutionAt", &Result::solutionAt, py::arg("delta"),
                  "Read already-computed coverage only; None denotes a gap or "
                  "ambiguous relocation.")

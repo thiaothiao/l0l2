@@ -54,6 +54,10 @@ These methods do not apply to outer solvers.
 same method on `PartitionPathResultf/d` and `ElasticNetPathResultf/d` return a dictionary of owned
 `PathCardinalityGroupf/d` values. Inspect `.segments`, `.minimum` and `.maximum`;
 extrema expose `.loss`, `.attained`, optional `.solution` and `.limit`.
+Groups also expose `.minimumRegularized` and `.maximumRegularized` with
+those same records for loss plus `.beta*||x||^2`. The weight comes from
+the path's beta (betaPrime for Elastic Net), without any separate extraRidge.
+The intercept is unpenalized and the two objectives have independent extrema.
 Loss is the unregularized sum of squared residuals, including the stored
 intercept. Zero crossings and relocations are split, open-end bounds are
 distinguished from actual solutions, and partial-path gaps are not bridged.

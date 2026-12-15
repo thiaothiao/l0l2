@@ -15,6 +15,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ### Added
 
+- Native `PathCardinalityGroup` records expose `minimumRegularized`,
+  `maximumRegularized` and the evaluation beta for loss plus beta*||x||^2,
+  with independent extrema and open-end attainment. Available for inner
+  relaxation and Elastic Net paths in C++ and both Python precisions; the
+  production example now consumes these records directly.
+
 - Default-off `directionFirst` control for BCRNEW and partition continuation,
   with float/double Python exposure. It solves normalized outgoing feasibility
   before a maximal regime ratio test, reusing active products and factors and

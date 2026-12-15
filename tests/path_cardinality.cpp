@@ -185,6 +185,96 @@ template <class S> void flatAndGaps()
             "empty path fabricated solutions");
 }
 
+template <class S> void regularizedLosses()
+{
+    using Path = BCRKSI<S>;
+    typename Path::Result path;
+    path.beta = 1;
+    path.extraRidge = 9; // The requested analysis uses the original beta.
+    typename Path::Segment segment;
+    segment.begin = point<S>(0, {S(1)}, S(2));
+    segment.end = point<S>(2, {S(3)}, S(2));
+    path.curve.push_back(segment);
+    Matrix<S> a = Matrix<S>::Ones(1, 1);
+    Vector<S> b = Vector<S>::Constant(1, S(5));
+    auto groups = path.solutionsByCardinality(a, b);
+    const auto &group = groups.at(1);
+    close(group.beta, S(1), "regularized beta metadata");
+    close(group.minimum.loss, S(0), "raw loss changed");
+    close(group.minimum.solution->x[0], S(3), "raw minimizer changed");
+    close(group.minimumRegularized.loss, S(4.5),
+          "regularized interior minimum");
+    require(group.minimumRegularized.attained(),
+            "interior minimum not attained");
+    close(group.minimumRegularized.solution->x[0], S(1.5),
+          "regularized minimizer");
+    close(group.minimumRegularized.solution->delta, S(.5),
+          "regularized threshold");
+    close(group.maximumRegularized.loss, S(9), "regularized maximum");
+
+    path.curve[0].end = path.curve[0].begin;
+    groups = path.solutionsByCardinality(a, b);
+    close(groups.at(1).minimumRegularized.loss, S(5),
+          "constant regularized minimum");
+    close(groups.at(1).maximumRegularized.loss, S(5),
+          "constant regularized maximum");
+    path.curve[0].begin = point<S>(0, {S(0)});
+    path.curve[0].end = point<S>(1, {S(1)});
+    b.setZero();
+    groups = path.solutionsByCardinality(a, b);
+    require(!groups.at(1).minimumRegularized.attained(),
+            "open infimum fabricated");
+    close(groups.at(1).minimumRegularized.loss, S(0),
+          "open regularized infimum");
+    close(groups.at(1).maximumRegularized.loss, S(2), "regularized supremum");
+    require(groups.at(0).minimumRegularized.attained(),
+            "isolated zero missing");
+
+    path.curve[0].begin = point<S>(0, {S(0), S(1)});
+    path.curve[0].end = point<S>(1, {S(1), S(0)});
+    a = Matrix<S>::Ones(1, 2);
+    groups = path.solutionsByCardinality(a, b);
+    require(groups.at(2).maximum.attained(), "flat raw maximum lost");
+    close(groups.at(2).minimumRegularized.loss, S(1.5),
+          "flat raw, curved ridge minimum");
+    close(groups.at(2).maximumRegularized.loss, S(2), "open ridge supremum");
+    require(!groups.at(2).maximumRegularized.attained(),
+            "open ridge maximum fabricated");
+    path.beta = 0;
+    groups = path.solutionsByCardinality(a, b);
+    for (const auto &[k, item] : groups)
+    {
+        close(item.minimumRegularized.loss, item.minimum.loss,
+              "zero ridge minimum");
+        close(item.maximumRegularized.loss, item.maximum.loss,
+              "zero ridge maximum");
+        require(item.minimumRegularized.attained() == item.minimum.attained() &&
+                    item.maximumRegularized.attained() ==
+                        item.maximum.attained(),
+                "zero ridge attainment changed");
+    }
+    for (S invalid : {S(-1), std::numeric_limits<S>::quiet_NaN(),
+                      std::numeric_limits<S>::infinity()})
+    {
+        path.beta = invalid;
+        rejects([&] { path.solutionsByCardinality(a, b); });
+    }
+    path.beta = 1;
+    const S large = S(2) * std::sqrt(std::numeric_limits<S>::max());
+    path.curve[0].begin = path.curve[0].end = point<S>(0, {large});
+    a = Matrix<S>::Zero(1, 1);
+    bool overflow = false;
+    try
+    {
+        path.solutionsByCardinality(a, b);
+    }
+    catch (const std::overflow_error &)
+    {
+        overflow = true;
+    }
+    require(overflow, "unrepresentable regularized loss accepted");
+}
+
 template <class S> void realPaths()
 {
     using Path = PartitionBCRKSI<S>;
@@ -212,6 +302,22 @@ template <class S> void realPaths()
             "selected coordinate counted as paid instead of actual support");
     for (const auto &[k, group] : groups)
     {
+        close(group.beta, S(1), "partition evaluation beta");
+        for (const auto *extremum :
+             {&group.minimumRegularized, &group.maximumRegularized})
+        {
+            const auto &witness =
+                extremum->solution ? *extremum->solution : extremum->limit;
+            const S expected =
+                (a * witness.x +
+                 Vector<S>::Constant(b.size(), witness.intercept) - b)
+                    .squaredNorm() +
+                witness.x.squaredNorm();
+            close(extremum->loss, expected, "regularized partition witness");
+            if (extremum->attained())
+                require((witness.x.array() != 0).count() == k,
+                        "attained regularized extremum wrong support");
+        }
         for (const auto *extremum : {&group.minimum, &group.maximum})
         {
             const auto &witness =
@@ -248,6 +354,8 @@ int main()
         flatAndGaps<double>();
         realPaths<float>();
         realPaths<double>();
+        regularizedLosses<float>();
+        regularizedLosses<double>();
         std::cout
             << "Inner path cardinality/loss analysis passed (float/double)\n";
     }

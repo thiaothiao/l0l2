@@ -315,10 +315,12 @@ namespace l0l2::linearmodel::leastsquares
              * retained.
              * @param zeroTolerance Absolute coefficient zero threshold, default
              * exact zero.
-             * @return Owned slices and raw squared-residual extrema by
+             * @return Owned slices and raw/regularized loss extrema by
              * cardinality, with explicit open-end attainment and no
              * interpolation across gaps. Paid selected coordinates count only
              * when their coefficient is nonzero.
+             * Regularized records use path.beta on the full lifted coefficients
+             * and leave the intercept unpenalized.
              */
             std::map<Index, PathCardinalityGroup<Scalar>>
             solutionsByCardinality(const Matrix<Scalar> &data,

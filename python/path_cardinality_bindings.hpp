@@ -46,8 +46,11 @@ namespace l0l2::python
         auto group = py::class_<Group>(
             module, ("PathCardinalityGroup" + suffix).c_str());
         group.def_readonly("cardinality", &Group::cardinality);
+        group.def_readonly("beta", &Group::beta);
         ownedField(group, "segments", &Group::segments);
         ownedField(group, "minimum", &Group::minimum);
         ownedField(group, "maximum", &Group::maximum);
+        ownedField(group, "minimumRegularized", &Group::minimumRegularized);
+        ownedField(group, "maximumRegularized", &Group::maximumRegularized);
     }
 } // namespace l0l2::python

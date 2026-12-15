@@ -75,6 +75,14 @@ for suffix, dtype, tolerance in (("f", np.float32, 2e-3), ("d", np.float64, 3e-7
         path = solver.fit(eye, response)
         groups = path.solutionsByCardinality(eye, response)
         assert sorted(groups) == [0, 1, 2]
+        np.testing.assert_allclose([groups[2].minimumRegularized.loss,
+                                   groups[2].maximumRegularized.loss,
+                                   groups[1].minimumRegularized.loss,
+                                   groups[1].maximumRegularized.loss],
+                                  [5, 6, 6, 10], atol=tolerance)
+        assert groups[2].beta == 1
+        assert groups[2].minimumRegularized.attained
+        assert not groups[2].maximumRegularized.attained
         np.testing.assert_allclose([groups[2].minimum.loss, groups[2].maximum.loss,
                                    groups[1].minimum.loss, groups[1].maximum.loss],
                                   [2.5, 5, 5, 10], atol=tolerance)

@@ -69,6 +69,8 @@ global rho path with all four fixed/refined curvature families and both CCD
 and continuation proposals, comparing every run with an exact-only reference.
 
 Fixed convex-relaxation continuation results support
+cardinality groups with raw and ridge-regularized loss extrema, each retaining
+solutions or explicit unattained limits. The groups support
 the [Python production plotting example](../examples/production/python.md),
 showing raw and ridge-regularized loss error segments against cardinality, including an
 Elastic Net comparison with fixed betaPrime=beta. Inner relaxation paths expose
@@ -77,7 +79,7 @@ for stored fixed-delta connections, including endpoints, xi provenance and
 numerical diagnostics. Outer optimization results do not expose these methods.
 They also support
 [`solutionsByCardinality`](../l0l2/leastsquares/linear/pathcardinality.md):
-owned solution slices and raw least-squares minimum/maximum bounds by actual
+owned solution slices and raw/regularized least-squares bounds by actual
 coefficient cardinality, with explicit attainment and partial-coverage semantics.
 
 For measured Python SPCA comparisons against scikit-learn, see the

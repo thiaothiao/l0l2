@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/linear/pathlp.hpp>
 #include <optional>
@@ -53,6 +54,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param beta Original ridge coefficient.
          * @param key Local labels: 0 zero, 1/2 small +/-, 3/4 large +/-,
          * 5 unrestricted (selected or zero-curvature undecided).
+         * @param sgn Optional coordinate signs multiplying c; empty uses c
+         * unchanged.
          * @return Stationarity system and every regime inequality.
          */
         PartitionRegimeSystem<Scalar>
@@ -74,6 +77,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param workspace Worker-local cache; reset when data changes.
          * @param ambient Optional fixed support across boundary exchanges. Zero
          * coordinates in this support retain explicit unit-row equalities.
+         * @param sgn Optional coordinate signs multiplying c; empty uses c
+         * unchanged.
          * @return Closed stationarity system and regime inequalities.
          */
         PartitionRegimeSystem<Scalar>

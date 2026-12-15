@@ -133,8 +133,8 @@ namespace l0l2::python
             .def("solutionsByCardinality", &Result::solutionsByCardinality,
                  py::arg("data"), py::arg("targets"),
                  py::arg("zeroTolerance") = Scalar(0),
-                 "Group stored gamma coverage by support and raw squared "
-                 "loss; shared delta fields contain gamma.")
+                 "Group stored gamma coverage by support and raw/regularized "
+                 "loss; beta is betaPrime and delta fields contain gamma.")
             .def("solutionAtGamma", &Result::solutionAtGamma, py::arg("gamma"),
                  "Query already computed gamma coverage; None denotes an "
                  "interior gap.");

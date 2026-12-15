@@ -225,7 +225,7 @@ namespace l0l2::linearmodel::leastsquares
                 0; ///< Exhaustive fallback invocations.
 
             /** @brief Group stored gamma coverage by coefficient cardinality
-             * and raw least-squares loss, without running an optimization.
+             * and raw/regularized loss, without running an optimization.
              * @param data Original or held-out evaluation design with matching
              * columns; stored intercepts are applied unchanged.
              * @param targets Matching evaluation response.
@@ -235,6 +235,7 @@ namespace l0l2::linearmodel::leastsquares
              * found cardinality. Shared delta fields store gamma. Open-end
              * limits have no attaining solution. Includes known ridge at zero
              * and the analytic zero tail, without bridging uncomputed gaps.
+             * Regularized records use betaPrime and an unpenalized intercept.
              */
             std::map<Index, PathCardinalityGroup<Scalar>>
             solutionsByCardinality(const Matrix<Scalar> &data,
@@ -242,7 +243,7 @@ namespace l0l2::linearmodel::leastsquares
                                    Scalar zeroTolerance = 0) const
             {
                 detail::PathCardinalityCollector<Scalar> collector(
-                    data, targets, zeroTolerance);
+                    data, targets, zeroTolerance, betaPrime);
                 using Piece = PathCardinalitySegment<Scalar>;
                 const auto convert = [](const Point &point) {
                     Solution<Scalar> value(point.gamma, point.x);

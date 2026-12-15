@@ -38,6 +38,21 @@ evaluation design with the same number of columns. Result objects do not retain
 the original training matrix. Evaluation uses matrix-vector products, not a
 feature Gram matrix.
 
+Each group also exposes `minimumRegularized` and `maximumRegularized` for
+`||A*x + intercept - b||^2 + beta*||x||^2`. They use the same
+`PathLossExtremum` type as `minimum` and `maximum`, with `.loss`, optional
+`.solution`, `.limit` and attainment information. `group.beta` records the
+weight: the source result's `beta` for BCR/KSI/partitioned paths (excluding
+the separately configured `extraRidge`), or `betaPrime` for Elastic Net.
+The intercept is never penalized. Zero beta gives identical raw and
+regularized extrema; negative or nonfinite beta metadata is rejected.
+
+The regularized extrema are optimized separately across all stored slices,
+including an interior quadratic minimum when present. Their witnesses can
+differ from those of the raw loss. Analytic tails, open endpoint limits,
+attained ties and partial-path gaps follow the same rules for both objectives.
+No additional Gram matrix or support refit is needed.
+
 Each affine source is split at every coefficient zero crossing, or at both
 `-zeroTolerance` and `+zeroTolerance` crossings. This includes crossings inside
 fixed-delta relocation segments and selected-coordinate sign changes. A
@@ -98,6 +113,8 @@ groups = result.solutionsByCardinality(A, b, zeroTolerance=1e-8)
 for k, group in groups.items():
     pieces = group.segments
     best = group.minimum
+    best_regularized = group.minimumRegularized
+    worst_regularized = group.maximumRegularized
     if best.attained:             # Property in Python; method in C++.
         x = best.solution.x
     else:

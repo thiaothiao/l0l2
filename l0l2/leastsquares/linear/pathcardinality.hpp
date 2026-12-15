@@ -1,5 +1,5 @@
 /** @file
- * @brief Cardinality slices and squared-residual extrema of stored inner paths.
+ * @brief Cardinality slices and raw/regularized loss extrema of stored paths.
  */
 #pragma once
 #include <algorithm>
@@ -41,12 +41,13 @@ namespace l0l2::linearmodel::leastsquares
             1; ///< Last interpolation fraction in the source segment.
     };
 
-    /** @brief A squared-residual bound with explicit attainment information.
+    /** @brief A raw or ridge-regularized loss bound with attainment
+     * information.
      * @tparam Scalar Floating-point coefficient type.
      */
     template <std::floating_point Scalar> struct PathLossExtremum
     {
-        Scalar loss = 0; ///< Infimum or supremum of ||A*x+intercept-b||^2.
+        Scalar loss = 0; ///< Infimum/supremum of the owning field's objective.
         std::optional<Solution<Scalar>>
             solution; ///< Attaining solution, empty for an open-end limit.
         Solution<Scalar>
@@ -70,7 +71,12 @@ namespace l0l2::linearmodel::leastsquares
         PathLossExtremum<Scalar>
             minimum; ///< Minimum loss or unattained infimum.
         PathLossExtremum<Scalar>
-            maximum; ///< Maximum loss or unattained supremum.
+            maximum;     ///< Maximum loss or unattained supremum.
+        Scalar beta = 0; ///< Ridge coefficient used by regularized extrema.
+        PathLossExtremum<Scalar>
+            minimumRegularized; ///< Infimum of loss + beta*||x||^2.
+        PathLossExtremum<Scalar>
+            maximumRegularized; ///< Supremum of loss + beta*||x||^2.
     };
 
     namespace detail
@@ -87,6 +93,7 @@ namespace l0l2::linearmodel::leastsquares
             const Matrix<Scalar> &data_;    ///< Borrowed evaluation design.
             const Vector<Scalar> &targets_; ///< Borrowed evaluation targets.
             Scalar tolerance_;              ///< Absolute support threshold.
+            Scalar beta_;                   ///< Nonnegative evaluation ridge.
             std::map<Index, PathCardinalityGroup<Scalar>>
                 groups_; ///< Accumulated output.
 
@@ -175,7 +182,7 @@ namespace l0l2::linearmodel::leastsquares
             /** @brief Consider one endpoint bound or interior stationary point.
              * @param bound Existing extremum to update.
              * @param point Bound witness or actual attaining point.
-             * @param loss Squared residual evaluated in working precision.
+             * @param loss Raw/regularized loss evaluated in working precision.
              * @param included Whether this point belongs to the slice.
              * @param minimum Select minimization instead of maximization.
              * @param initial Initialize the bound unconditionally.
@@ -187,7 +194,7 @@ namespace l0l2::linearmodel::leastsquares
                 if (!std::isfinite(loss) ||
                     loss > Work(std::numeric_limits<Scalar>::max()))
                     throw std::overflow_error(
-                        "unrepresentable path least-squares loss");
+                        "unrepresentable path cardinality loss");
                 const Scalar value = Scalar(std::max(Work(0), loss));
                 if (initial ||
                     (minimum ? value < bound.loss : value > bound.loss) ||
@@ -210,37 +217,67 @@ namespace l0l2::linearmodel::leastsquares
                 auto &group = groups_[cardinality];
                 const bool initial = group.segments.empty();
                 group.cardinality = cardinality;
+                group.beta = beta_;
                 const auto first = residual(piece.begin),
                            last = residual(piece.end);
                 const Vector<Scalar> direction = last - first;
-                const Work firstLoss = dot(first, first),
-                           lastLoss = dot(last, last);
-                consider(group.minimum, piece.begin, firstLoss,
-                         piece.beginClosed, true, initial);
-                consider(group.maximum, piece.begin, firstLoss,
-                         piece.beginClosed, false, initial);
-                consider(group.minimum, piece.end, lastLoss, piece.endClosed,
-                         true, false);
-                consider(group.maximum, piece.end, lastLoss, piece.endClosed,
-                         false, false);
-                const Work quadratic = dot(direction, direction);
-                const Work stationary = quadratic > 0
-                                            ? -dot(first, direction) / quadratic
-                                            : Work(.5);
-                if (stationary > 0 && stationary < 1)
+                const Work rawFirst = dot(first, first),
+                           rawLast = dot(last, last),
+                           rawQuadratic = dot(direction, direction),
+                           rawSlope = dot(first, direction);
+                for (bool regularized : {false, true})
                 {
-                    const auto point =
-                        interpolate(piece.begin, piece.end, stationary);
-                    if (count(point) != cardinality)
-                        throw std::runtime_error(
-                            "unrepresentable cardinality-slice stationary "
-                            "point");
-                    const auto value = residual(point);
-                    const Work loss = dot(value, value);
-                    consider(group.minimum, point, loss, true, true, false);
-                    if (quadratic == 0)
-                        consider(group.maximum, point, loss, true, false,
-                                 false);
+                    if (regularized && beta_ == 0)
+                    {
+                        group.minimumRegularized = group.minimum;
+                        group.maximumRegularized = group.maximum;
+                        continue;
+                    }
+                    auto &minimum =
+                        regularized ? group.minimumRegularized : group.minimum;
+                    auto &maximum =
+                        regularized ? group.maximumRegularized : group.maximum;
+                    Work firstLoss = rawFirst, lastLoss = rawLast,
+                         quadratic = rawQuadratic, slope = rawSlope;
+                    if (regularized)
+                    {
+                        const Vector<Scalar> change =
+                            piece.end.x - piece.begin.x;
+                        firstLoss +=
+                            Work(beta_) * dot(piece.begin.x, piece.begin.x);
+                        lastLoss += Work(beta_) * dot(piece.end.x, piece.end.x);
+                        quadratic += Work(beta_) * dot(change, change);
+                        slope += Work(beta_) * dot(piece.begin.x, change);
+                    }
+                    consider(minimum, piece.begin, firstLoss, piece.beginClosed,
+                             true, initial);
+                    consider(maximum, piece.begin, firstLoss, piece.beginClosed,
+                             false, initial);
+                    consider(minimum, piece.end, lastLoss, piece.endClosed,
+                             true, false);
+                    consider(maximum, piece.end, lastLoss, piece.endClosed,
+                             false, false);
+                    if (!std::isfinite(quadratic) || !std::isfinite(slope))
+                        throw std::overflow_error(
+                            "unrepresentable path loss quadratic");
+                    const Work stationary =
+                        quadratic > 0 ? -slope / quadratic : Work(.5);
+                    if (stationary > 0 && stationary < 1)
+                    {
+                        const auto point =
+                            interpolate(piece.begin, piece.end, stationary);
+                        if (count(point) != cardinality)
+                            throw std::runtime_error(
+                                "unrepresentable cardinality-slice stationary "
+                                "point");
+                        const auto value = residual(point);
+                        Work loss = dot(value, value);
+                        if (regularized)
+                            loss += Work(beta_) * dot(point.x, point.x);
+                        consider(minimum, point, loss, true, true, false);
+                        if (quadratic == 0)
+                            consider(maximum, point, loss, true, false, false);
+                    }
                 }
                 group.segments.push_back(std::move(piece));
             }
@@ -250,16 +287,22 @@ namespace l0l2::linearmodel::leastsquares
              * @param data Evaluation design, original or held-out.
              * @param targets Evaluation targets.
              * @param tolerance Nonnegative absolute coefficient zero tolerance.
+             * @param beta Nonnegative finite ridge coefficient; intercepts
+             * are unpenalized. Zero gives identical raw/regularized extrema.
              */
             PathCardinalityCollector(const Matrix<Scalar> &data,
                                      const Vector<Scalar> &targets,
-                                     Scalar tolerance)
-                : data_(data), targets_(targets), tolerance_(tolerance)
+                                     Scalar tolerance, Scalar beta = 0)
+                : data_(data), targets_(targets), tolerance_(tolerance),
+                  beta_(beta)
             {
                 validateData(data, targets);
                 if (!std::isfinite(tolerance) || tolerance < 0)
                     throw std::invalid_argument(
                         "invalid path cardinality zero tolerance");
+                if (!std::isfinite(beta) || beta < 0)
+                    throw std::invalid_argument(
+                        "invalid path cardinality ridge coefficient");
             }
 
             /** @brief Split one finite affine source at every support boundary.
@@ -361,7 +404,8 @@ namespace l0l2::linearmodel::leastsquares
          * @param data Evaluation design; no centering is reapplied.
          * @param targets Evaluation response.
          * @param tolerance Absolute support threshold.
-         * @return Owned groups with raw least-squares loss extrema.
+         * @return Owned groups with raw and ridge-regularized loss extrema,
+         * using path.beta without any separate extra ridge.
          * @tparam Scalar Floating-point coefficient type.
          * @tparam Path Inner path result exposing owned segments and cached
          * plateaus.
@@ -372,8 +416,8 @@ namespace l0l2::linearmodel::leastsquares
                                  const Vector<Scalar> &targets,
                                  Scalar tolerance)
         {
-            PathCardinalityCollector<Scalar> collector(data, targets,
-                                                       tolerance);
+            PathCardinalityCollector<Scalar> collector(data, targets, tolerance,
+                                                       path.beta);
             using Piece = PathCardinalitySegment<Scalar>;
             const auto same = [](const Solution<Scalar> &a,
                                  const Solution<Scalar> &b) {

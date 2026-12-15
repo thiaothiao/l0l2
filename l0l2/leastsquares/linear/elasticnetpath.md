@@ -29,7 +29,9 @@ auto groups = path.solutionsByCardinality(A, b); // support slices and loss boun
 [shared cardinality analysis](pathcardinality.md). It returns owned groups
 keyed by the count of `abs(x_i)>zeroTolerance`, with `.segments`, `.minimum`
 and `.maximum` raw squared-residual loss records. Original or held-out data
-can be supplied. Crossings are split analytically, including tolerance
+can be supplied. `.minimumRegularized` and `.maximumRegularized` give
+separate extrema for loss plus `betaPrime*||x||^2`, and `.beta` retains
+`betaPrime`. The intercept is unpenalized. Crossings are split analytically, including tolerance
 boundaries; unattained endpoint limits remain distinct from solutions.
 The shared `Solution::delta`, `deltaLower` and `deltaUpper` fields store
 **gamma** for this solver. These analysis points carry coefficients, intercept

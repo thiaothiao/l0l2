@@ -30,9 +30,19 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-1
         assert set(groups) == {0, 1, 2, 3}
         for k, group in groups.items():
             assert group.cardinality == k and group.segments
+            np.testing.assert_allclose(group.beta, .7, rtol=tolerance)
             for extremum in (group.minimum, group.maximum):
                 point = extremum.solution if extremum.attained else extremum.limit
                 loss = np.linalg.norm(a @ point.x + point.intercept - b)**2
+                np.testing.assert_allclose(loss, extremum.loss, atol=tolerance, rtol=tolerance)
+                if extremum.attained:
+                    assert np.count_nonzero(point.x) == k
+                else:
+                    assert extremum.solution is None
+            for extremum in (group.minimumRegularized, group.maximumRegularized):
+                point = extremum.solution if extremum.attained else extremum.limit
+                loss = (np.linalg.norm(a @ point.x + point.intercept - b)**2
+                        + group.beta * np.linalg.norm(point.x)**2)
                 np.testing.assert_allclose(loss, extremum.loss, atol=tolerance, rtol=tolerance)
                 if extremum.attained:
                     assert np.count_nonzero(point.x) == k
@@ -49,6 +59,9 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-1
                     loss = np.linalg.norm(a @ x + intercept - b)**2
                     assert loss >= group.minimum.loss - tolerance
                     assert loss <= group.maximum.loss + tolerance
+                    regularized = loss + group.beta * np.linalg.norm(x)**2
+                    assert regularized >= group.minimumRegularized.loss - tolerance
+                    assert regularized <= group.maximumRegularized.loss + tolerance
                 if piece.sourceSegment is not None:
                     source = result.curve if piece.sourceInCurve else result.segments
                     assert piece.sourceSegment < len(source)
@@ -84,7 +97,12 @@ for suffix, dtype, tolerance in (("f", np.float32, 4e-4), ("d", np.float64, 2e-1
                and piece.begin.x[0] == 0 for piece in groups[1].segments)
     assert any(piece.analytic and np.isinf(piece.deltaUpper) for piece in groups[1].segments)
     for k, group in groups.items():
-        for extremum in (group.minimum, group.maximum):
+        assert group.beta == 1
+        for extremum in (group.minimumRegularized, group.maximumRegularized):
+            point = extremum.solution if extremum.attained else extremum.limit
+            loss = (np.linalg.norm(design @ point.x + point.intercept - response)**2
+                    + np.linalg.norm(point.x)**2)
+            np.testing.assert_allclose(loss, extremum.loss, atol=tolerance, rtol=tolerance)
             if extremum.attained:
                 assert np.count_nonzero(extremum.solution.x) == k
 

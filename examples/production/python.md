@@ -44,8 +44,9 @@ when no solution attains the bound. Missing cardinalities are left as gaps.
 Partial paths are reported with their status, warned about, and labelled
 `(partial)`; their error bars cover only stored solutions.
 
-The regularized plot uses the same unconnected markers and capped error
-segments. Its extrema are computed independently over every stored affine
+The regularized plot uses the native `minimumRegularized` and
+`maximumRegularized` records with the same unconnected markers and capped
+error segments. Its extrema are computed independently over every stored affine
 cardinality slice: endpoints provide the maximum bounds, and an interior
 stationary point is also checked for the minimum. This uses design products,
 without forming a feature Gram or refitting. Adding a ridge term to the
@@ -84,7 +85,8 @@ contains `.result`, `.groups`, `.kappa` and `.seconds` (fit plus the applicable
 curvature preprocessing, excluding cardinality analysis and plotting).
 For `ElasticNetPath`, `.kappa` is `None`; `.result.betaPrime` retains beta.
 `.regularized_bounds[k]` contains the regularized `(minimum, maximum)` loss
-bounds at cardinality k. `plot_fullpaths(runs, beta, ax=...)` can replot the raw
+bounds at cardinality k, copied from the native group records.
+`plot_fullpaths(runs, beta, ax=...)` can replot the raw
 summaries; add `regularized=True` to replot the regularized summaries.
 
 `--mode relaxations` runs the separate C++ point-comparison helper, with BCR

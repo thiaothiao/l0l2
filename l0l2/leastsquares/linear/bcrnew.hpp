@@ -295,7 +295,7 @@ namespace l0l2::linearmodel::leastsquares
                 return result;
             }
 
-            /** @brief Group stored solutions by coefficient cardinality and raw
+            /** @brief Group stored solutions by cardinality and raw/regularized
              * least-squares loss.
              * @param data Original or held-out evaluation design, with matching
              * columns.
@@ -307,6 +307,8 @@ namespace l0l2::linearmodel::leastsquares
              * found cardinality. Open-end limits have no attaining solution.
              * Known analytic plateaus are included, but uncomputed gaps are
              * never bridged. No optimization is run.
+             * Regularized records use this result's beta, excluding extraRidge,
+             * and never penalize the intercept.
              */
             std::map<Index, PathCardinalityGroup<Scalar>>
             solutionsByCardinality(const Matrix<Scalar> &data,
