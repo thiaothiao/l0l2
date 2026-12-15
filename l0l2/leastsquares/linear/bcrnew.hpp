@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <vector>
 
 namespace l0l2::linearmodel::leastsquares
@@ -1074,16 +1075,25 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 const Vector<Scalar> ct = signs.cwiseProduct(c);
                 const Scalar bound = tau * (delta - target);
-                std::set<RegimeLabels> visited;
-                std::vector<RegimeLabels> pending;
-                std::set<RegimeLabels> scheduled;
+                const detail::BoundaryKeyLayout boundaryLayout(
+                    regimes,
+                    directionFirst && m_Param.virtualAlternatives ||
+                            m_Param.progress == PathProgress::CertifiedFullCell
+                        ? std::span<const Index>{}
+                        : std::span<const Index>{boundary},
+                    switched);
+                std::set<detail::BoundaryKey> visited;
+                std::vector<detail::BoundaryKey> pending;
+                std::set<detail::BoundaryKey> scheduled;
                 auto queueBranches = [&](const RegimeLabels &parent,
                                          const std::vector<Index> &blockers) {
+                    const auto packed = boundaryLayout.encode(parent);
                     for (auto it = blockers.rbegin(); it != blockers.rend();
                          ++it)
                     {
-                        auto child = parent;
-                        child[*it] = switched(child[*it]);
+                        auto child = packed;
+                        boundaryLayout.replace(child, std::size_t(*it),
+                                               switched(parent[*it]));
                         if (!visited.contains(child) &&
                             scheduled.insert(child).second)
                             pending.push_back(std::move(child));
@@ -1269,7 +1279,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 while (!(directionFirst && m_Param.virtualAlternatives) &&
                        m_Param.progress != PathProgress::CertifiedFullCell &&
-                       visited.insert(regimes).second)
+                       visited.insert(boundaryLayout.encode(regimes)).second)
                 {
                     if (m_Param.cancellation.stop_requested())
                     {
@@ -1310,9 +1320,9 @@ namespace l0l2::linearmodel::leastsquares
                         result.status = Status::Cancelled;
                         break;
                     }
-                    auto child = std::move(pending.back());
+                    auto packed = std::move(pending.back());
                     pending.pop_back();
-                    if (!visited.insert(child).second)
+                    if (!visited.insert(packed).second)
                     {
                         continue;
                     }
@@ -1322,6 +1332,8 @@ namespace l0l2::linearmodel::leastsquares
                         result.status = Status::WorkLimit;
                         break;
                     }
+                    auto child = regimes;
+                    boundaryLayout.decode(packed, child);
                     auto trial = test(child, state);
                     account(trial);
                     ++result.assignments;
@@ -1371,7 +1383,7 @@ namespace l0l2::linearmodel::leastsquares
                                 r[boundary[j]] = r[boundary[j]] <= 2
                                                      ? (bits[j] ? 2 : 1)
                                                      : (bits[j] ? 5 : 4);
-                            if (!visited.contains(r))
+                            if (!visited.contains(boundaryLayout.encode(r)))
                             {
                                 batch.push_back(std::move(r));
                             }

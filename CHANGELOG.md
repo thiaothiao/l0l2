@@ -5,11 +5,19 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ## Unreleased
 
+- Compact BCRNEW and partition-continuation anchor-local search keys by storing
+  only ambiguous boundary choices. Binary boundaries use one bit; degenerate
+  mixed choices use the required field width. Keys up to 64 bits need no heap
+  allocation; wider boundaries use additional words. Native pending branches
+  are also packed. Traversal, budgets, numerical assignments and public labels
+  remain unchanged.
+
 - Store BCRNEW, partition-continuation and canonical-relocation row forms in
-  one-byte `RegimeCode` / `RegimeLabels`, including copied search keys. Codes,
+  one-byte `RegimeCode` / `RegimeLabels` for working assignments. Codes,
   search order and Python integer-list results are unchanged. Custom C++ regime
   policies and explicit keys should use the new aliases instead of `vector<int>`.
-  This is byte storage, without boundary-bit packing.
+  Working assignments remain byte-addressable; anchor-local search keys are
+  packed separately as described above.
 
 - Limit the Python production comparison to BCRPath and ElasticNetPath.
   Plot raw and ridge-regularized native loss bounds in separate figures with

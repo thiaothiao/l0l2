@@ -238,11 +238,24 @@ full-path completeness certificate is implied.
 
 Continuation row forms use `RegimeCode` (`std::uint8_t`) and `RegimeLabels`
 (`std::vector<RegimeCode>`), declared in `pathmodel.hpp`. Each working label
-and copied assignment-key element occupies one byte; codes and lexicographic
-search ordering are unchanged. Labels are not bit-packed. C++ custom regime
+element occupies one byte; public labels and search traversal are unchanged.
+Working assignments are not bit-packed. C++ custom regime
 builders, callbacks and explicit keys should use `RegimeLabels` instead of
 `std::vector<int>`. Native BCRNEW codes are 0 through 8; partition labels are
 0 through 5 and canonical relocation labels are 0 through 4. Python partition
 `regimes` remains an owned list of lists of integers. This reduces label payload
 by 75% on platforms with four-byte `int`; it does not guarantee faster scalar
 comparisons or end-to-end solver speedups.
+
+Anchor-local visited/scheduled keys and native BCRNEW pending branches now store
+only ambiguous coordinates. A coordinate with `r` alternatives uses
+`ceil(log2(r))` bits: native binary boundaries use one bit; partition boundaries
+with three or five choices use two or three bits. The first 64 bits are inline,
+with additional 64-bit words only when needed. Fixed coordinates use no key
+bits. Layouts are rebuilt at each anchor; keys are never compared across
+layouts. Search order, budgets and status meanings are unchanged. Numerical
+workers and public results retain `RegimeLabels`; canonical relocation keys
+that persist across anchors also retain their full labels. Compact keys reduce
+retained assignment payload and avoid per-key heap allocations up to 64 bits;
+container nodes and the per-anchor layout still have overhead. No universal
+runtime speedup is implied.

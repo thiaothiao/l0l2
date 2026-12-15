@@ -13,6 +13,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -1376,7 +1377,12 @@ namespace l0l2::linearmodel::leastsquares
                     }
                     request.reuse = p.reuseDictionary;
                     request.cancellation = p.cancellation;
-                    std::set<RegimeLabels> visited;
+                    const detail::BoundaryKeyLayout boundaryLayout(
+                        request.virtualAlternatives ||
+                                p.progress == PathProgress::CertifiedFullCell
+                            ? std::span<const RegimeLabels>{}
+                            : std::span<const RegimeLabels>{choices});
+                    std::set<detail::BoundaryKey> visited;
                     std::size_t tested = 0;
                     bool inconclusive = false;
                     PartitionAdvanceResult<Scalar> chosen;
@@ -1483,8 +1489,9 @@ namespace l0l2::linearmodel::leastsquares
                     if (!request.virtualAlternatives &&
                         p.blockingAcceleration &&
                         p.progress != PathProgress::CertifiedFullCell)
-                        while (tested < p.maximumAssignments &&
-                               visited.insert(key).second)
+                        while (
+                            tested < p.maximumAssignments &&
+                            visited.insert(boundaryLayout.encode(key)).second)
                         {
                             if (test(key) ||
                                 out.status != PartitionPathStatus::Complete)
@@ -1522,7 +1529,8 @@ namespace l0l2::linearmodel::leastsquares
                                 key[std::size_t(i)] =
                                     choices[std::size_t(i)]
                                            [digits[std::size_t(i)]];
-                            if (visited.insert(key).second)
+                            if (visited.insert(boundaryLayout.encode(key))
+                                    .second)
                             {
                                 if (tested + batch.size() >=
                                     p.maximumAssignments)

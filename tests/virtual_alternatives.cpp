@@ -1,6 +1,7 @@
 #include <cmath>
 #include <iostream>
 #include <l0l2/leastsquares/linear/partitioncontinuation.hpp>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
 
@@ -19,6 +20,95 @@ void require(bool value, const char *message)
 {
     if (!value)
         throw std::runtime_error(message);
+}
+
+void compactBoundaryKeys()
+{
+    using detail::BoundaryKeyLayout;
+    // Fixed labels (including unrestricted 8) never enter the anchor-local key.
+    std::vector<RegimeLabels> choices{
+        {8}, {4, 5}, {0, 1, 2}, {0, 1, 2, 3, 4}, {1, 2}, {7}};
+    const BoundaryKeyLayout layout(choices);
+    require(layout.bitCount() == 7, "mixed-radix boundary bit count changed");
+    std::set<detail::BoundaryKey> unique;
+    RegimeLabels labels{8, 4, 0, 0, 1, 7};
+    for (RegimeCode a : choices[1])
+        for (RegimeCode b : choices[2])
+            for (RegimeCode c : choices[3])
+                for (RegimeCode d : choices[4])
+                {
+                    labels[1] = a;
+                    labels[2] = b;
+                    labels[3] = c;
+                    labels[4] = d;
+                    const auto packed = layout.encode(labels);
+                    require(packed.overflow.empty(),
+                            "small key allocated overflow");
+                    require(unique.insert(packed).second,
+                            "distinct boundary assignments collided");
+                    auto restored = RegimeLabels{8, 4, 0, 0, 1, 7};
+                    layout.decode(packed, restored);
+                    require(restored == labels,
+                            "boundary round trip changed labels");
+                    auto changed = packed;
+                    layout.replace(changed, 2, 2);
+                    restored = labels;
+                    restored[2] = 2;
+                    require(changed == layout.encode(restored),
+                            "packed label replacement changed another field");
+                }
+    require(unique.size() == 60, "mixed boundary assignment count changed");
+    const BoundaryKeyLayout fixed(std::vector<RegimeLabels>{{8}, {0}});
+    require(fixed.bitCount() == 0 && fixed.encode({8, 0}).overflow.empty(),
+            "zero-boundary key allocated storage");
+
+    // The three-bit field straddles bit 63; later binary fields cross bit 128.
+    choices.assign(140, RegimeLabels{4, 5});
+    choices[63] = {0, 1, 2, 3, 4};
+    const BoundaryKeyLayout wide(choices);
+    labels.assign(140, 5);
+    labels[63] = 4;
+    const auto packed = wide.encode(labels);
+    require(wide.bitCount() == 142 && packed.overflow.size() == 2,
+            "wide boundary storage truncated at a word boundary");
+    auto restored = RegimeLabels(140, 4);
+    wide.decode(packed, restored);
+    require(restored == labels, "multiword boundary round trip failed");
+    for (std::size_t i : {0u, 62u, 63u, 64u, 126u, 127u, 128u, 139u})
+    {
+        auto changed = packed;
+        wide.replace(changed, i, i == 63 ? 2 : 4);
+        auto expected = labels;
+        expected[i] = i == 63 ? 2 : 4;
+        require(changed == wide.encode(expected) && changed != packed,
+                "multiword boundary replacement collided");
+    }
+
+    labels.assign(10000, 8);
+    labels[1] = 1;
+    labels[9998] = 5;
+    const BoundaryKeyLayout sparse(
+        labels, std::vector<Index>{1, 9998},
+        [](RegimeCode label) -> RegimeCode { return label == 1 ? 2 : 4; });
+    require(sparse.bitCount() == 2 && sparse.encode(labels).overflow.empty(),
+            "fixed coordinates inflated the binary boundary key");
+
+    // Full search still enumerates each mixed assignment once, including
+    // blockers on fixed coordinates and nonbinary degenerate choices.
+    choices = {{8}, {0, 1, 2}, {3, 4}};
+    RegimeLabels key{8, 1, 4};
+    std::set<RegimeLabels> tested;
+    const auto status = detail::searchVirtualAssignments(
+        choices, key, 100, {},
+        [&](const RegimeLabels &trial) {
+            require(tested.insert(trial).second,
+                    "packed search repeated an assignment");
+            return false;
+        },
+        [] { return std::vector<Index>{0, 2, 1}; });
+    require(status == detail::VirtualSearchStatus::Unresolved &&
+                tested.size() == 6,
+            "mixed-choice packed search skipped an assignment");
 }
 
 void invalidByteLabel()
@@ -291,6 +381,7 @@ int main()
 {
     try
     {
+        compactBoundaryKeys();
         invalidByteLabel();
         searchContracts();
         exchanges<float, false>();

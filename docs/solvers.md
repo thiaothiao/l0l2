@@ -161,5 +161,10 @@ BCRPath and ElasticNetPath in separate raw-loss and ridge-regularized-loss
 figures, both with log10 vertical axes.
 
 BCR continuation uses one-byte `RegimeCode` / `RegimeLabels` for working labels
-and assignment keys. Custom C++ regime policies should use these aliases;
+and persistent relocation keys. Custom C++ regime policies should use these aliases;
 Python partition labels remain integer lists. See the continuation guides.
+
+Anchor-local BCRNEW and partition search registries pack only ambiguous
+boundary choices, with one inline 64-bit word and multiword overflow. Numerical
+assignments and public result labels retain `RegimeLabels`; see the continuation
+guides for storage scope and limitations.

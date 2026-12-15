@@ -3,7 +3,10 @@
  */
 #pragma once
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -822,6 +825,208 @@ namespace l0l2::linearmodel::leastsquares
 
     namespace detail
     {
+        // Keys are local to one frozen anchor/layout. Fixed coordinates are
+        // omitted; choice indices use ceil(log2(number of choices)) bits.
+        /** @brief Packed assignment identity local to one frozen anchor. */
+        struct BoundaryKey
+        {
+            std::uint64_t first = 0;             ///< Inline low 64 bits.
+            std::vector<std::uint64_t> overflow; ///< Remaining words, if any.
+
+            /** @brief Compare packed identities within the same layout.
+             * @param other Another key from this frozen layout.
+             * @return Total ordering used for registry membership only.
+             */
+            auto operator<=>(const BoundaryKey &other) const = default;
+        };
+
+        /** @brief Map ambiguous continuation coordinates to packed fields. */
+        class BoundaryKeyLayout
+        {
+            /** @brief One ambiguous coordinate and its packed field. */
+            struct Field
+            {
+                std::size_t coordinate;              ///< Full-assignment index.
+                std::array<RegimeCode, 9> choices{}; ///< Admissible labels.
+                std::size_t offset;                  ///< Low bit position.
+                unsigned width; ///< Bits required by this coordinate.
+                unsigned count; ///< Number of admissible labels.
+            };
+            std::vector<Field> fields_; ///< Ambiguous coordinates only.
+            std::size_t bits_ = 0;      ///< Significant bits in this layout.
+
+            /** @brief Append an ambiguous field to this layout.
+             * @param coordinate Full-assignment index.
+             * @param choices Distinct admissible labels, at most nine.
+             */
+            void add(std::size_t coordinate,
+                     std::span<const RegimeCode> choices)
+            {
+                if (choices.size() <= 1)
+                    return;
+                unsigned width = 0;
+                for (auto count = choices.size() - 1; count; count >>= 1)
+                    ++width;
+                assert(choices.size() <= 9 &&
+                       "continuation boundary has at most nine row forms");
+                Field field{
+                    coordinate, {}, bits_, width, unsigned(choices.size())};
+                std::copy(choices.begin(), choices.end(),
+                          field.choices.begin());
+                fields_.push_back(field);
+                bits_ += width;
+            }
+
+            /** @brief Access a packed word for mutation.
+             * @param key Packed assignment with allocated overflow.
+             * @param index Word index, starting at zero.
+             * @return Reference to the requested word.
+             */
+            static std::uint64_t &word(BoundaryKey &key, std::size_t index)
+            {
+                return index == 0 ? key.first : key.overflow[index - 1];
+            }
+
+            /** @brief Read one packed word.
+             * @param key Packed assignment with allocated overflow.
+             * @param index Word index, starting at zero.
+             * @return Value of the requested word.
+             */
+            static std::uint64_t word(const BoundaryKey &key, std::size_t index)
+            {
+                return index == 0 ? key.first : key.overflow[index - 1];
+            }
+
+            /** @brief Replace a field while preserving neighboring bits.
+             * @param key Packed assignment to update.
+             * @param field Field position and width.
+             * @param digit Choice index to encode.
+             */
+            static void write(BoundaryKey &key, const Field &field,
+                              std::size_t digit)
+            {
+                for (unsigned j = 0; j < field.width; ++j)
+                {
+                    const auto bit = field.offset + j;
+                    auto &value = word(key, bit / 64);
+                    const auto mask = std::uint64_t(1) << (bit % 64);
+                    value = (value & ~mask) | (((digit >> j) & 1) ? mask : 0);
+                }
+            }
+
+            /** @brief Locate a label within a field's alternatives.
+             * @param field Frozen alternatives.
+             * @param label Admissible label to locate.
+             * @return Choice index in the field.
+             */
+            static std::size_t digit(const Field &field, RegimeCode label)
+            {
+                const auto found =
+                    std::find(field.choices.begin(),
+                              field.choices.begin() + field.count, label);
+                assert(found != field.choices.begin() + field.count &&
+                       "boundary label must belong to the frozen choices");
+                return std::size_t(found - field.choices.begin());
+            }
+
+          public:
+            /** @brief Define packed fields for ambiguous coordinates.
+             * @param choices Frozen per-coordinate alternatives.
+             */
+            explicit BoundaryKeyLayout(std::span<const RegimeLabels> choices)
+            {
+                fields_.reserve(std::count_if(
+                    choices.begin(), choices.end(),
+                    [](const auto &labels) { return labels.size() > 1; }));
+                for (std::size_t i = 0; i < choices.size(); ++i)
+                    if (choices[i].size() > 1)
+                        add(i, choices[i]);
+            }
+
+            /** @brief Define binary native BCRNEW boundary fields.
+             * @tparam Alternate Opposite-label callback.
+             * @param base Inherited complete assignment.
+             * @param boundary Ambiguous coordinate indices.
+             * @param alternate Compute the opposite boundary label.
+             */
+            template <class Alternate>
+            BoundaryKeyLayout(const RegimeLabels &base,
+                              std::span<const Index> boundary,
+                              Alternate alternate)
+            {
+                fields_.reserve(boundary.size());
+                for (Index i : boundary)
+                {
+                    const std::array<RegimeCode, 2> pair{base[i],
+                                                         alternate(base[i])};
+                    add(std::size_t(i), pair);
+                }
+            }
+
+            /** @brief Return the number of significant packed bits.
+             * @return Sum of the ambiguous-coordinate field widths.
+             */
+            std::size_t bitCount() const { return bits_; }
+
+            /** @brief Encode ambiguous labels; fixed labels are omitted.
+             * @param labels Complete assignment in this layout.
+             * @return Collision-free key local to this frozen anchor.
+             */
+            BoundaryKey encode(const RegimeLabels &labels) const
+            {
+                BoundaryKey key;
+                if (bits_ > 64)
+                    key.overflow.resize((bits_ - 1) / 64);
+                for (const auto &field : fields_)
+                {
+                    assert(field.coordinate < labels.size() &&
+                           "boundary coordinate must index the assignment");
+                    write(key, field, digit(field, labels[field.coordinate]));
+                }
+                return key;
+            }
+
+            /** @brief Replace one ambiguous label without copying an
+             * assignment.
+             * @param key Packed key in this layout, updated in place.
+             * @param coordinate Original coordinate to change.
+             * @param label Replacement from the frozen alternatives.
+             */
+            void replace(BoundaryKey &key, std::size_t coordinate,
+                         RegimeCode label) const
+            {
+                const auto field = std::find_if(
+                    fields_.begin(), fields_.end(),
+                    [&](const Field &f) { return f.coordinate == coordinate; });
+                assert(field != fields_.end() &&
+                       "only ambiguous boundary coordinates can change");
+                write(key, *field, digit(*field, label));
+            }
+
+            /** @brief Restore boundary labels into a complete assignment.
+             * @param key Packed key produced with this layout.
+             * @param labels Complete assignment with unchanged fixed labels.
+             */
+            void decode(const BoundaryKey &key, RegimeLabels &labels) const
+            {
+                for (const auto &field : fields_)
+                {
+                    std::size_t value = 0;
+                    for (unsigned j = 0; j < field.width; ++j)
+                    {
+                        const auto bit = field.offset + j;
+                        value |=
+                            std::size_t((word(key, bit / 64) >> (bit % 64)) & 1)
+                            << j;
+                    }
+                    assert(value < field.count &&
+                           field.coordinate < labels.size() &&
+                           "packed key must belong to this boundary layout");
+                    labels[field.coordinate] = field.choices[value];
+                }
+            }
+        };
+
         /** @brief Fixed-anchor search result; exhaustion remains numerical. */
         enum class VirtualSearchStatus
         {
@@ -906,12 +1111,14 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 return VirtualSearchStatus::Unresolved;
             }
-            std::set<RegimeLabels> visited;
+            const BoundaryKeyLayout layout(choices);
+            std::set<BoundaryKey> visited;
             std::vector<std::size_t> digits(choices.size(), 0);
             bool more = true;
             while (true)
             {
-                visited.insert(key);
+                const auto packed = layout.encode(key);
+                visited.insert(packed);
                 if (const auto status = test())
                     return *status;
                 bool selected = false;
@@ -920,12 +1127,13 @@ namespace l0l2::linearmodel::leastsquares
                 const auto frozen = blockers();
                 std::vector<Index> eligible;
                 for (Index i = 0; i < Index(choices.size()); ++i)
-                    if (std::find(frozen.begin(), frozen.end(), i) !=
-                        frozen.end())
+                    if (choices[std::size_t(i)].size() > 1 &&
+                        std::find(frozen.begin(), frozen.end(), i) !=
+                            frozen.end())
                         for (RegimeCode label : choices[std::size_t(i)])
                         {
-                            auto child = key;
-                            child[std::size_t(i)] = label;
+                            auto child = packed;
+                            layout.replace(child, std::size_t(i), label);
                             if (!visited.contains(child))
                             {
                                 eligible.push_back(i);
@@ -938,11 +1146,11 @@ namespace l0l2::linearmodel::leastsquares
                                           *exchange) != eligible.end())
                     for (RegimeCode label : choices[std::size_t(*exchange)])
                     {
-                        auto child = key;
-                        child[std::size_t(*exchange)] = label;
+                        auto child = packed;
+                        layout.replace(child, std::size_t(*exchange), label);
                         if (!visited.contains(child))
                         {
-                            key = std::move(child);
+                            key[std::size_t(*exchange)] = label;
                             selected = true;
                             break;
                         }
@@ -961,7 +1169,7 @@ namespace l0l2::linearmodel::leastsquares
                         else
                             digits[i] = 0;
                     more = i < digits.size();
-                    if (!visited.contains(candidate))
+                    if (!visited.contains(layout.encode(candidate)))
                     {
                         key = std::move(candidate);
                         selected = true;
