@@ -2,12 +2,22 @@
  * @brief Coefficient adapters and static policies for BCRKSI/WBCRKSI paths.
  */
 #pragma once
+#include <cstdint>
 #include <l0l2/leastsquares/curvature.hpp>
 #include <l0l2/leastsquares/cycliccoordinatedescent/weightedbcr.hpp>
 #include <stop_token>
+#include <vector>
 
 namespace l0l2::linearmodel::leastsquares
 {
+    /** @brief One-byte continuation row-form code; valid values depend on
+     * the consuming solver (native BCRNEW uses 0 through 8).
+     */
+    using RegimeCode = std::uint8_t;
+    /** @brief Contiguous, directly indexed continuation labels without bit
+     * packing. */
+    using RegimeLabels = std::vector<RegimeCode>;
+
     /** @brief Original separable BCR coefficient adapter.
      * @tparam Scalar Floating-point coefficient type.
      */

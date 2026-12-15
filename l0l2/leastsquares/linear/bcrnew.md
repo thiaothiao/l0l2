@@ -234,3 +234,15 @@ simplex dictionary or assignment registry.
 This option is independent of `extendFirstPositive`, which may extend an
 accepted physical ray through general optimality. No universal speedup or
 full-path completeness certificate is implied.
+
+
+Continuation row forms use `RegimeCode` (`std::uint8_t`) and `RegimeLabels`
+(`std::vector<RegimeCode>`), declared in `pathmodel.hpp`. Each working label
+and copied assignment-key element occupies one byte; codes and lexicographic
+search ordering are unchanged. Labels are not bit-packed. C++ custom regime
+builders, callbacks and explicit keys should use `RegimeLabels` instead of
+`std::vector<int>`. Native BCRNEW codes are 0 through 8; partition labels are
+0 through 5 and canonical relocation labels are 0 through 4. Python partition
+`regimes` remains an owned list of lists of integers. This reduces label payload
+by 75% on platforms with four-byte `int`; it does not guarantee faster scalar
+comparisons or end-to-end solver speedups.

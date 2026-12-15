@@ -159,3 +159,7 @@ missing implementation and a separate compatibility review.
 The [Python production example](../examples/production/python.md) compares
 BCRPath and ElasticNetPath in separate raw-loss and ridge-regularized-loss
 figures, both with log10 vertical axes.
+
+BCR continuation uses one-byte `RegimeCode` / `RegimeLabels` for working labels
+and assignment keys. Custom C++ regime policies should use these aliases;
+Python partition labels remain integer lists. See the continuation guides.

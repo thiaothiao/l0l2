@@ -239,7 +239,7 @@ namespace l0l2::linearmodel::leastsquares
             std::optional<CCDNodeCurvatureSelection<Scalar>> refinement;
             ///< Chosen geometry on original-order undecided coordinates.
             std::vector<Index> localToOriginal; ///< Numerical variable map.
-            std::vector<std::vector<int>>
+            std::vector<RegimeLabels>
                 regimes; ///< Initial traversal labels; 5 is unrestricted.
                          ///< Extended rays use general optimality and may
                          ///< leave these initial labels.
@@ -842,7 +842,7 @@ namespace l0l2::linearmodel::leastsquares
          * @param index Current mixed-radix digit vector, mutated in place.
          * @return False after the last assignment.
          */
-        static bool next(const std::vector<std::vector<int>> &choices,
+        static bool next(const std::vector<RegimeLabels> &choices,
                          std::vector<std::size_t> &index)
         {
             for (std::size_t i = 0; i < index.size(); ++i)
@@ -1213,8 +1213,7 @@ namespace l0l2::linearmodel::leastsquares
                     assembly(p.workers);
                 std::vector<Index> directionCoordinates;
                 auto build = [&](const Builder &builder,
-                                 const std::vector<int> &key,
-                                 std::size_t worker) {
+                                 const RegimeLabels &key, std::size_t worker) {
                     if constexpr (requires {
                                       builder.build(localData, c, coefficients,
                                                     p.beta, key,
@@ -1244,8 +1243,7 @@ namespace l0l2::linearmodel::leastsquares
                 };
                 auto append = [&](const Vector<Scalar> &begin, Scalar first,
                                   const Vector<Scalar> &end, Scalar last,
-                                  const std::vector<int> &key,
-                                  bool relocation) {
+                                  const RegimeLabels &key, bool relocation) {
                     Segment segment;
                     segment.begin = lift(begin, first);
                     segment.end = lift(end, last);
@@ -1292,7 +1290,7 @@ namespace l0l2::linearmodel::leastsquares
                 };
                 if (!initial && direction > 0 && p.delta < 0 && delta > 0)
                     append(low, 0, low, delta, {}, false);
-                std::vector<int> previous(std::size_t(n), 0);
+                RegimeLabels previous(std::size_t(n), 0);
                 while (Scalar(direction) * (target - delta) > 0)
                 {
                     if (p.cancellation.stop_requested())
@@ -1308,8 +1306,8 @@ namespace l0l2::linearmodel::leastsquares
                     const Vector<Scalar> g =
                         localData.transpose() * (localData * x - localTargets) +
                         p.beta * x;
-                    std::vector<std::vector<int>> choices(std::size_t(n),
-                                                          std::vector<int>{});
+                    std::vector<RegimeLabels> choices(std::size_t(n),
+                                                      RegimeLabels{});
                     const Scalar eps =
                         eventTol * (1 + delta + x.norm() + g.norm() / p.beta);
                     for (Index i = 0; i < n; ++i)
@@ -1378,11 +1376,11 @@ namespace l0l2::linearmodel::leastsquares
                     }
                     request.reuse = p.reuseDictionary;
                     request.cancellation = p.cancellation;
-                    std::set<std::vector<int>> visited;
+                    std::set<RegimeLabels> visited;
                     std::size_t tested = 0;
                     bool inconclusive = false;
                     PartitionAdvanceResult<Scalar> chosen;
-                    std::vector<int> chosenKey;
+                    RegimeLabels chosenKey;
                     auto positive =
                         [&](const PartitionAdvanceResult<Scalar> &result) {
                             return result.step > 0 &&
@@ -1420,7 +1418,7 @@ namespace l0l2::linearmodel::leastsquares
                                      result.status == PathLPStatus::Unbounded)
                                 inconclusive = true;
                         };
-                    auto test = [&](const std::vector<int> &key) {
+                    auto test = [&](const RegimeLabels &key) {
                         auto result = advance.advance(build(builder_, key, 0),
                                                       request, workspace);
                         record(result);
@@ -1437,7 +1435,7 @@ namespace l0l2::linearmodel::leastsquares
                         chosen.blockers = std::move(result.blockers);
                         return false;
                     };
-                    std::vector<int> key(std::size_t(n), 0);
+                    RegimeLabels key(std::size_t(n), 0);
                     for (Index i = 0; i < n; ++i)
                     {
                         const auto &list = choices[std::size_t(i)];
@@ -1451,7 +1449,7 @@ namespace l0l2::linearmodel::leastsquares
                     {
                         const auto search = detail::searchVirtualAssignments(
                             choices, key, p.maximumAssignments, p.cancellation,
-                            [&](const std::vector<int> &assignment) {
+                            [&](const RegimeLabels &assignment) {
                                 return out.status ==
                                            PartitionPathStatus::Complete &&
                                        test(assignment);
@@ -1517,7 +1515,7 @@ namespace l0l2::linearmodel::leastsquares
                            out.status == PartitionPathStatus::Complete &&
                            p.progress != PathProgress::CertifiedFullCell)
                     {
-                        std::vector<std::vector<int>> batch;
+                        std::vector<RegimeLabels> batch;
                         while (more && batch.size() < p.workers)
                         {
                             for (Index i = 0; i < n; ++i)
@@ -1578,19 +1576,19 @@ namespace l0l2::linearmodel::leastsquares
                         p.progress != PathProgress::Fast &&
                         relocation_.enabled(p.relocation))
                     {
-                        std::vector<std::vector<int>> cells(std::size_t(n),
-                                                            std::vector<int>{});
+                        std::vector<RegimeLabels> cells(std::size_t(n),
+                                                        RegimeLabels{});
                         for (Index i = 0; i < n; ++i)
                             cells[std::size_t(i)] =
-                                kappa[i] == 0 ? std::vector<int>{5}
-                                              : std::vector<int>{0, 1, 2, 3, 4};
+                                kappa[i] == 0 ? RegimeLabels{5}
+                                              : RegimeLabels{0, 1, 2, 3, 4};
                         digits.assign(std::size_t(n), 0);
                         more = true;
                         std::size_t testedCells = 0;
                         while (more && !(chosen.step > 0) &&
                                out.status == PartitionPathStatus::Complete)
                         {
-                            std::vector<std::vector<int>> batch;
+                            std::vector<RegimeLabels> batch;
                             while (more && batch.size() < p.workers)
                             {
                                 if (testedCells + batch.size() >=

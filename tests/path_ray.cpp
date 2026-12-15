@@ -194,7 +194,7 @@ template <class S> void directionFirst()
     request.bound = 1;
     request.tolerance = request.rankTolerance = request.eventTolerance = tol;
     request.directionFirst = true;
-    auto trial = [&](std::vector<int> key) {
+    auto trial = [&](RegimeLabels key) {
         return advance.advance(builder.build(a, c, coefficients, S(1), key),
                                request, work);
     };

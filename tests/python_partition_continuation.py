@@ -61,6 +61,12 @@ for suffix, dtype, tolerance in (("f", np.float32, 3e-3), ("d", np.float64, 3e-7
     full = solver.fit(a, b)
     assert full.status == lm.PartitionPathStatus.Complete
     assert full.path.fullPath and not full.unresolved and not full.rigorouslyCertified
+    assert full.regimes and all(type(label) is int and 0 <= label <= 5
+                               for key in full.regimes for label in key)
+    copied_regimes = full.regimes
+    next(key for key in copied_regimes if key)[0] = 255
+    assert all(label <= 5 for key in full.regimes for label in key)
+    # The binding still returns owned integer lists.
     for delta in np.linspace(0, 3, 41):
         # Scalar formula: ridge below |b|/2, then sign(b)*(|b|-delta), then zero.
         expected = np.minimum(np.abs(b) / 2, np.maximum(np.abs(b) - delta, 0)) * np.sign(b)

@@ -21,7 +21,7 @@ namespace l0l2::linearmodel::leastsquares
             destination; ///< Optimal point at the unchanged anchor delta.
         Vector<Scalar> endpoint; ///< Same-cell positive-progress endpoint.
         Scalar step = 0;         ///< Outgoing parameter length.
-        std::vector<int> key;    ///< Canonical five-state cell identity.
+        RegimeLabels key;        ///< Canonical five-state cell identity.
         std::size_t tested = 0;  ///< Number of canonical cells tested.
         std::size_t pivots = 0;  ///< Sum of auxiliary simplex pivots.
         bool exhaustive =
@@ -56,7 +56,7 @@ namespace l0l2::linearmodel::leastsquares
         cell(const Matrix<Scalar> &Q, const Vector<Scalar> &c,
              const PathCoefficients<Scalar> &coefficients, Scalar beta,
              Scalar extraRidge, Scalar delta, int tau, Scalar bound,
-             const std::vector<int> &key, Backend backend, Scalar tolerance,
+             const RegimeLabels &key, Backend backend, Scalar tolerance,
              std::size_t pivots, std::stop_token token) const
         {
             const Index n = c.size();
@@ -189,11 +189,11 @@ namespace l0l2::linearmodel::leastsquares
                Backend backend, Scalar tolerance, std::size_t maximumCells,
                std::size_t maximumPivots, unsigned workers, bool deterministic,
                std::stop_token token,
-               const std::set<std::vector<int>> &excluded = {},
+               const std::set<RegimeLabels> &excluded = {},
                Executor executor = {}) const
         {
             PathCellResult<Scalar> total;
-            std::vector<int> key(c.size(), 0);
+            RegimeLabels key(c.size(), 0);
             bool more = true;
             bool unresolved = false;
             while (more)
@@ -203,7 +203,7 @@ namespace l0l2::linearmodel::leastsquares
                     total.status = PathLPStatus::Cancelled;
                     return total;
                 }
-                std::vector<std::vector<int>> batch;
+                std::vector<RegimeLabels> batch;
                 while (more && batch.size() < workers &&
                        total.tested + batch.size() < maximumCells)
                 {

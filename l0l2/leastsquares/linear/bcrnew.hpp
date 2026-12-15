@@ -990,9 +990,9 @@ namespace l0l2::linearmodel::leastsquares
                 appendSegment(
                     {solution(x, 0), result.solution, validate(x, delta)});
             }
-            std::vector<int> old(n, tau == 1 ? 5 : 0);
+            RegimeLabels old(n, tau == 1 ? 5 : 0);
             std::vector<State> workerStates(m_Param.workers);
-            std::set<std::vector<int>> exhaustedCells;
+            std::set<RegimeLabels> exhaustedCells;
             while (tau * (delta - target) > 0)
             {
                 if (m_Param.cancellation.stop_requested())
@@ -1007,7 +1007,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 const Vector<Scalar> g = normalGradient(x);
                 Vector<Scalar> signs(n);
-                std::vector<int> regimes(n);
+                RegimeLabels regimes(n);
                 std::vector<Index> boundary;
                 const Scalar eps = eventTolerance * (1 + delta + x.norm() +
                                                      g.norm() / m_Param.beta);
@@ -1074,10 +1074,10 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 const Vector<Scalar> ct = signs.cwiseProduct(c);
                 const Scalar bound = tau * (delta - target);
-                std::set<std::vector<int>> visited;
-                std::vector<std::vector<int>> pending;
-                std::set<std::vector<int>> scheduled;
-                auto queueBranches = [&](const std::vector<int> &parent,
+                std::set<RegimeLabels> visited;
+                std::vector<RegimeLabels> pending;
+                std::set<RegimeLabels> scheduled;
+                auto queueBranches = [&](const RegimeLabels &parent,
                                          const std::vector<Index> &blockers) {
                     for (auto it = blockers.rbegin(); it != blockers.rend();
                          ++it)
@@ -1091,7 +1091,7 @@ namespace l0l2::linearmodel::leastsquares
                 };
                 Candidate accepted;
                 bool numericalFailure = false;
-                auto test = [&](const std::vector<int> &r, State &local,
+                auto test = [&](const RegimeLabels &r, State &local,
                                 std::stop_token token = {}) {
                     auto trial = evaluate(
                         a, signs, signedGramAnchor,
@@ -1209,8 +1209,8 @@ namespace l0l2::linearmodel::leastsquares
                 const auto assignmentsBefore = result.assignments;
                 if (directionFirst && m_Param.virtualAlternatives)
                 {
-                    std::vector<std::vector<int>> choices(std::size_t(n),
-                                                          std::vector<int>{});
+                    std::vector<RegimeLabels> choices(std::size_t(n),
+                                                      RegimeLabels{});
                     for (Index i = 0; i < n; ++i)
                     {
                         choices[std::size_t(i)].push_back(regimes[i]);
@@ -1225,7 +1225,7 @@ namespace l0l2::linearmodel::leastsquares
                     const auto search = detail::searchVirtualAssignments(
                         choices, regimes, m_Param.maximumAssignments,
                         m_Param.cancellation,
-                        [&](const std::vector<int> &key) {
+                        [&](const RegimeLabels &key) {
                             if (result.status != Status::Complete)
                                 return false;
                             auto trial = test(key, state);
@@ -1360,7 +1360,7 @@ namespace l0l2::linearmodel::leastsquares
                             result.status = Status::WorkLimit;
                             break;
                         }
-                        std::vector<std::vector<int>> batch;
+                        std::vector<RegimeLabels> batch;
                         while (more && batch.size() < m_Param.workers &&
                                result.assignments - assignmentsBefore +
                                        batch.size() <
@@ -1680,11 +1680,14 @@ namespace l0l2::linearmodel::leastsquares
          * @param r Boundary regime label, one of 1, 2, 4 or 5.
          * @return Opposite boundary assignment.
          */
-        static int switched(int r)
+        static RegimeCode switched(RegimeCode r)
         {
             assert((r == 1 || r == 2 || r == 4 || r == 5) &&
                    "only boundary assignments can be switched");
-            return r == 1 ? 2 : r == 2 ? 1 : r == 4 ? 5 : 4;
+            return static_cast<RegimeCode>(r == 1   ? 2
+                                           : r == 2 ? 1
+                                           : r == 4 ? 5
+                                                    : 4);
         }
 
         /** @brief Compute normalized BCR stationarity violation.
@@ -1753,15 +1756,16 @@ namespace l0l2::linearmodel::leastsquares
          * @return Feasible candidate, blockers or explicit numerical failure
          * information.
          */
-        Candidate
-        evaluate(const Matrix<Scalar> &data, const Vector<Scalar> &signs,
-                 const Vector<Scalar> &signedGramAnchor,
-                 const Matrix<Scalar> *signedGram, const Vector<Scalar> &c,
-                 const Vector<Scalar> &anchor, Scalar delta, int tau,
-                 Scalar bound, const std::vector<int> &r, State &state,
-                 const PathCoefficients<Scalar> &coefficients,
-                 std::stop_token token,
-                 const Vector<Scalar> *physicalAnchor = nullptr) const
+        Candidate evaluate(const Matrix<Scalar> &data,
+                           const Vector<Scalar> &signs,
+                           const Vector<Scalar> &signedGramAnchor,
+                           const Matrix<Scalar> *signedGram,
+                           const Vector<Scalar> &c,
+                           const Vector<Scalar> &anchor, Scalar delta, int tau,
+                           Scalar bound, const RegimeLabels &r, State &state,
+                           const PathCoefficients<Scalar> &coefficients,
+                           std::stop_token token,
+                           const Vector<Scalar> *physicalAnchor = nullptr) const
         {
             if (token.stop_requested())
             {
@@ -1774,7 +1778,7 @@ namespace l0l2::linearmodel::leastsquares
                 m_Param.progress != PathProgress::CertifiedFullCell)
             {
                 const Index n = anchor.size();
-                std::vector<int> key(std::size_t(n), 0);
+                RegimeLabels key(std::size_t(n), 0);
                 for (Index i = 0; i < n; ++i)
                 {
                     if (r[i] == 8)
@@ -1866,7 +1870,7 @@ namespace l0l2::linearmodel::leastsquares
                            rhs = c, ell = Vector<Scalar>::Ones(n);
             for (Index i = 0; i < n; ++i)
             {
-                assert(r[i] >= 0 && r[i] <= 7 && "unknown BCR regime label");
+                assert(r[i] <= 7 && "unknown BCR regime label");
                 D[i] = r[i] <= 1 ? -1 : 1;
                 if (r[i] <= 4)
                 {

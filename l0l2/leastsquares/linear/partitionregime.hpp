@@ -61,7 +61,7 @@ namespace l0l2::linearmodel::leastsquares
         PartitionRegimeSystem<Scalar>
         build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
               const PathCoefficients<Scalar> &coefficients, Scalar beta,
-              const std::vector<int> &key, const Vector<Scalar> &sgn = {}) const
+              const RegimeLabels &key, const Vector<Scalar> &sgn = {}) const
         {
             Workspace workspace;
             return build(data, c, coefficients, beta, key, workspace, nullptr,
@@ -84,7 +84,7 @@ namespace l0l2::linearmodel::leastsquares
         PartitionRegimeSystem<Scalar>
         build(const Matrix<Scalar> &data, const Vector<Scalar> &c,
               const PathCoefficients<Scalar> &coefficients, Scalar beta,
-              const std::vector<int> &key, Workspace &workspace,
+              const RegimeLabels &key, Workspace &workspace,
               const std::vector<Index> *ambient = nullptr,
               const Vector<Scalar> &sgn = {}) const
         {
@@ -115,7 +115,7 @@ namespace l0l2::linearmodel::leastsquares
             Index k = 0;
             for (Index i = 0; i < n; ++i)
             {
-                if (key[i] < 0 || key[i] > 5 ||
+                if (key[i] > 5 ||
                     ((key[i] == 5) != (coefficients.kappa[i] == 0)))
                     throw std::invalid_argument(
                         "invalid partition regime label");
@@ -425,7 +425,7 @@ namespace l0l2::linearmodel::leastsquares
         requires(const Builder &builder, const Matrix<Scalar> &data,
                  const Vector<Scalar> &c,
                  const PathCoefficients<Scalar> &coefficients, Scalar beta,
-                 const std::vector<int> &key) {
+                 const RegimeLabels &key) {
             {
                 builder.build(data, c, coefficients, beta, key)
             } -> std::same_as<PartitionRegimeSystem<Scalar>>;
@@ -868,7 +868,7 @@ namespace l0l2::linearmodel::leastsquares
                   class Stop = ContinueVirtualSearch>
             requires VirtualBlockerSelection<Selection>
         VirtualSearchStatus searchVirtualAssignments(
-            const std::vector<std::vector<int>> &choices, std::vector<int> &key,
+            const std::vector<RegimeLabels> &choices, RegimeLabels &key,
             std::size_t budget, std::stop_token cancellation, Trial trial,
             Blockers blockers, const Selection &selection = {}, Stop stop = {})
         {
@@ -906,7 +906,7 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 return VirtualSearchStatus::Unresolved;
             }
-            std::set<std::vector<int>> visited;
+            std::set<RegimeLabels> visited;
             std::vector<std::size_t> digits(choices.size(), 0);
             bool more = true;
             while (true)
@@ -922,7 +922,7 @@ namespace l0l2::linearmodel::leastsquares
                 for (Index i = 0; i < Index(choices.size()); ++i)
                     if (std::find(frozen.begin(), frozen.end(), i) !=
                         frozen.end())
-                        for (int label : choices[std::size_t(i)])
+                        for (RegimeCode label : choices[std::size_t(i)])
                         {
                             auto child = key;
                             child[std::size_t(i)] = label;
@@ -936,7 +936,7 @@ namespace l0l2::linearmodel::leastsquares
                     selection.select(VirtualSelectionView{eligible, frozen});
                 if (exchange && std::find(eligible.begin(), eligible.end(),
                                           *exchange) != eligible.end())
-                    for (int label : choices[std::size_t(*exchange)])
+                    for (RegimeCode label : choices[std::size_t(*exchange)])
                     {
                         auto child = key;
                         child[std::size_t(*exchange)] = label;

@@ -5,6 +5,12 @@ existing version remains 0.1.0; no release date is inferred here.
 
 ## Unreleased
 
+- Store BCRNEW, partition-continuation and canonical-relocation row forms in
+  one-byte `RegimeCode` / `RegimeLabels`, including copied search keys. Codes,
+  search order and Python integer-list results are unchanged. Custom C++ regime
+  policies and explicit keys should use the new aliases instead of `vector<int>`.
+  This is byte storage, without boundary-bit packing.
+
 - Limit the Python production comparison to BCRPath and ElasticNetPath.
   Plot raw and ridge-regularized native loss bounds in separate figures with
   base-10 logarithmic vertical axes; save the latter with `_regularized` added

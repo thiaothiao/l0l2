@@ -498,3 +498,6 @@ bounds update chains (`0` forces fresh QR). Result counters include
 `directionReuses`, `virtualRefreshes`, and `directionRetries`. Inactive rows do
 not constrain accepted rays. Singular cases rebuild a direction-feasibility LP;
 uncertain exhaustion remains partial coverage. See the continuation guides.
+
+Partition continuation's `result.regimes` remains an owned list of lists of
+Python integers, although C++ working labels now use one-byte `RegimeCode`.

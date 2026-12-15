@@ -7,10 +7,37 @@
 using namespace l0l2;
 using namespace l0l2::linearmodel::leastsquares;
 
+static_assert(std::same_as<RegimeCode, std::uint8_t>);
+static_assert(sizeof(RegimeLabels::value_type) == 1);
+static_assert(
+    std::same_as<decltype(PathCellResult<double>{}.key), RegimeLabels>);
+static_assert(
+    std::same_as<decltype(PartitionContinuation<double>::Result{}.regimes),
+                 std::vector<RegimeLabels>>);
+
 void require(bool value, const char *message)
 {
     if (!value)
         throw std::runtime_error(message);
+}
+
+void invalidByteLabel()
+{
+    const Matrix<double> data = Matrix<double>::Identity(1, 1);
+    const Vector<double> targets = Vector<double>::Ones(1);
+    const auto coefficients =
+        BCRKSIModel<double>{}.coefficients(data, targets, 1.);
+    bool rejected = false;
+    try
+    {
+        PartitionRegimeBuilder<double>{}.build(data, targets, coefficients, 1.,
+                                               {RegimeCode(255)});
+    }
+    catch (const std::invalid_argument &)
+    {
+        rejected = true;
+    }
+    require(rejected, "out-of-domain byte label was accepted");
 }
 
 template <class S, bool Eager> void exchanges()
@@ -78,8 +105,8 @@ void searchContracts()
     using detail::VirtualSearchStatus;
     for (int boundaries : {0, 1, 3})
     {
-        std::vector<std::vector<int>> choices(std::size_t(boundaries), {0, 1});
-        std::vector<int> key(std::size_t(boundaries), 1);
+        std::vector<RegimeLabels> choices(std::size_t(boundaries), {0, 1});
+        RegimeLabels key(std::size_t(boundaries), 1);
         std::size_t count = 0;
         auto status = detail::searchVirtualAssignments(
             choices, key, 100, {},
@@ -103,18 +130,18 @@ void searchContracts()
                 "exhaustive fallback skipped non-blocker assignments or "
                 "certified numerical exhaustion");
     }
-    std::vector<std::vector<int>> choices{{0, 1}, {0, 1}};
-    std::vector<int> key{0, 0};
-    std::vector<std::vector<int>> trials;
+    std::vector<RegimeLabels> choices{{0, 1}, {0, 1}};
+    RegimeLabels key{0, 0};
+    std::vector<RegimeLabels> trials;
     auto status = detail::searchVirtualAssignments(
         choices, key, 4, {},
         [&](const auto &assignment) {
             trials.push_back(assignment);
-            return assignment == std::vector<int>{1, 0};
+            return assignment == RegimeLabels{1, 0};
         },
         [] { return std::vector<Index>{1, 0}; });
     require(status == VirtualSearchStatus::Success && trials.size() == 2 &&
-                trials[1] == std::vector<int>{1, 0},
+                trials[1] == RegimeLabels{1, 0},
             "blocker selection did not choose the lowest original index");
     key = {0, 0};
     status = detail::searchVirtualAssignments(
@@ -155,7 +182,7 @@ template <class S> void commonCoordinates()
     request.bound = 1;
     request.tolerance = request.rankTolerance = request.eventTolerance = tol;
     request.directionFirst = request.virtualAlternatives = true;
-    for (const auto &key : std::vector<std::vector<int>>{
+    for (const auto &key : std::vector<RegimeLabels>{
              {3, 3}, {1, 3}, {1, 1}, {3, 1}, {3, 3}, {1, 3}})
     {
         const auto system =
@@ -166,7 +193,7 @@ template <class S> void commonCoordinates()
         require((system.matrix - reference).norm() < tol * 10,
                 "common-coordinate matrix differs from direct assembly");
         const auto trial = advance.advance(system, request, workspace);
-        if (key == std::vector<int>{1, 3})
+        if (key == RegimeLabels{1, 3})
         {
             require(std::abs(trial.step - S(11) / 51) < tol * 100,
                     "counterexample maximal step changed");
@@ -264,6 +291,7 @@ int main()
 {
     try
     {
+        invalidByteLabel();
         searchContracts();
         exchanges<float, false>();
         exchanges<double, false>();
