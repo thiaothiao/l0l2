@@ -341,6 +341,126 @@ void relaxations(const l0l2::Matrix<Scalar> &mat,
 }
 
 template <std::floating_point Scalar>
+void fullpaths_BCR_vs_ELASTICNET(
+    const l0l2::Matrix<Scalar> &mat, const l0l2::Vector<Scalar> &vect,
+    Scalar beta, l0l2::linearmodel::leastsquares::Strategy strategy,
+    bool withIntercept)
+{
+    using BCRPath = l0l2::linearmodel::leastsquares::OTRKSI<Scalar>;
+    using BCRPathParam = BCRPath::Param;
+
+    using PathModel = l0l2::linearmodel::leastsquares::OTRKappaModel<Scalar>;
+
+    const auto delta = static_cast<Scalar>(-1);
+    const auto epstol = static_cast<Scalar>(1e-10);
+
+    const auto tolerance = static_cast<Scalar>(1e-6);
+
+    //
+    const auto bCRPathStart = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathModel =
+        PathModel{l0l2::Vector<Scalar>::Constant(mat.cols(), beta)};
+
+    BCRPathParam bCRPathParam;
+    bCRPathParam.beta = beta;
+    bCRPathParam.delta = delta;
+    bCRPathParam.withIntercept = withIntercept;
+    bCRPathParam.strategy = strategy;
+    // p.stopping = mode;
+    // p.workers = workers;
+    // p.selection = selection;
+    bCRPathParam.avoidGram = true;
+    bCRPathParam.blockingAcceleration = true;
+    bCRPathParam.tolerance = tolerance;
+    bCRPathParam.relocation =
+        l0l2::linearmodel::leastsquares::PathRelocation::Exhaustive;
+    bCRPathParam.stopping = BCRPath::StoppingMode::FirstPositive;
+    // bCRPathParam.extendFirstPositive = true;
+    bCRPathParam.directionFirst = true;
+    bCRPathParam.virtualAlternatives = true;
+
+    const auto bCRPathResult =
+        BCRPath{bCRPathParam, bCRPathModel}.fit(mat, vect);
+    // const auto bCRPathSolution = bCRPathResult.solution;
+
+    const auto bCRPathStop = std::chrono::high_resolution_clock::now();
+
+    const auto bCRPathDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(bCRPathStop -
+                                                              bCRPathStart);
+
+    std::cout << "\nBCRPath in " << bCRPathDurationUs << "\n";
+    if (!bCRPathResult.fullPath)
+    {
+        std::cerr << "\nbCRPath fullpath failed\n";
+        return;
+    }
+
+    const auto bCRPathGroups =
+        bCRPathResult.solutionsByCardinality(mat, vect, epstol);
+
+    //
+    using ElasticNetPath =
+        l0l2::linearmodel::leastsquares::ElasticNetPath<Scalar>;
+    typename ElasticNetPath::Param elasticNetParam;
+    elasticNetParam.betaPrime = beta;
+    elasticNetParam.gamma = -1;
+    elasticNetParam.strategy = strategy;
+    elasticNetParam.withIntercept = withIntercept;
+    elasticNetParam.tolerance = tolerance;
+    elasticNetParam.avoidGram = true;
+    const auto elasticNetStart = std::chrono::high_resolution_clock::now();
+    const auto elasticNetResult =
+        ElasticNetPath{elasticNetParam}.fit(mat, vect);
+    const auto elasticNetStop = std::chrono::high_resolution_clock::now();
+    const auto elasticNetDurationUs =
+        std::chrono::duration_cast<std::chrono::microseconds>(elasticNetStop -
+                                                              elasticNetStart);
+    std::cout << "\nElasticNetPath in " << elasticNetDurationUs << "\n";
+    if (!elasticNetResult.fullPath)
+    {
+        std::cerr << "\nElasticNetPath full path failed\n";
+        return;
+    }
+    const auto elasticNetGroups =
+        elasticNetResult.solutionsByCardinality(mat, vect, epstol);
+
+    std::cout << "k" << ": ["
+              << "elasticNet" << "\t"
+              << "bCRPath" << "]\n\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": [" << elasticNetGroups.at(k).minimum.loss << "\t"
+                  << group.minimum.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": [" << elasticNetGroups.at(k).maximum.loss << "\t"
+                  << group.maximum.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": ["
+                  << elasticNetGroups.at(k).minimumRegularized.loss << "\t"
+                  << group.minimumRegularized.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": ["
+                  << elasticNetGroups.at(k).maximumRegularized.loss << "\t"
+                  << group.maximumRegularized.loss << "]\n";
+    }
+}
+
+template <std::floating_point Scalar>
 void fullpaths(const l0l2::Matrix<Scalar> &mat,
                const l0l2::Vector<Scalar> &vect, Scalar beta, Scalar shrink,
                l0l2::linearmodel::leastsquares::Strategy strategy,
@@ -404,16 +524,14 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
 
     std::cout << "\n"
               << "BCRPath in " << bCRPathDurationUs << "\n";
-    if (bCRPathResult.fullPath)
+    if (!bCRPathResult.fullPath)
     {
-        const auto groups =
-            bCRPathResult.solutionsByCardinality(mat, vect, epstol);
-        for (const auto &[k, group] : groups)
-        {
-            std::cout << k << ": " << group.minimum.loss << ", "
-                      << group.maximum.loss << "\n";
-        }
+        std::cerr << "\nbCRPath fullpath failed\n";
+        return;
     }
+
+    const auto bCRPathGroups =
+        bCRPathResult.solutionsByCardinality(mat, vect, epstol);
 
     //
     using ElasticNetPath =
@@ -437,15 +555,12 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
               << "; status=" << static_cast<int>(elasticNetResult.status)
               << "; fullPath=" << elasticNetResult.fullPath << "\n";
     if (!elasticNetResult.fullPath)
-        std::cerr << "ElasticNetPath: " << elasticNetResult.message
-                  << "; reporting stored partial coverage only\n";
+    {
+        std::cerr << "\nElasticNetPath full path failed\n";
+        return;
+    }
     const auto elasticNetGroups =
         elasticNetResult.solutionsByCardinality(mat, vect, epstol);
-    for (const auto &[k, group] : elasticNetGroups)
-        std::cout << k << ": " << group.minimum.loss << ", "
-                  << group.maximum.loss << "\n";
-
-    return;
 
     //
     const auto dStart = std::chrono::high_resolution_clock::now();
@@ -511,6 +626,7 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
     simplexBCRPathParam.stopping = BCRPath::StoppingMode::FirstPositive;
     // simplexBCRPathParam.extendFirstPositive = true;
     simplexBCRPathParam.directionFirst = true;
+    simplexBCRPathParam.virtualAlternatives = true;
 
     const auto simplexBCRPathResult =
         BCRPath{simplexBCRPathParam, simplexBCRPathModel}.fit(mat, vect);
@@ -524,16 +640,14 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
 
     std::cout << "\n"
               << "simplexBCRPath in " << simplexBCRPathDurationUs << "\n";
-    if (simplexBCRPathResult.fullPath)
+    if (!simplexBCRPathResult.fullPath)
     {
-        const auto groups =
-            simplexBCRPathResult.solutionsByCardinality(mat, vect, epstol);
-        for (const auto &[k, group] : groups)
-        {
-            std::cout << k << ": " << group.minimum.loss << ", "
-                      << group.maximum.loss << "\n";
-        }
+        std::cerr << "\n simplexBCRPath full path failed\n";
+        return;
     }
+
+    const auto simplexBCRGroups =
+        simplexBCRPathResult.solutionsByCardinality(mat, vect, epstol);
 
     //
     const auto qBCRPathStart = std::chrono::high_resolution_clock::now();
@@ -559,6 +673,7 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
     qBCRPathParam.stopping = BCRPath::StoppingMode::FirstPositive;
     // qBCRPathParam.extendFirstPositive = true;
     qBCRPathParam.directionFirst = true;
+    qBCRPathParam.virtualAlternatives = true;
 
     const auto qBCRPathResult =
         BCRPath{qBCRPathParam, qBCRPathModel}.fit(mat, vect);
@@ -572,16 +687,16 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
 
     std::cout << "\n"
               << "qBCRPath in " << qBCRPathDurationUs << "\n";
-    if (qBCRPathResult.fullPath)
+    if (!qBCRPathResult.fullPath)
     {
-        const auto groups =
-            qBCRPathResult.solutionsByCardinality(mat, vect, epstol);
-        for (const auto &[k, group] : groups)
-        {
-            std::cout << k << ": " << group.minimum.loss << ", "
-                      << group.maximum.loss << "\n";
-        }
+        std::cerr << "\n qBCRPath full path failed\n";
+        return;
     }
+
+    const auto qBCRPathGroups =
+        qBCRPathResult.solutionsByCardinality(mat, vect, epstol);
+
+    return;
 
     //
     const auto kappaBCRPathStart = std::chrono::high_resolution_clock::now();
@@ -605,6 +720,7 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
     kappaBCRPathParam.stopping = BCRPath::StoppingMode::FirstPositive;
     // kappaBCRPathParam.extendFirstPositive = true;
     kappaBCRPathParam.directionFirst = true;
+    kappaBCRPathParam.virtualAlternatives = true;
 
     const auto kappaBCRPathResult =
         BCRPath{kappaBCRPathParam, kappaBCRPathModel}.fit(mat, vect);
@@ -619,15 +735,61 @@ void fullpaths(const l0l2::Matrix<Scalar> &mat,
     std::cout << "\n"
               << "kappaBCRPath in " << kappaBCRPathDurationUs
               << " microseconds\n";
-    if (kappaBCRPathResult.fullPath)
+    if (!kappaBCRPathResult.fullPath)
     {
-        const auto groups = kappaBCRPathResult.solutionsByCardinality(
-            mat, vect, static_cast<Scalar>(1e-6));
-        for (const auto &[k, group] : groups)
-        {
-            std::cout << k << ": " << group.minimum.loss << ", "
-                      << group.maximum.loss << "\n";
-        }
+        std::cerr << "\n kappaBCRPath full path failed\n";
+        return;
+    }
+
+    const auto kappaBCRPathGroups =
+        kappaBCRPathResult.solutionsByCardinality(mat, vect, epstol);
+
+    std::cout << "k" << ": ["
+              << "elasticNet" << "\t"
+              << "bCRPath" << "\t"
+              << "simplexBCRPath" << "\t"
+              << "qBCRPath" << "\t"
+              << "kappaBCRPath" << "]\n\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": [" << elasticNetGroups.at(k).minimum.loss << "\t"
+                  << group.minimum.loss << "\t"
+                  << simplexBCRGroups.at(k).minimum.loss << "\t"
+                  << qBCRPathGroups.at(k).minimum.loss << "\t"
+                  << kappaBCRPathGroups.at(k).minimum.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": [" << elasticNetGroups.at(k).maximum.loss << "\t"
+                  << group.maximum.loss << "\t"
+                  << simplexBCRGroups.at(k).maximum.loss << "\t"
+                  << qBCRPathGroups.at(k).maximum.loss << "\t"
+                  << kappaBCRPathGroups.at(k).maximum.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": ["
+                  << elasticNetGroups.at(k).minimumRegularized.loss << "\t"
+                  << group.minimumRegularized.loss << "\t"
+                  << simplexBCRGroups.at(k).minimumRegularized.loss << "\t"
+                  << qBCRPathGroups.at(k).minimumRegularized.loss << "\t"
+                  << kappaBCRPathGroups.at(k).minimumRegularized.loss << "]\n";
+    }
+    std::cout << "\n";
+
+    for (const auto &[k, group] : bCRPathGroups)
+    {
+        std::cout << k << ": ["
+                  << elasticNetGroups.at(k).maximumRegularized.loss << "\t"
+                  << group.maximumRegularized.loss << "\t"
+                  << simplexBCRGroups.at(k).maximumRegularized.loss << "\t"
+                  << qBCRPathGroups.at(k).maximumRegularized.loss << "\t"
+                  << kappaBCRPathGroups.at(k).maximumRegularized.loss << "]\n";
     }
 }
 
@@ -1014,7 +1176,8 @@ try
     // relaxations(mat, vect, beta, delta, shrink, strategy,
     //             withIntercept);
 
-    fullpaths(mat, vect, beta, shrink, strategy, withIntercept);
+    fullpaths_BCR_vs_ELASTICNET(mat, vect, beta, strategy, withIntercept);
+    // fullpaths(mat, vect, beta, shrink, strategy, withIntercept);
 
     // branchandbounds(mat, vect, beta, delta, shrink, strategy, withIntercept);
 

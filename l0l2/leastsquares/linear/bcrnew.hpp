@@ -4,6 +4,8 @@
 #pragma once
 #include <atomic>
 #include <cassert>
+#include <chrono>
+#include <iostream>
 #include <l0l2/leastsquares/gramfree.hpp>
 #include <l0l2/leastsquares/l2regressor/solver.hpp>
 #include <l0l2/leastsquares/linear/partitionregime.hpp>
@@ -624,34 +626,36 @@ namespace l0l2::linearmodel::leastsquares
                 result.status = Status::Cancelled;
                 return result;
             }
-            Matrix<Scalar> a = data;
-            Vector<Scalar> b = targets;
-            if (m_Param.withIntercept)
+            auto &a = data;
+            auto &b = targets;
+            /*if (m_Param.withIntercept)
             {
                 a.rowwise() -= data.colwise().mean();
                 b.array() -= targets.mean();
-            }
-            const Vector<Scalar> c = a.transpose() * b;
-            std::optional<Matrix<Scalar>> gram;
+            }*/
+            // const Vector<Scalar> c =
+            // (b.transpose()*a).transpose();
+            // std::optional<Matrix<Scalar>> gram;
             const bool directionFirst =
                 m_Param.directionFirst &&
                 m_Param.stopping == StoppingMode::FirstPositive &&
                 m_Param.progress != PathProgress::CertifiedFullCell;
-            if (!m_Param.avoidGram && !directionFirst)
+            /*if (!m_Param.avoidGram && !directionFirst)
             {
                 gram.emplace(a.transpose() * a);
-                if (!gram->allFinite())
-                    throw std::overflow_error(
-                        "BCRNEW normal equations overflow");
-            }
-            if (!c.allFinite())
-                throw std::overflow_error("BCRNEW normal equations overflow");
-            const Index n = c.size();
+                // if (!gram->allFinite())
+                //     throw std::overflow_error(
+                //         "BCRNEW normal equations overflow");
+            }*/
+            // if (!c.allFinite())
+            //     throw std::overflow_error("BCRNEW normal equations
+            //     overflow");
+            const Index n = a.cols();
             const auto coefficients = m_Model.coefficients(a, b, m_Param.beta);
             for (const auto *vector : {&coefficients.q, &coefficients.kappa,
                                        &coefficients.a, &coefficients.h})
             {
-                if (vector->size() != n || !vector->allFinite())
+                if (vector->size() != n) // || !vector->allFinite())
                     throw std::invalid_argument(
                         "invalid path model coefficient dimensions");
             }
@@ -661,7 +665,7 @@ namespace l0l2::linearmodel::leastsquares
                 throw std::invalid_argument("negative canonical curvature");
             }
 
-            if ((!coefficients.finitePositiveThresholds ||
+            /*if ((!coefficients.finitePositiveThresholds ||
                  (coefficients.kappa.array() == 0).any()) &&
                 !directionFirst)
             {
@@ -675,18 +679,20 @@ namespace l0l2::linearmodel::leastsquares
                 result.dataIdentity = coefficients.dataIdentity;
                 if (m_Param.delta == 0)
                 {
-                    Vector<Scalar> x =
+                    const Vector<Scalar> x =
                         detail::fitDirectRidge<Scalar, true>(
                             a, b, m_Param.beta + m_Param.extraRidge,
                             a.rows() < a.cols())
                             .x;
-                    if (!x.allFinite())
-                    {
-                        result.status = Status::NumericalFailure;
-                        return result;
-                    }
+                    // if (!x.allFinite())
+                    //{
+                    //     result.status = Status::NumericalFailure;
+                    //     return result;
+                    // }
                     result.solution = Solution<Scalar>(
-                        0, x, Vector<Scalar>(a.transpose() * (a * x - b)));
+                        0, x,
+                        Vector<Scalar>(((a * x - b).transpose() * a))
+                            .transpose());
                     if (m_Param.withIntercept)
                         result.solution.intercept = (targets - data * x).mean();
                     result.evaluation = evaluateCurvature(
@@ -698,7 +704,7 @@ namespace l0l2::linearmodel::leastsquares
                     result.status = Status::Complete;
                 }
                 return result;
-            }
+            }*/
 
             const Scalar stationarityTolerance =
                 m_Param.stationarityTolerance > 0
@@ -707,17 +713,20 @@ namespace l0l2::linearmodel::leastsquares
             const Scalar eventTolerance = m_Param.eventTolerance > 0
                                               ? m_Param.eventTolerance
                                               : m_Param.tolerance;
-            const Scalar gramNorm =
-                gram ? gram->norm() : detail::gramFrobeniusNorm(a);
-            const Scalar correlationNorm = c.norm();
+            const Scalar gramNorm = /*
+                 gram ? gram->norm() : */
+                detail::gramFrobeniusNorm(a);
+            const Scalar correlationNorm =
+                (b.transpose() * a).norm(); // c.norm();
             auto rawGradient = [&](const Vector<Scalar> &value) {
-                const Vector<Scalar> gradient = a.transpose() * (a * value - b);
+                const Vector<Scalar> gradient =
+                    ((a * value - b).transpose() * a).transpose();
                 return gradient;
             };
             auto normalGradient =
                 [&](const Vector<Scalar> &value) -> Vector<Scalar> {
-                if (gram)
-                    return *gram * value - c;
+                // if (gram)
+                //     return *gram * value - c;
                 return rawGradient(value);
             };
             auto validateWithGradient = [&](const Vector<Scalar> &value,
@@ -731,9 +740,12 @@ namespace l0l2::linearmodel::leastsquares
                 return validateWithGradient(value, threshold, gradient);
             };
             Vector<Scalar> highX = Vector<Scalar>::Zero(n);
-            if (directionFirst && (coefficients.kappa.array() == 0).any())
+            const auto numberOfZeros =
+                (coefficients.kappa.array() == 0).count();
+            if (directionFirst && numberOfZeros != 0)
             {
                 std::vector<Index> free;
+                free.reserve(numberOfZeros);
                 for (Index i = 0; i < n; ++i)
                 {
                     if (coefficients.kappa[i] == 0)
@@ -756,11 +768,12 @@ namespace l0l2::linearmodel::leastsquares
                     highX[free[std::size_t(j)]] = freeX[j];
                 }
             }
-            Vector<Scalar> highGradient = -c;
-            if (!highX.isZero(Scalar(0)))
-            {
-                highGradient = rawGradient(highX);
-            }
+            // Vector<Scalar> highGradient = -c;
+            // if (!highX.isZero(Scalar(0)))
+            //{
+            //     highGradient = rawGradient(highX);
+            // }
+            Vector<Scalar> highGradient = rawGradient(highX);
             Scalar zeroDelta = 0;
             for (Index i = 0; i < n; ++i)
             {
@@ -775,17 +788,19 @@ namespace l0l2::linearmodel::leastsquares
                                                         coefficients.a[i]);
                 }
             }
-            if (!std::isfinite(zeroDelta))
-            {
-                throw std::overflow_error("BCRNEW threshold overflow");
-            }
+            // if (!std::isfinite(zeroDelta))
+            //{
+            //     throw std::overflow_error("BCRNEW threshold overflow");
+            // }
             const int tau =
                 m_Param.strategy == Strategy::SequentialFromZeroSolution ? 1
                                                                          : -1;
             const Scalar target = m_Param.delta < 0
                                       ? (tau == 1 ? Scalar(0) : zeroDelta)
                                       : m_Param.delta;
+
             Result result;
+            result.segments.reserve(m_Param.maximumSegments);
             auto appendSegment = [&](Segment segment) {
                 result.segments.push_back(std::move(segment));
                 accepted(result.segments.back());
@@ -801,10 +816,12 @@ namespace l0l2::linearmodel::leastsquares
                 result.omega = m_Model.omega;
             }
             State state;
+            state.ambient.reserve(n);
             Vector<Scalar> x = highX;
             Vector<Scalar> ridgeX = highX;
             Scalar delta = zeroDelta;
             Scalar ridgeDelta = zeroDelta;
+
             // Cache both endpoint plateaus even for target or partial paths.
             if (zeroDelta > 0 || directionFirst)
             {
@@ -815,19 +832,20 @@ namespace l0l2::linearmodel::leastsquares
                 {
                     ridge.noalias() = a * a.transpose();
                 }
-                else if (gram)
-                {
-                    ridge = *gram;
-                }
+                // else if (gram)
+                //{
+                //     ridge = *gram;
+                // }
                 else
                 {
                     ridge.noalias() = a.transpose() * a;
                 }
                 ridge.diagonal().array() += m_Param.beta + m_Param.extraRidge;
-                if (!ridge.allFinite())
-                {
-                    throw std::overflow_error("BCRNEW ridge system overflow");
-                }
+                // if (!ridge.allFinite())
+                //{
+                //     throw std::overflow_error("BCRNEW ridge system
+                //     overflow");
+                // }
                 Eigen::LDLT<Matrix<Scalar>> factor(ridge);
                 ++result.factorizations;
                 if (factor.info() != Eigen::Success)
@@ -841,16 +859,18 @@ namespace l0l2::linearmodel::leastsquares
                 }
                 else
                 {
-                    ridgeX = factor.solve(c);
+                    ridgeX = factor.solve(
+                        (b.transpose() * a).transpose()); // factor.solve(c);
                 }
-                if (!ridgeX.allFinite())
-                {
-                    result.status = Status::NumericalFailure;
-                    return result;
-                }
-                // A full-support ridge lift uses the same signed factorization.
-                // Proper subsets are rebuilt, never extracted from an inverse.
-                if (!directionFirst && !samples && tau == -1 &&
+                // if (!ridgeX.allFinite())
+                //{
+                //     result.status = Status::NumericalFailure;
+                //     return result;
+                // }
+                //  A full-support ridge lift uses the same signed
+                //  factorization. Proper subsets are rebuilt, never extracted
+                //  from an inverse.
+                /*if (!directionFirst && !samples && tau == -1 &&
                     (ridgeX.array() != Scalar(0)).all())
                 {
                     const Vector<Scalar> signs = ridgeX.unaryExpr(
@@ -860,7 +880,7 @@ namespace l0l2::linearmodel::leastsquares
                         factor.solve(Matrix<Scalar>::Identity(n, n));
                     state.inverse =
                         signs.asDiagonal() * ridgeInverse * signs.asDiagonal();
-                }
+                }*/
                 for (Index i = 0; i < n; ++i)
                 {
                     if (ridgeX[i] != 0 && coefficients.kappa[i] > 0)
@@ -877,10 +897,13 @@ namespace l0l2::linearmodel::leastsquares
                 delta = ridgeDelta;
             }
             auto solution = [&](const Vector<Scalar> &v, Scalar d) {
-                Solution<Scalar> s(d, v, normalGradient(v));
-                if (m_Param.withIntercept)
-                    s.intercept = (targets - data * v).mean();
-                return s;
+                return Solution<Scalar>{d, v, normalGradient(v),
+                                        m_Param.withIntercept
+                                            ? (targets - data * v).mean()
+                                            : Scalar(0)};
+                // if (m_Param.withIntercept)
+                //     s.intercept = (targets - data * v).mean();
+                // return s;
             };
             result.solution = solution(x, delta);
             Vector<Scalar> anchorGradient = rawGradient(x);
@@ -991,9 +1014,13 @@ namespace l0l2::linearmodel::leastsquares
                 appendSegment(
                     {solution(x, 0), result.solution, validate(x, delta)});
             }
+
+            const auto start = std::chrono::high_resolution_clock::now();
             RegimeLabels old(n, tau == 1 ? 5 : 0);
+            RegimeLabels regimes(n);
             std::vector<State> workerStates(m_Param.workers);
             std::set<RegimeLabels> exhaustedCells;
+            Vector<Scalar> signs(n);
             while (tau * (delta - target) > 0)
             {
                 if (m_Param.cancellation.stop_requested())
@@ -1007,9 +1034,10 @@ namespace l0l2::linearmodel::leastsquares
                     break;
                 }
                 const Vector<Scalar> g = normalGradient(x);
-                Vector<Scalar> signs(n);
-                RegimeLabels regimes(n);
-                std::vector<Index> boundary;
+                // Vector<Scalar> signs(n);
+                // RegimeLabels regimes(n);
+                // std::vector<Index> boundary;
+                std::size_t boundarySize = 0;
                 const Scalar eps = eventTolerance * (1 + delta + x.norm() +
                                                      g.norm() / m_Param.beta);
                 for (Index i = 0; i < n; ++i)
@@ -1027,7 +1055,7 @@ namespace l0l2::linearmodel::leastsquares
                         if (std::abs(u - coefficients.h[i] * delta) <= eps)
                         {
                             regimes[i] = (old[i] <= 1 ? 1 : 2);
-                            boundary.push_back(i);
+                            ++boundarySize;
                         }
                         else
                         {
@@ -1038,12 +1066,23 @@ namespace l0l2::linearmodel::leastsquares
                                       delta) <= eps)
                     {
                         regimes[i] = (old[i] <= 4 ? 4 : 5);
-                        boundary.push_back(i);
+                        ++boundarySize;
                     }
                     else
                     {
                         regimes[i] =
                             std::abs(g[i]) / coefficients.a[i] <= eps ? 7 : 6;
+                    }
+                }
+
+                std::vector<Index> boundary;
+                boundary.reserve(boundarySize);
+                for (Index i = 0; i < n; ++i)
+                {
+                    if (regimes[i] == 1 || regimes[i] == 2 || regimes[i] == 4 ||
+                        regimes[i] == 5)
+                    {
+                        boundary.push_back(i);
                     }
                 }
                 state.ambient.clear();
@@ -1057,23 +1096,25 @@ namespace l0l2::linearmodel::leastsquares
                         }
                     }
                 }
-                Vector<Scalar> signedGramAnchor = Vector<Scalar>::Zero(n);
-                std::optional<Matrix<Scalar>> signedGram;
-                if (gram)
-                {
-                    signedGram.emplace(signs.asDiagonal() * *gram *
-                                       signs.asDiagonal());
-                }
-                else
-                {
-                    // Near-zero sign selection need not agree with sign(x).
-                    // Match D*Q*D*abs(x), the unchanged regime anchor.
-                    const Vector<Scalar> signedAnchor =
-                        signs.cwiseProduct(x.cwiseAbs());
-                    signedGramAnchor = signs.cwiseProduct(
-                        Vector<Scalar>(a.transpose() * (a * signedAnchor)));
-                }
-                const Vector<Scalar> ct = signs.cwiseProduct(c);
+                // Vector<Scalar> signedGramAnchor = Vector<Scalar>::Zero(n);
+                // std::optional<Matrix<Scalar>> signedGram;
+                // if (gram)
+                //{
+                //     signedGram.emplace(signs.asDiagonal() * *gram *
+                //                        signs.asDiagonal());
+                // }
+                // else
+                //{
+                // Near-zero sign selection need not agree with sign(x).
+                // Match D*Q*D*abs(x), the unchanged regime anchor.
+                // const Vector<Scalar> signedAnchor =
+                // signs.cwiseProduct(x.cwiseAbs());
+                const Vector<Scalar> signedGramAnchor = signs.cwiseProduct(
+                    Vector<Scalar>(a.transpose() *
+                                   (a * signs.cwiseProduct(x.cwiseAbs()))));
+                //}
+                const Vector<Scalar> ct =
+                    signs.cwiseProduct((b.transpose() * a).transpose());
                 const Scalar bound = tau * (delta - target);
                 const detail::BoundaryKeyLayout boundaryLayout(
                     regimes,
@@ -1104,8 +1145,7 @@ namespace l0l2::linearmodel::leastsquares
                 auto test = [&](const RegimeLabels &r, State &local,
                                 std::stop_token token = {}) {
                     auto trial = evaluate(
-                        a, signs, signedGramAnchor,
-                        signedGram ? &*signedGram : nullptr, ct, x.cwiseAbs(),
+                        a, signs, signedGramAnchor, nullptr, ct, x.cwiseAbs(),
                         delta, tau, bound, r, local, coefficients,
                         token.stop_possible() ? token : m_Param.cancellation,
                         &x);
@@ -1170,8 +1210,8 @@ namespace l0l2::linearmodel::leastsquares
                             {
                                 trial.u = signs.cwiseProduct(next);
                                 trial.step = extended;
-                                trial.endpointGradient = endGradient;
-                                trial.midpointGradient = midGradient;
+                                trial.endpointGradient = std::move(endGradient);
+                                trial.midpointGradient = std::move(midGradient);
                             }
                         }
                         if (m_Param.cancellation.stop_requested() ||
@@ -1487,11 +1527,10 @@ namespace l0l2::linearmodel::leastsquares
                 {
                     CanonicalPathSearch<Scalar> search;
                     // Exhaustive relocation still uses the dense cell backend.
-                    const Matrix<Scalar> Q =
-                        gram ? *gram : Matrix<Scalar>(a.transpose() * a);
                     auto cell = search.search(
-                        Q, c, coefficients, m_Param.beta, m_Param.extraRidge,
-                        delta, tau, bound, m_Strategies.regimeSolver,
+                        a.transpose() * a, (b.transpose() * a).transpose(),
+                        coefficients, m_Param.beta, m_Param.extraRidge, delta,
+                        tau, bound, m_Strategies.regimeSolver,
                         m_Param.tolerance, m_Param.maximumCells,
                         m_Param.maximumPivots, m_Param.workers,
                         m_Param.selection == Selection::Deterministic,
@@ -1507,10 +1546,11 @@ namespace l0l2::linearmodel::leastsquares
                     }
                     if (cell.step > 0)
                     {
-                        Scalar newDelta = delta - tau * cell.step;
-                        if (std::abs(cell.step - bound) <=
-                            m_Param.tolerance * (1 + delta))
-                            newDelta = target;
+                        const Scalar newDelta =
+                            (std::abs(cell.step - bound) <=
+                             m_Param.tolerance * (1 + delta))
+                                ? target
+                                : (delta - tau * cell.step);
                         Scalar residual = 0;
                         const Vector<Scalar> destinationGradient =
                             rawGradient(cell.destination);
@@ -1540,8 +1580,7 @@ namespace l0l2::linearmodel::leastsquares
                                               (1 - t) * delta + t * newDelta,
                                               continuationGradient));
                         }
-                        if (residual > stationarityTolerance * Scalar(100) ||
-                            !cell.endpoint.allFinite())
+                        if (residual > stationarityTolerance * Scalar(100))
                         {
                             result.status = Status::NumericalFailure;
                             break;
@@ -1618,20 +1657,24 @@ namespace l0l2::linearmodel::leastsquares
                                              (1 - t) * delta + t * nextDelta,
                                              gradient));
                 }
-                if (!next.allFinite() ||
-                    residual > stationarityTolerance * Scalar(100))
+                if (residual > stationarityTolerance * Scalar(100))
                 {
                     result.status = Status::NumericalFailure;
                     break;
                 }
                 auto end = solution(next, nextDelta);
                 appendSegment({result.solution, end, residual});
-                result.solution = end;
+                result.solution = std::move(end);
                 x = std::move(next);
                 anchorGradient = std::move(accepted.endpointGradient);
                 delta = nextDelta;
-                old = regimes;
+                std::swap(old, regimes); // old = regimes;
             }
+            const auto stop = std::chrono::high_resolution_clock::now();
+            const auto durationUs =
+                std::chrono::duration_cast<std::chrono::microseconds>(stop -
+                                                                      start);
+            std::cout << "\n processed in " << durationUs << "\n";
             finish();
             return result;
         }

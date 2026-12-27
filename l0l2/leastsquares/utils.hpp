@@ -332,9 +332,10 @@ namespace l0l2
                  */
                 Solution(Scalar deltaInput = std::numeric_limits<Scalar>::max(),
                          Vector<Scalar> xInput = {},
-                         Vector<Scalar> gradInput = {})
+                         Vector<Scalar> gradInput = {},
+                         Scalar interceptInput = static_cast<Scalar>(0))
                     : delta{deltaInput}, x{std::move(xInput)},
-                      intercept{static_cast<Scalar>(0)},
+                      intercept{interceptInput},
                       dualityGap{static_cast<Scalar>(0)},
                       grad{std::move(gradInput)}
                 {
